@@ -8,7 +8,7 @@ final class BrowserTabTitlebarController: NSTitlebarAccessoryViewController {
 
     override func loadView() {
         view = hostingView
-        view.frame = NSRect(x: 0, y: 0, width: 800, height: 32)
+        view.frame = NSRect(x: 0, y: 0, width: 800, height: BrowserChromeLayout.tabStripHeight)
     }
 
     func update(_ content: AnyView, visible: Bool, colorScheme: ColorScheme, width: CGFloat) {
@@ -17,11 +17,11 @@ final class BrowserTabTitlebarController: NSTitlebarAccessoryViewController {
         hostingView.appearance = NSAppearance(named: colorScheme == .dark ? .darkAqua : .aqua)
         hostingView.rootView = AnyView(content.environment(\.colorScheme, colorScheme))
         isHidden = !visible
-        fullScreenMinHeight = visible ? 32 : 0
+        fullScreenMinHeight = visible ? BrowserChromeLayout.tabStripHeight : 0
         resize(width: width)
     }
 
     func resize(width: CGFloat) {
-        view.setFrameSize(NSSize(width: max(0, width), height: showsTabs ? 32 : 0))
+        view.setFrameSize(NSSize(width: max(0, width), height: showsTabs ? BrowserChromeLayout.tabStripHeight : 0))
     }
 }

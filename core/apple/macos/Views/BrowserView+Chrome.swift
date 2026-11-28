@@ -28,7 +28,7 @@ extension BrowserView {
                 }
             )
         }
-        .frame(height: 32)
+        .frame(height: BrowserChromeLayout.tabStripHeight)
         .background(BrowserChromeStyle.tabs)
 
         .zIndex(2)

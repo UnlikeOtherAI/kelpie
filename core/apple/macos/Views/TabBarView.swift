@@ -50,6 +50,8 @@ final class TabBarCoordinator: NSObject {
     weak var container: TabBarContainerView?
     private var pillsByID: [UUID: TabPillView] = [:]
     var currentTabStore: TabStore?
+    private var lastAvailableWidth: CGFloat?
+    private var lastActiveID: UUID?
     var palette = BrowserChromePalette.neutral
 
     init(onNewTab: @escaping () -> Void, onCloseTab: @escaping (UUID) -> Void, onSelectTab: @escaping (UUID) -> Void) {
@@ -91,36 +93,22 @@ final class TabBarCoordinator: NSObject {
         guard !tabStore.tabs.isEmpty else { return }
         guard container.bounds.width > 0 else { return }
 
-        let addButtonWidth: CGFloat = 38
-        let rightMargin: CGFloat = 12
         let leftInset: CGFloat = 4
-        let height: CGFloat = container.bounds.height > 0 ? container.bounds.height - 4 : 28
-        let avail = container.bounds.width - addButtonWidth - rightMargin - leftInset
-
-        let tabCount = tabStore.tabs.count
-        let tabW: CGFloat
-        if tabCount > 0 && avail > 0 {
-            let ideal = avail / CGFloat(tabCount)
-            tabW = min(max(ideal, 110), 210)
-        } else {
-            tabW = 160
-        }
-
-        let totalTabsW = tabW * CGFloat(tabCount)
-        let needsScroll = totalTabsW > avail + 1
-
-        container.scrollView.hasHorizontalScroller = needsScroll
-
-        // Resize scroll content to fit pills
-        let contentW = max(totalTabsW + leftInset, container.bounds.width - addButtonWidth - rightMargin)
-        container.scrollContent.frame = CGRect(x: 0, y: 0, width: contentW, height: container.bounds.height)
+        let availableWidth = max(0, container.bounds.width - TabBarContainerView.buttonWidth - 12)
+        let tabWidth = min(max((availableWidth - leftInset) / CGFloat(tabStore.tabs.count), 110), 210)
+        let tabsEnd = leftInset + tabWidth * CGFloat(tabStore.tabs.count)
+        let addX = min(availableWidth, tabsEnd + 8)
+        let overlap: CGFloat = tabsEnd > availableWidth ? 8 : 0
+        let rowY = BrowserChromeLayout.tabDragHeight
+        let rowHeight = max(0, container.bounds.height - rowY)
+        container.scrollView.frame = CGRect(x: 0, y: rowY, width: availableWidth + overlap, height: rowHeight)
+        container.scrollContent.frame.size = CGSize(width: max(availableWidth, tabsEnd) + overlap, height: rowHeight)
 
         // Position pills in tab order
         for (idx, tab) in tabStore.tabs.enumerated() {
             guard let pill = pillsByID[tab.id] else { continue }
-            let x = leftInset + CGFloat(idx) * tabW
-            let y: CGFloat = 4
-            pill.frame = CGRect(x: x, y: y, width: tabW - 2, height: height)
+            let x = leftInset + CGFloat(idx) * tabWidth
+            pill.frame = CGRect(x: x, y: 0, width: tabWidth - 2, height: rowHeight)
             pill.setPalette(palette)
             pill.setActive(tab.id == tabStore.activeTabID)
             pill.refreshContent()
@@ -128,88 +116,24 @@ final class TabBarCoordinator: NSObject {
 
         container.addButton.contentTintColor = ChromeRGB.ink.color
 
-        // Position add button
-        let addX = min(totalTabsW + leftInset + 8, container.bounds.width - addButtonWidth - rightMargin)
-        container.addButton.frame = CGRect(x: addX, y: (container.bounds.height - 26) / 2, width: addButtonWidth, height: 26)
+        container.addButton.frame = CGRect(
+            x: addX,
+            y: rowY,
+            width: TabBarContainerView.buttonWidth,
+            height: rowHeight
+        )
 
-        // Slide indicator to active tab
-        if let activeID = tabStore.activeTabID, let activePill = pillsByID[activeID] {
-
-            // Scroll active pill into view with animation
-            if needsScroll {
-                NSAnimationContext.runAnimationGroup { ctx in
-                    ctx.duration = 0.2
-                    container.scrollView.contentView.animator().scrollToVisible(activePill.frame)
-                }
-            }
+        if let activeID = tabStore.activeTabID, activeID != lastActiveID || availableWidth != lastAvailableWidth,
+           let pill = pillsByID[activeID] {
+            var target = pill.frame
+            target.size.width = tabWidth + overlap
+            if activeID == tabStore.tabs.first?.id { target.origin.x = 0 }
+            container.scrollContent.scrollToVisible(target)
         }
+        lastAvailableWidth = availableWidth
+        lastActiveID = tabStore.activeTabID
+        container.scrollView.updateOverflowFade()
     }
-}
-
-// MARK: - TabBarContainerView
-
-final class TabBarContainerView: NSView {
-    let scrollView = NSScrollView()
-    let scrollContent = TabStripDocumentView()
-    let addButton = NSButton()
-
-    var onFrameChange: ((CGRect) -> Void)?
-
-    override var isFlipped: Bool { true }
-
-    override init(frame: NSRect) {
-        super.init(frame: frame)
-        wantsLayer = true
-
-        // Scroll view — no vertical scroller, clipping
-        scrollView.automaticallyAdjustsContentInsets = false
-        scrollView.contentInsets = NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 0)
-        scrollView.hasVerticalScroller = false
-        scrollView.hasHorizontalScroller = false
-        scrollView.autohidesScrollers = true
-        scrollView.scrollerStyle = .overlay
-        scrollView.drawsBackground = false
-        scrollView.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(scrollView)
-
-        scrollContent.wantsLayer = true
-        scrollView.documentView = scrollContent
-
-        // Add button (+)
-        addButton.isBordered = false
-        addButton.setButtonType(.momentaryPushIn)
-        addButton.imagePosition = .imageOnly
-        addButton.image = NSImage(systemSymbolName: "plus", accessibilityDescription: "New Tab")?
-            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 18, weight: .regular))
-        addButton.contentTintColor = NSColor.secondaryLabelColor
-        addButton.wantsLayer = true
-        addButton.layer?.cornerRadius = 5
-        addButton.setAccessibilityIdentifier("browser.tabs.add")
-        addSubview(addButton)
-
-        // Constrain scroll view to fill minus add button
-        NSLayoutConstraint.activate([
-            scrollView.leadingAnchor.constraint(equalTo: leadingAnchor),
-            scrollView.topAnchor.constraint(equalTo: topAnchor),
-            scrollView.bottomAnchor.constraint(equalTo: bottomAnchor),
-            scrollView.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -50)
-        ])
-    }
-
-    override func layout() {
-        super.layout()
-        onFrameChange?(frame)
-
-    }
-
-    override var mouseDownCanMoveWindow: Bool { true }
-
-    override func mouseDown(with event: NSEvent) {
-        window?.performDrag(with: event)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError("Not implemented") }
 }
 
 // MARK: - TabPillView
@@ -386,23 +310,13 @@ final class TabPillView: NSView {
         }
     }
 
-    // Route mouseDown: pill select unless click is inside close button
-    override func mouseDown(with event: NSEvent) {
-        let localPoint = convert(event.locationInWindow, from: nil)
-        if let hit = hitTest(localPoint), hit === closeButton || hit.isDescendant(of: closeButton) {
-            closeButton.mouseDown(with: event)
-        } else {
-            onSelect?(tab.id)
-        }
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard let hit = super.hitTest(point) else { return nil }
+        return hit === closeButton || hit.isDescendant(of: closeButton) ? hit : self
     }
 
-    override func mouseUp(with event: NSEvent) {
-        let localPoint = convert(event.locationInWindow, from: nil)
-        if let hit = hitTest(localPoint), hit === closeButton || hit.isDescendant(of: closeButton) {
-            closeButton.mouseUp(with: event)
-        } else {
-            super.mouseUp(with: event)
-        }
+    override func mouseDown(with event: NSEvent) {
+        onSelect?(tab.id)
     }
 
     @objc private func handleClose() {
