@@ -47,7 +47,7 @@ struct BrowserView: View {
                         if !ownsWindowChrome || isWindowFullscreen {
                             browserTabs.padding(.horizontal, 12)
                         } else {
-                            Color.clear.frame(height: 32)
+                            Color.clear.frame(height: BrowserChromeLayout.tabStripHeight)
                         }
                     }
                         .background(BrowserChromeStyle.tabs)

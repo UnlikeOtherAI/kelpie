@@ -521,6 +521,8 @@ Query elements inside shadow roots, even nested ones. List all shadow DOM hosts 
 
 List open tabs, create new ones, switch between them, close them. Each tab tracks its URL, title, and active state. Each tab owns its own WebView instance so page state, scroll position, and history are preserved across tab switches.
 
+On macOS, drag the window by the band above the tabs. When tabs overflow, scroll horizontally to reach them. Tabs fade beneath the new-tab button while more tabs remain to the right.
+
 On macOS, WebKit and Chromium both use the native tab strip, keyboard shortcuts,
 and tab API. Each opened Chromium page uses a separate browser in the window's
 tab store, retaining its document and scroll position when another tab is
