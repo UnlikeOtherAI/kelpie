@@ -181,7 +181,9 @@ class BrowserGatewayBinding(
                     if (store == null) {
                         ctx.webView.takeIf { id == "0" }
                     } else {
-                        store.tabs.value.firstOrNull { it.id == id }?.webView
+                        store.tabs.value
+                            .firstOrNull { it.id == id }
+                            ?.webView
                     }
                 }
             boundary.execute(method, params, pinned) { view ->
