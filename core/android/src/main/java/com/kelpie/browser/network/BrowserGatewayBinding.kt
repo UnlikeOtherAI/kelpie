@@ -159,12 +159,12 @@ class BrowserGatewayBinding(
     ): Pair<Int, Map<String, Any?>> =
         legacy(method, body["tabId"] as? String) {
             var status = 400
-            val result = execute(method, body, null) {
-                router.handle(method, body, fromGateway = true).let { response ->
+            val result =
+                execute(method, body, null) {
+                    val response = router.handle(method, body, fromGateway = true)
                     status = response.first
                     response.second
                 }
-            }
             (if (result["success"] == false && status == 200) 400 else status) to result
         }
 
@@ -178,7 +178,11 @@ class BrowserGatewayBinding(
             val store = ctx.tabStore
             val boundary =
                 BrowserGatewayDispatch({ store?.activeTabId?.value ?: "0" }) { id ->
-                    if (store == null && id == "0") ctx.webView else store?.tabs?.value?.firstOrNull { it.id == id }?.webView
+                    if (store == null) {
+                        ctx.webView.takeIf { id == "0" }
+                    } else {
+                        store.tabs.value.firstOrNull { it.id == id }?.webView
+                    }
                 }
             boundary.execute(method, params, pinned) { view ->
                 val result = if (view == null) operation() else ctx.withBrowserTarget(view) { operation() }
