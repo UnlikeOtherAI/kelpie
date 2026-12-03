@@ -87,15 +87,27 @@ class TabStore(
         url: String? = null,
         partition: String? = null,
         name: String? = null,
+        select: Boolean = true,
     ): BrowserTab {
         val profile = partition?.let { PartitionRegistry.resolve(it) }
-        com.kelpie.browser.connect.NessieConnection
-            .personChangedTab()
-        activeTab?.webView?.let { microphonePermission?.cancel(it) }
-        captureActivePreview()
+        if (select) {
+            com.kelpie.browser.connect.NessieConnection.personChangedTab()
+            activeTab?.webView?.let { microphonePermission?.cancel(it) }
+            captureActivePreview()
+        }
         val tab = createTab(partition = partition, profile = profile, name = name)
         _tabs.value = _tabs.value + tab
-        _activeTabId.value = tab.id
+        if (select) {
+            _activeTabId.value = tab.id
+        } else {
+            activeTab?.webView?.let { visible ->
+                tab.webView.measure(
+                    android.view.View.MeasureSpec.makeMeasureSpec(visible.width, android.view.View.MeasureSpec.EXACTLY),
+                    android.view.View.MeasureSpec.makeMeasureSpec(visible.height, android.view.View.MeasureSpec.EXACTLY),
+                )
+                tab.webView.layout(0, 0, visible.width, visible.height)
+            }
+        }
         if (url != null) {
             tab.isStartPage = false
             tab.currentUrl = url

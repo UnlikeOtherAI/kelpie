@@ -155,14 +155,12 @@ extension Router {
     func makeBrowserGateway(allowActions: Bool, pinnedTabId: String?, agent: Bool, admission: BrowserAgentAdmission = .remote) -> BrowserControlGateway {
         #if os(iOS)
         let platform: Int32 = 0
-        let targeting = "selected"
         #else
         let platform: Int32 = 2
-        let targeting = "direct"
         #endif
         var methods = registeredMethods
         #if os(macOS)
-        if browserProfile == "chromium" { methods.removeAll { ["new-tab", "switch-tab", "close-tab"].contains($0) } }
+        if browserProfile == "chromium", handlerContext?.targetsRegisteredTabs != true { methods.removeAll { ["new-tab", "switch-tab", "close-tab"].contains($0) } }
         #endif
         if agent {
             let allowed = admission.methods(allowActions: allowActions)
@@ -173,7 +171,7 @@ extension Router {
         let gateway = BrowserControlGateway(
             methods: methods,
             extensions: extensions,
-            targeting: targeting,
+            targeting: "direct",
             allowActions: allowActions,
             lease: browserLease,
             dispatch: { [weak self] method, params, mutates in
@@ -181,21 +179,12 @@ extension Router {
                 if agent && !self.agentTargetAllowed(tabId: pinnedTabId) {
                     return errorResponse(code: "TAB_CHANGED", message: "The pinned tab is no longer visible")
                 }
-                #if os(iOS)
-                let selectedView = self.handlerContext?.webView
-                #endif
-                if mutates { self.invalidateAllBrowserReferences() }
+                if mutates { self.invalidateAllBrowserReferences(tabId: params["tabId"] as? String) }
                 let result = await self.browserDispatch(method: method, params: params, pinnedTabId: agent ? pinnedTabId : nil)
                 guard self.browserProfile == profile else { return errorResponse(code: "RENDERER_CHANGED", message: "Renderer changed") }
                 guard !agent || self.agentTargetAllowed(tabId: pinnedTabId) else {
                     return errorResponse(code: "TAB_CHANGED", message: "The pinned tab is no longer visible")
                 }
-                #if os(iOS)
-                if !Self.tabDiagnosticReads.contains(method),
-                   !["new-tab", "switch-tab", "close-tab", "delete-partition"].contains(method), selectedView !== self.handlerContext?.webView {
-                    return errorResponse(code: "TAB_CHANGED", message: "The selected renderer changed")
-                }
-                #endif
                 return result
             },
             authorize: { [weak self] request, mutates in
@@ -229,32 +218,11 @@ extension Router {
         selectedBrowserTabId == tabId
     }
 
-    private static let tabDiagnosticReads: Set<String> = [
-        "get-console-messages", "get-js-errors", "get-network-log", "get-resource-timeline"
-    ]
-
     @MainActor
     func browserDispatch(method: String, params: [String: Any], pinnedTabId: String?) async -> [String: Any] {
         var params = params
         if let pinnedTabId { params["tabId"] = pinnedTabId }
-        if let target = params["tabId"] as? String, !target.isEmpty {
-            #if os(iOS)
-            if !Self.tabDiagnosticReads.contains(method),
-               !["switch-tab", "close-tab", "get-tabs"].contains(method), target != selectedBrowserTabId {
-                return errorResponse(code: "TAB_CHANGED", message: "The target tab is no longer visible")
-            }
-            #endif
-        }
-        #if os(iOS)
-        let previousTarget = handlerContext?.browserControlTabId
-        handlerContext?.browserControlTabId = params["tabId"] as? String
-        defer { handlerContext?.browserControlTabId = previousTarget }
-        if let store = handlerContext?.tabStore, store.activeBrowserTab?.webView !== handlerContext?.webView,
-           !Self.tabDiagnosticReads.contains(method),
-           !["get-tabs", "switch-tab", "close-tab", "new-tab"].contains(method) {
-            return errorResponse(code: "TAB_CHANGED", message: "The selected renderer has not settled")
-        }
-        #else
+        #if os(macOS)
         let previousEngine = handlerContext?.browserControlEngineName
         handlerContext?.browserControlEngineName = handlerContext?.renderer?.engineName
         defer { handlerContext?.browserControlEngineName = previousEngine }
@@ -265,9 +233,13 @@ extension Router {
             }
             do {
                 #if os(iOS)
-                guard params["tabId"] as? String == selectedBrowserTabId,
-                      let webView = context.webView else { return errorResponse(code: "TAB_CHANGED", message: "Tab is not active") }
+                guard let webView = context.targetView(tabId: params["tabId"] as? String) else {
+                    return errorResponse(code: "TAB_NOT_FOUND", message: "The target tab is unavailable")
+                }
                 let result = try await BrowserControlWebKit.evaluate(expression, in: webView)
+                guard context.targetView(tabId: params["tabId"] as? String) === webView else {
+                    return errorResponse(code: "TAB_CHANGED", message: "The target renderer changed")
+                }
                 #else
                 let renderer = try context.resolveRenderer(tabId: params["tabId"] as? String)
                 let result = try await renderer.evaluateBrowserControlJS(expression)
@@ -303,8 +275,8 @@ extension Router {
     }
 
     @MainActor
-    func invalidateAllBrowserReferences() {
-        for entry in browserGateways { entry.gateway?.invalidate() }
+    func invalidateAllBrowserReferences(tabId: String? = nil) {
+        for entry in browserGateways { entry.gateway?.invalidate(tabId: tabId) }
     }
 
     @MainActor

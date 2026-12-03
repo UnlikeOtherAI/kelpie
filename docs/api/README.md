@@ -75,7 +75,7 @@ POST /v1/click
 
 **Background tabs:** Commands execute on the target tab's WebView directly — no tab switching occurs. The visible tab stays unchanged. This enables concurrent control by multiple agents.
 
-**Platform availability:** Per-tab targeting is currently macOS only. iOS and Android operate on the active tab implicitly and do not accept `tabId`.
+Pass `tabId` on page commands across all five platforms. It identifies the page to use even while the person views another tab. Legacy mobile requests without an ID use the visible tab.
 
 ---
 

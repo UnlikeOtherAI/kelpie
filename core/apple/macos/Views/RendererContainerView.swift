@@ -159,6 +159,14 @@ struct RendererContainerView: NSViewRepresentable {
             container.addSubview(activeView)
         }
 
+        #if !KELPIE_WEBKIT_ONLY
+        if rendererState.activeEngine == .chromium {
+            for tab in tabStore.tabs where tab.id != tabStore.activeTabID {
+                tab.chromiumRenderer?.attachInBackground(to: container)
+            }
+        }
+        #endif
+
         // Show the active view, hide all others.
         for subview in container.subviews {
             subview.isHidden = subview !== activeView || tabStore.activeTab?.isStartPage == true

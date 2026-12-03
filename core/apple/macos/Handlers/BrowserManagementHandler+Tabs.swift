@@ -129,7 +129,7 @@ extension BrowserManagementHandler {
     func newTab(_ body: [String: Any]) async -> [String: Any] {
         if let switching = tabMutationBlocked() { return switching }
         if body["partition"] != nil, let unsupported = chromiumUnsupportedIfActive() { return unsupported }
-        let spec: TabSpec
+        var spec: TabSpec
         switch tabSpec(from: body) {
         case .resolved(let value): spec = value
         case .failed(let error): return error
@@ -144,6 +144,7 @@ extension BrowserManagementHandler {
                     : "No window with id \"\(requestedWindowId ?? "")\""
             )
         }
+        spec.selectOnCreate = ConnectBrowser.selectNewTab
         let tab = callbacks.onNewTab(spec)
         if let urlString = body["url"] as? String,
            let url = URL(string: urlString) {

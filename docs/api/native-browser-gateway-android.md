@@ -26,9 +26,8 @@ and uncertainty come from `core/native/core-mcp` through JNI.
 
 Protocol failures return HTTP 200 with their canonical/MCP error envelope so
 clients retain uncertain outcomes; authentication, body and recording admission
-failures retain their transport error status. Page dispatch rechecks the requested
-active tab on the main thread and keeps that admitted WebView across suspension.
-The renderer comes from the active tab object, avoiding a delayed UI cache.
+failures retain their transport error status. Page dispatch resolves the requested tab ID on the main thread and keeps that
+WebView across suspension. Requests without an ID use the tab selected at dispatch.
 Navigation waits for a complete replacement document, including same-URL reloads,
 while preserving redirects and same-document fragment changes; an old complete
 document cannot prematurely settle a reload.
@@ -50,9 +49,7 @@ The existing OpenAI-compatible browser agent uses a gateway per run, the same
 compact catalog and its task-list tool. Its rich extension admission retains the
 existing semantic read/click/fill/select/check permissions. Navigation, arbitrary
 evaluation, screenshots, cookies, storage and tab creation/closing remain outside
-that inference scope. `allowActions:false` removes common mutations. Read-only
-inference refuses an inactive target; action-enabled inference can select it
-initially. Every operation rechecks the pinned active tab and both canonical
+that inference scope. `allowActions:false` removes common mutations. Agent inference requires its pinned tab to be visible. Every operation rechecks the pinned active tab and both canonical
 `tabId` and extension argument `tabId`. Plain OpenAI and embedded GGUF inference use bounded common snapshots against a captured owned renderer, including requested background tabs without selection. Full caller history is retained; public text/accessible names and truncation form the observation, with form values omitted. GGUF does not acquire an agent loop.
 
 One coroutine mutex serializes complete gateway transactions and ordinary legacy

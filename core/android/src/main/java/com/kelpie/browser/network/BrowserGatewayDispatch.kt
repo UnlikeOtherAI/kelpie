@@ -1,9 +1,9 @@
 package com.kelpie.browser.network
 
-/** Captures a renderer once at the final dispatch boundary and refuses results after a visible-tab change. */
-class BrowserGatewayDispatch<T>(
+/** Resolve the renderer once, before any suspension. An explicit target must still exist on return. */
+class BrowserGatewayDispatch<T : Any>(
     private val active: () -> String,
-    private val renderer: () -> T?,
+    private val renderer: (String) -> T?,
 ) {
     suspend fun execute(
         method: String,
@@ -11,13 +11,19 @@ class BrowserGatewayDispatch<T>(
         pinned: String?,
         operation: suspend (T?) -> Map<String, Any?>,
     ): Map<String, Any?> {
-        val admitted = active()
-        if (!BrowserGatewayTabPolicy.permitsDispatch(method, params, pinned, admitted)) {
-            return errorResponse("TAB_CHANGED", "The requested tab is no longer active")
+        val requested = params["tabId"] as? String
+        if (pinned != null && (pinned != active() || (requested != null && requested != pinned))) {
+            return errorResponse("TAB_CHANGED", "The pinned tab changed")
         }
-        if (pinned == null && method in BrowserGatewayTabPolicy.diagnosticReads) return operation(null)
-        val management = method in setOf("switch-tab", "close-tab", "new-tab", "delete-partition")
-        val result = operation(if (management) null else renderer())
-        return if (!management && active() != admitted) errorResponse("TAB_CHANGED", "The requested tab changed during dispatch") else result
+        if (method in setOf("get-tabs", "switch-tab", "close-tab", "new-tab", "delete-partition")) return operation(null)
+        val id = requested ?: pinned ?: active()
+        val view = renderer(id)
+        if (view == null && (requested != null || pinned != null)) return errorResponse("TAB_NOT_FOUND", "Unknown target tab")
+        val result = operation(view)
+        return if (renderer(id) !== view || (pinned != null && active() != pinned)) {
+            errorResponse("TAB_CHANGED", "The target renderer changed during dispatch")
+        } else {
+            result
+        }
     }
 }

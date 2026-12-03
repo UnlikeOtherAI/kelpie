@@ -159,7 +159,7 @@ std::vector<McpTool> CreateDefaultMcpTools() {
       Tool("kelpie_set_dialog_auto_handler", "set-dialog-auto-handler", "Set automatic dialog handling"),
       Tool("kelpie_get_tabs", "get-tabs", "Get all open tabs"),
       Tool("kelpie_new_tab", "new-tab", "Open a new tab"),
-      Tool("kelpie_switch_tab", "switch-tab", "Switch to a specific tab"),
+      Tool("kelpie_switch_tab", "switch-tab", "Show this tab to the person. To work in a background tab, pass its tabId to page commands."),
       Tool("kelpie_close_tab", "close-tab", "Close a tab"),
       Tool("kelpie_get_partitions", "get-partitions",
            "List storage partitions and how many tabs each holds",

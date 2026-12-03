@@ -129,46 +129,22 @@ class BrowserGatewayTests {
         assertEquals(401, (auth.evaluate(authorized) as AuthDecision.Reject).status)
     }
 
-    @Test fun directTargetCannotFollowHumanSwitchBetweenInspectionAndDispatch() {
-        val target = mapOf<String, Any?>("tabId" to "one")
-        assertTrue(BrowserGatewayTabPolicy.permitsDispatch("browser-control-evaluate", target, null, "one"))
-        assertFalse(BrowserGatewayTabPolicy.permitsDispatch("browser-control-evaluate", target, null, "two"))
-        assertFalse(BrowserGatewayTabPolicy.permitsDispatch("navigate", target, null, "two"))
-        assertTrue(BrowserGatewayTabPolicy.permitsDispatch("switch-tab", target, null, "two"))
-        assertFalse(BrowserGatewayTabPolicy.permitsDispatch("switch-tab", target, "one", "two"))
-    }
-
-    @Test fun dispatchKeepsCapturedRendererAndRefusesResultAfterHumanSwitch() =
+    @Test fun backgroundDispatchKeepsItsRendererWhenThePersonSwitchesTabs() =
         runBlocking {
-            var active = "one"
-            var visible = "view-one"
-            val boundary = BrowserGatewayDispatch({ active }, { visible })
-            val admitted = CompletableDeferred<Unit>()
-            val finish = CompletableDeferred<Unit>()
-            var touched: String? = null
-            val call =
-                async {
-                    boundary.execute("navigate", mapOf("tabId" to "one"), null) { captured ->
-                        admitted.complete(Unit)
-                        finish.await()
-                        touched = captured
-                        mapOf("success" to true)
-                    }
-                }
-            admitted.await()
-            active = "two"
-            visible = "view-two"
-            finish.complete(Unit)
-            assertEquals(false, call.await()["success"])
-            assertEquals("view-one", touched)
-            var invoked = false
-            boundary.execute("browser-control-evaluate", mapOf("tabId" to "one"), null) {
-                invoked = true
-                emptyMap()
+            var active = "two"
+            val views = mutableMapOf("one" to Any(), "two" to Any())
+            val target = views.getValue("one")
+            val boundary = BrowserGatewayDispatch({ active }, views::get)
+            val result = boundary.execute("navigate", mapOf("tabId" to "one"), null) { captured ->
+                assertTrue(captured === target)
+                assertEquals("two", active)
+                active = "three"
+                mapOf("success" to true)
             }
-            assertFalse(invoked)
-            val noPage = BrowserGatewayDispatch<String>({ "0" }, { null })
-            assertEquals(true, noPage.execute("get-device-info", emptyMap(), null) { mapOf("success" to (it == null)) }["success"])
+            assertEquals(true, result["success"])
+            views.remove("one")
+            val missing = boundary.execute("navigate", mapOf("tabId" to "one"), null) { error("Closed tab dispatched") }
+            assertEquals(false, missing["success"])
         }
 
     @Test fun protocolFailureKeepsUncertaintyOnSuccessfulTransport() =

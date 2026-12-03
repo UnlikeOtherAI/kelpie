@@ -41,8 +41,9 @@ final class BrowserControlGateway {
             "fixedReader": true, "allowActions": allowActions, "requireAuthorization": true
         ]
         handle = Self.encode(config).withCString { kelpie_browser_gateway_create($0) }
-        navigationObserver = NotificationCenter.default.addObserver(forName: .kelpieBrowserDocumentChanged, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.invalidate() }
+        navigationObserver = NotificationCenter.default.addObserver(forName: .kelpieBrowserDocumentChanged, object: nil, queue: .main) { [weak self] event in
+            let tabId = event.object as? String
+            MainActor.assumeIsolated { self?.invalidate(tabId: tabId) }
         }
     }
 

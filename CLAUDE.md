@@ -20,6 +20,8 @@ Android JNI/HTTP/MCP and inference follow [docs/api/native-browser-gateway-andro
 
 npm package metadata and provenance follow AGENTS.md → Versioning.
 
+When controlling Kelpie over MCP, HTTP or CLI, pass your tab ID to each page command. Select a tab only when the person asks to see it. Use a page snapshot if a background screenshot is unavailable.
+
 ## Platform Parity
 
 Check iOS, Android, macOS, Windows, and Linux for shared browser-behavior changes. Record which platforms the PR changes, which already match, and which are outside a platform-specific fix. See AGENTS.md for the parity rules.

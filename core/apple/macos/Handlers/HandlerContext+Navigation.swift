@@ -11,6 +11,7 @@ extension HandlerContext {
         if let entry = resolveWindow(windowId: windowId, tabId: tabId) {
             if let tabId, let uuid = UUID(uuidString: tabId), uuid != entry.tabStore.activeTabID {
                 entry.tabStore.tabs.first { $0.id == uuid }?.isStartPage = false
+                return
             } else {
                 entry.callbacks?.onWillLoad()
             }

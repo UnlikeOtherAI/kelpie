@@ -28,6 +28,8 @@ Direct Mac artifacts use the inside-out signer and notarization checks in [Mac r
 - Feature specs: `docs/specs/`
 - Task breakdowns: `docs/to-do/`
 
+When controlling Kelpie over MCP, HTTP or CLI, pass your tab ID to each page command. Select a tab only when the person asks to see it. Use a page snapshot if a background screenshot is unavailable.
+
 ## Platform Parity (CRITICAL)
 
 iOS and Android must be kept as absolute mirrors with full feature parity. Every feature, UI element, and behavior implemented on one platform must be implemented identically on the other in the same commit or PR.

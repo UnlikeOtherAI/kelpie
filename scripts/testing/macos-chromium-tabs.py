@@ -90,12 +90,14 @@ def verify(control_port, page_port):
         return result["value"]
 
     call("set-renderer", engine="chromium")
-    initial_count = call("get-tabs")["count"]
+    initial = call("get-tabs")
+    initial_count = initial["count"]
     first = open_page("first")
     evaluate(first, "window.tabMarker = 'first'; scrollTo(0, 180); document.cookie = 'kelpie_issue73=shared'")
     second = open_page("second")
     evaluate(second, "window.tabMarker = 'second'; scrollTo(0, 360)")
     assert "kelpie_issue73=shared" in evaluate(second, "document.cookie")
+    assert call("get-tabs")["activeTab"] == initial["activeTab"]
     assert {first, second} <= {tab["id"] for tab in mcp_tabs()}
 
     for _ in range(10):

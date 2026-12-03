@@ -234,7 +234,12 @@ def main():
     print('PASS MCP transport notification/version/Origin/GET boundaries', flush=True)
     FixtureHandler.fixture_query = '?instance=' + uuid.uuid4().hex
     fixture_url = f'http://10.0.2.2:{args.fixture_port}/fixture' + FixtureHandler.fixture_query
+    visible = next(t['id'] for t in core('tabs.list') if t['active'])
     tab = core('tabs.new')['id']
+    core('tab.goto', tab, {'url': fixture_url})
+    assert core('tab.url', tab) == fixture_url
+    assert next(t['id'] for t in core('tabs.list') if t['active']) == visible
+    core('tabs.select', tab)  # Remaining legacy calls deliberately omit tabId.
     core('tab.goto', tab, {'url': fixture_url})
     for expression, expected in (
         ("(async()=>{await new Promise(resolve=>setTimeout(resolve,75));"

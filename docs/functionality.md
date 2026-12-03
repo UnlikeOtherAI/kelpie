@@ -244,15 +244,12 @@ Capture viewport or full-page screenshots on demand in PNG or JPEG. Full-page mo
 On macOS, WebKit and Chromium can pause animation frames and WebGL painting
 while the selected tab's window is fully covered. Tab listings report native
 `rendererVisibility` alongside selection. HTTP and direct MCP screenshots
-return `RENDERER_HIDDEN` without an image while rendering is hidden. Bring
-the browser window into view to resume rendering and capture a new frame.
+return `RENDERER_HIDDEN` without an image while rendering is hidden. Use a page snapshot for background work.
 
 Android viewport screenshots wait for the tab to render and capture only the
 WebView. With hardware acceleration on Android 10 or later, they include
 hardware-rendered page content such as WebGL. Hidden tabs return a screenshot
 error. Android 9 and software-only hosts use software viewport capture.
-
-On macOS, a fully covered browser window can suspend the selected page's animation frames. Screenshot requests for a hidden page return `RENDERER_HIDDEN`. Bring the window into view and retry after the page resumes.
 
 ### Annotated Screenshots
 
@@ -526,12 +523,11 @@ On macOS, drag the window by the band above the tabs. When tabs overflow, scroll
 On macOS, WebKit and Chromium both use the native tab strip, keyboard shortcuts,
 and tab API. Each opened Chromium page uses a separate browser in the window's
 tab store, retaining its document and scroll position when another tab is
-selected. Select a Chromium tab before using automation that needs a visible
-renderer, such as JavaScript evaluation.
+selected. Chromium evaluates page commands in the addressed tab, including a background tab.
 
 On macOS, `Cmd+T` focuses the address field immediately after opening a new tab. Windows does the same with `Ctrl+T`, the new-tab plus and **New isolated tab**. Clicking an unfocused address field selects its full contents on both desktops, so typing replaces the existing address; later clicks allow normal caret placement and text selection. On Windows, address text follows the window DPI, including 200% scaling and moves between displays.
 
-On macOS with WebKit, and on Windows and Linux, tab-scoped browser commands can target a background tab by `tabId`. When only one tab is open, `tabId` can be omitted; when multiple tabs are open, it is required and the server returns `TAB_REQUIRED` if it is missing. The Windows and Linux lease also accepts the `generation` returned by `new-tab`. Legacy macOS Chromium calls without a tab ID target the active tab. iOS and Android always operate on the active tab. Legacy mobile requests capture that tab's WebView at dispatch, so a pending UI refresh cannot redirect navigation or cookie access to the previous tab's store.
+Direct MCP, HTTP and CLI page commands can target a background tab by `tabId` on macOS, iOS, Android, Windows and Linux. Direct tab creation leaves the current tab visible. Agents should keep the ID returned by `new-tab` and pass it to each page command. Use `switch-tab` only when the person asks to show a tab. Screenshots still depend on renderer visibility. Legacy mobile requests without an ID use the tab selected at dispatch. Windows and Linux also accept the tab generation returned by `new-tab`.
 
 macOS also supports multiple top-level windows. Each window has its own tab list, and tab IDs are scoped per window. Tab-related requests accept an optional `windowId` field, and `get-tabs` returns a `windows` array enumerating every window when more than one is open. iOS and Android only ever expose one window and report `windowId: "main"`.
 

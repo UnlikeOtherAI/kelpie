@@ -74,7 +74,7 @@ class BrowserGatewayBinding(
                 mapOf(
                     "nativeMethods" to native.toList(),
                     "extensions" to descriptors,
-                    "targeting" to "selected",
+                    "targeting" to "direct",
                     "fixedReader" to true,
                     "allowActions" to allowActions,
                     "requireAuthorization" to true,
@@ -87,7 +87,7 @@ class BrowserGatewayBinding(
                         sessions.forEach { it.invalidateLocked(tabId) }
                     }
                 },
-                beforeMutation = { sessions.filter { it !== gateway }.forEach { it.invalidateLocked() } },
+                beforeMutation = { id -> sessions.filter { it !== gateway }.forEach { it.invalidateLocked(id) } },
                 retirement = ctx.browserRetirement,
                 dispatch = { method, params -> execute(method, params, pinned) },
             )
@@ -140,35 +140,48 @@ class BrowserGatewayBinding(
 
     suspend fun <T> legacy(
         method: String,
+        tabId: String? = null,
         action: suspend () -> T,
     ): T =
         withBrowserGatewayLease(lock, ctx.browserRetirement) {
             // Methods outside the admitted read catalogue can mutate; invalidate conservatively before dispatch.
-            if (method !in READ_METHODS) sessions.forEach { it.invalidateLocked() }
+            if (method !in READ_METHODS) sessions.forEach { it.invalidateLocked(tabId) }
             // Legacy HTTP calls arrive on a server thread, unlike canonical
             // dispatch. WebView creation and profile access require the UI thread.
             withContext(Dispatchers.Main.immediate) {
-                // Compose may not have attached the newly selected view yet.
-                // Resolve its identity from TabStore, as canonical dispatch does.
-                val view = ctx.tabStore?.activeTab?.webView
-                if (view == null || method in setOf("new-tab", "switch-tab", "close-tab", "delete-partition")) {
-                    action()
-                } else {
-                    ctx.withBrowserTarget(view) { action() }
+                action()
+            }
+        }
+
+    suspend fun legacyRequest(
+        method: String,
+        body: Map<String, Any?>,
+    ): Pair<Int, Map<String, Any?>> =
+        legacy(method, body["tabId"] as? String) {
+            var status = 400
+            val result = execute(method, body, null) {
+                router.handle(method, body, fromGateway = true).let { response ->
+                    status = response.first
+                    response.second
                 }
             }
+            (if (result["success"] == false && status == 200) 400 else status) to result
         }
 
     private suspend fun execute(
         method: String,
         params: Map<String, Any?>,
         pinned: String?,
+        operation: suspend () -> Map<String, Any?> = { invoke(method, params) },
     ): Map<String, Any?> =
         withContext(Dispatchers.Main.immediate) {
             val store = ctx.tabStore
-            val boundary = BrowserGatewayDispatch({ store?.activeTabId?.value ?: "0" }, { if (store == null) ctx.webView else store.activeTab?.webView })
+            val boundary =
+                BrowserGatewayDispatch({ store?.activeTabId?.value ?: "0" }) { id ->
+                    if (store == null && id == "0") ctx.webView else store?.tabs?.value?.firstOrNull { it.id == id }?.webView
+                }
             boundary.execute(method, params, pinned) { view ->
-                val result = if (view == null) invoke(method, params) else ctx.withBrowserTarget(view) { invoke(method, params) }
+                val result = if (view == null) operation() else ctx.withBrowserTarget(view) { operation() }
                 if (pinned != null && method == "get-tabs") {
                     result + (
                         "tabs" to

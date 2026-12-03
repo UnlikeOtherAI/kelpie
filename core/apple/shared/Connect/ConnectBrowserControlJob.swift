@@ -104,7 +104,18 @@ final class ConnectBrowserControlJob {
                 #if os(iOS)
                 let value = try await BrowserControlWebKit.evaluate(expression, in: view)
                 #else
-                let value = try await renderer.evaluateBrowserControlJS(expression)
+                let value: Any?
+                #if !KELPIE_WEBKIT_ONLY
+                if let cef = renderer as? CEFRenderer {
+                    value = try await cef.evaluateBrowserControlJS(expression) { [weak self] in
+                        self?.context.remoteDocumentGuard?() == true && cef.isSurfaceVisible
+                    }
+                } else {
+                    value = try await renderer.evaluateBrowserControlJS(expression)
+                }
+                #else
+                value = try await renderer.evaluateBrowserControlJS(expression)
+                #endif
                 #endif
                 guard authorized(), stillPinned(), active(), !accountSurface(), currentVersion() == expectedVersion else {
                     return errorResponse(code: "TAB_CHANGED", message: "The pinned document changed")

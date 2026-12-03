@@ -123,7 +123,7 @@ class ConnectBrowserAccountControl(
                     }
                 Router().apply {
                     handlerContext = unboundContext
-                    BrowserManagementHandler(unboundContext, appContext).register(this)
+                    com.kelpie.browser.handlers.MobileTabHandler(unboundContext, selectNewTab = true).register(this)
                 }
             } else {
                 null

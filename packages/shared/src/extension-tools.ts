@@ -34,7 +34,7 @@ const url = z.string().describe("URL");
 const timeout = z.number().optional().describe("Timeout in milliseconds");
 const message = z.string().optional().describe("Optional message to show on device screen as a toast overlay while this action runs. Use this to narrate what you are doing, e.g. 'Clicking the login button' or 'Scrolling to pricing section'. The toast appears at the bottom of the viewport with a semi-transparent background.");
 const screenshotResolution = z.enum(["native", "viewport"]).optional().describe("Screenshot resolution: 'viewport' returns CSS-pixel/non-retina output that lines up with tap coordinates more directly; 'native' preserves full renderer detail.");
-const tabId = z.string().optional().describe("Tab ID to target (macOS only). Required when multiple tabs are open. Use kelpie_get_tabs to list available tabs with their IDs, URLs, and titles.");
+const tabId = z.string().optional().describe("Pass the ID from kelpie_new_tab or kelpie_get_tabs to work in that tab while the person uses another.");
 
 // Cookie stores: no tabId and no partition means the default store, the one
 // cookie sync keeps in step across the person's signed-in Kelpie devices.
@@ -275,7 +275,7 @@ export const sharedBrowserTools: BrowserToolDef[] = [
   // Tabs
   { name: "kelpie_get_tabs", description: "Get all open tabs", method: "getTabs", schema: { device }, bodyFromArgs: passthrough },
   { name: "kelpie_new_tab", description: "Open a new tab. Pass a partition to give the tab its own isolated cookie/localStorage container - tabs sharing a partition string share storage, different strings are fully isolated.", method: "newTab", schema: { device, url: url.optional().describe("URL to open in new tab"), name: z.string().max(200).optional().describe("Display label for the tab, shown in the tab bar and returned by kelpie_get_tabs"), partition: partitionId.optional().describe("Storage container id. Omit for the shared default container."), persistent: z.boolean().optional().describe("Defaults to true. False requests memory-only storage on desktop; mobile rejects false. Only meaningful with partition.") }, bodyFromArgs: passthrough },
-  { name: "kelpie_switch_tab", description: "Switch to a specific tab", method: "switchTab", schema: { device, tabId: z.string().describe("Tab UUID to switch to") }, bodyFromArgs: passthrough },
+  { name: "kelpie_switch_tab", description: "Show this tab to the person. To work in a background tab, pass its tabId to page commands.", method: "switchTab", schema: { device, tabId: z.string().describe("Tab UUID to switch to") }, bodyFromArgs: passthrough },
   { name: "kelpie_close_tab", description: "Close a tab", method: "closeTab", schema: { device, tabId: z.string().describe("Tab UUID to close") }, bodyFromArgs: passthrough },
   { name: "kelpie_get_partitions", description: "List storage partitions with their live tab counts", method: "getPartitions", platforms: partitionPlatforms, schema: { device }, bodyFromArgs: passthrough },
   { name: "kelpie_delete_partition", description: "Delete a storage partition, closing every tab bound to it. Idempotent: an unknown id returns existed:false.", method: "deletePartition", platforms: partitionPlatforms, schema: { device, id: deletablePartitionId.describe("Partition or orphan id returned by kelpie_get_partitions") }, bodyFromArgs: passthrough },
