@@ -22,6 +22,10 @@ struct CDPFixture {
         host.base = Base(sizeof(host));
         browser.base = Base(sizeof(browser));
         registration.base = Base(sizeof(registration));
+        registration.base.release = [](cef_base_ref_counted_t *base) -> int {
+            auto *fixture = reinterpret_cast<CDPFixture *>(reinterpret_cast<char *>(base) - offsetof(CDPFixture, registration));
+            return fixture->observer->base.release(&fixture->observer->base);
+        };
         host.get_browser = [](cef_browser_host_t *value) -> cef_browser_t * {
             return &reinterpret_cast<CDPFixture *>(value)->browser;
         };
@@ -32,6 +36,7 @@ struct CDPFixture {
         host.add_dev_tools_message_observer = [](cef_browser_host_t *value, cef_dev_tools_message_observer_t *observer) -> cef_registration_t * {
             auto *fixture = reinterpret_cast<CDPFixture *>(value);
             fixture->observer = observer;
+            // The registration consumes the transferred reference. Keep one for late test callbacks.
             observer->base.add_ref(&observer->base);
             return &fixture->registration;
         };
@@ -102,6 +107,7 @@ private:
         [retired fulfill];
     });
     CEFBridgeRetireBrowserControlCommands(&fixture.browser);
+    XCTAssertTrue(fixture.observer->base.has_one_ref(&fixture.observer->base));
     fixture.Result();
     [self waitForExpectations:@[retired] timeout:1];
     XCTAssertEqual(completions, 1);
