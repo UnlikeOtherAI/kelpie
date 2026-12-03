@@ -179,7 +179,7 @@ extension Router {
                 if agent && !self.agentTargetAllowed(tabId: pinnedTabId) {
                     return errorResponse(code: "TAB_CHANGED", message: "The pinned tab is no longer visible")
                 }
-                if mutates { self.invalidateAllBrowserReferences(tabId: params["tabId"] as? String) }
+                if mutates, method != "new-tab" { self.invalidateAllBrowserReferences(tabId: params["tabId"] as? String) }
                 let result = await self.browserDispatch(method: method, params: params, pinnedTabId: agent ? pinnedTabId : nil)
                 guard self.browserProfile == profile else { return errorResponse(code: "RENDERER_CHANGED", message: "Renderer changed") }
                 guard !agent || self.agentTargetAllowed(tabId: pinnedTabId) else {
@@ -288,6 +288,7 @@ extension Router {
 
     @MainActor
     func invalidateBrowserReferences(method: String, body: [String: Any]) {
+        guard method != "new-tab" else { return }
         for entry in browserGateways where entry.gateway?.invalidates(method: method) == true {
             entry.gateway?.invalidate(tabId: body["tabId"] as? String)
         }

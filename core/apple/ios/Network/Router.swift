@@ -102,6 +102,9 @@ final class Router: @unchecked Sendable {
               !["new-tab", "switch-tab", "close-tab", "delete-partition"].contains(method) else {
             return await handler(body)
         }
+        if body["tabId"] != nil && !(body["tabId"] is String) {
+            return errorResponse(code: "INVALID_PARAMS", message: "tabId must be a string")
+        }
         guard let view = context.targetView(tabId: body["tabId"] as? String) else {
             if body["tabId"] != nil { return errorResponse(code: "TAB_NOT_FOUND", message: "Unknown target tab") }
             return errorResponse(code: "NO_WEBVIEW", message: "No active browser tab")

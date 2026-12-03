@@ -61,7 +61,7 @@ class BrowserGatewaySession(
     ): Map<String, Any?> {
         val method = step["method"] as String
         val params = objectValue(step["params"])
-        if (step["mutates"] == true) beforeMutation(params["tabId"] as? String)
+        if (step["mutates"] == true && method != "new-tab") beforeMutation(params["tabId"] as? String)
         return dispatchOverride?.invoke(method, params) ?: dispatch(method, params)
     }
 

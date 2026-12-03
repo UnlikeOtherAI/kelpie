@@ -104,18 +104,7 @@ final class ConnectBrowserControlJob {
                 #if os(iOS)
                 let value = try await BrowserControlWebKit.evaluate(expression, in: view)
                 #else
-                let value: Any?
-                #if !KELPIE_WEBKIT_ONLY
-                if let cef = renderer as? CEFRenderer {
-                    value = try await cef.evaluateBrowserControlJS(expression) { [weak self] in
-                        self?.context.remoteDocumentGuard?() == true && cef.isSurfaceVisible
-                    }
-                } else {
-                    value = try await renderer.evaluateBrowserControlJS(expression)
-                }
-                #else
-                value = try await renderer.evaluateBrowserControlJS(expression)
-                #endif
+                let value = try await evaluatePinned(expression, in: renderer)
                 #endif
                 guard authorized(), stillPinned(), active(), !accountSurface(), currentVersion() == expectedVersion else {
                     return errorResponse(code: "TAB_CHANGED", message: "The pinned document changed")
@@ -146,6 +135,19 @@ final class ConnectBrowserControlJob {
         }
         return result
     }
+
+    #if os(macOS)
+    private func evaluatePinned(_ expression: String, in renderer: any RendererEngine) async throws -> Any? {
+        #if !KELPIE_WEBKIT_ONLY
+        if let cef = renderer as? CEFRenderer {
+            return try await cef.evaluateBrowserControlJS(expression) { [weak self] in
+                self?.context.remoteDocumentGuard?() == true && cef.isSurfaceVisible
+            }
+        }
+        #endif
+        return try await renderer.evaluateBrowserControlJS(expression)
+    }
+    #endif
 
     /// Each budget recapture re-enters the same job fence as the first capture.
     private func pinnedHandle(method: String, params: [String: Any]) async -> [String: Any] {

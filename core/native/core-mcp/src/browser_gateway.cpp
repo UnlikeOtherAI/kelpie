@@ -72,7 +72,7 @@ struct BrowserGateway::Impl {
     if (mutation) {
       if (request.contains("tabId")) refs.erase(request["tabId"].get<std::string>());
       else if (request.contains("params") && request["params"].contains("tabId") && request["params"]["tabId"].is_string()) refs.erase(request["params"]["tabId"].get<std::string>());
-      else refs.clear();
+      else if (request.value("method", std::string()) != "tabs.new" && request.value("method", std::string()) != "new-tab") refs.clear();
     }
     active = false;
     if (mcp) response = notification ? json(nullptr) : json{{"jsonrpc", "2.0"}, {"id", rpc_id}, {"result", BrowserMcpResult(response)}};

@@ -12,6 +12,7 @@ class BrowserGatewayDispatch<T : Any>(
         operation: suspend (T?) -> Map<String, Any?>,
     ): Map<String, Any?> {
         val requested = params["tabId"] as? String
+        if ("tabId" in params && requested == null) return errorResponse("INVALID_PARAMS", "tabId must be a string")
         if (pinned != null && (pinned != active() || (requested != null && requested != pinned))) {
             return errorResponse("TAB_CHANGED", "The pinned tab changed")
         }
