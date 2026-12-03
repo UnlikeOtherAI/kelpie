@@ -160,8 +160,10 @@ try {
   if (platform === 'macos') {
     const wk = await snapshot(ownedTab);
     const prior = wk.elements.find(el => el.name === 'Activate');
+    assert.equal((await core('tabs.select', visible[0])).ok, true);
     await native('set-renderer', { engine: 'chromium' });
-    await verifyRenderer('Mac Chromium', 'chromium');
+    await verifyRenderer('Mac Chromium', ownedTab);
+    assert.deepEqual((await core('tabs.list')).value.filter(tab => tab.active).map(tab => tab.id).sort(), visible);
     const capabilities = await core('capabilities');
     assert(capabilities.value.methods.includes('tabs.new'));
     await native('set-renderer', { engine: 'webkit' });
