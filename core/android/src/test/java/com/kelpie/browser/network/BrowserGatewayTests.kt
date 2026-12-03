@@ -135,12 +135,13 @@ class BrowserGatewayTests {
             val views = mutableMapOf("one" to Any(), "two" to Any())
             val target = views.getValue("one")
             val boundary = BrowserGatewayDispatch({ active }, views::get)
-            val result = boundary.execute("navigate", mapOf("tabId" to "one"), null) { captured ->
-                assertTrue(captured === target)
-                assertEquals("two", active)
-                active = "three"
-                mapOf("success" to true)
-            }
+            val result =
+                boundary.execute("navigate", mapOf("tabId" to "one"), null) { captured ->
+                    assertTrue(captured === target)
+                    assertEquals("two", active)
+                    active = "three"
+                    mapOf("success" to true)
+                }
             assertEquals(true, result["success"])
             views.remove("one")
             val missing = boundary.execute("navigate", mapOf("tabId" to "one"), null) { error("Closed tab dispatched") }
