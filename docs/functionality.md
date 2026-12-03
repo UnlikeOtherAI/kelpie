@@ -175,7 +175,7 @@ picker without adding files.
 
 ### New windows and pop-ups
 
-Links that open a new window (`target="_blank"`) and pages that call `window.open()` without a window size open a new selected tab in the same browser window, with the original tab's storage profile. The original tab stays as it was. Links opened from inside a pop-up also open as tabs in the main window, and stay open when the pop-up closes.
+On the visible page, links that open a new window (`target="_blank"`) and calls to `window.open()` without a window size select the new tab in the same browser window. The tab inherits the original tab's storage profile. On desktop, links opened as tabs from a background page also open in the background. Links opened from inside a pop-up open as tabs in the main window and stay open when the pop-up closes.
 
 Sign-in providers and other pages that ask for a window size open a pop-up instead: a separate window on macOS, Windows and Linux, or a dismissible sheet on iOS and Android. The pop-up inherits the original tab's storage profile and existing sign-in session. The site can return its result to the original tab and close the pop-up, and you can also dismiss it with the close control. Linux requires the graphical app for native pop-up windows.
 
