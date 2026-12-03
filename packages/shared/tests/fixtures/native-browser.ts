@@ -13,7 +13,6 @@ export interface KelpieBrowserBinding {
   /** The device's advertised methods, in native camelCase. */
   methods: ReadonlySet<string>;
   /** Mobile handlers use the selected tab; select it explicitly before every tab operation. */
-  targeting?: "direct" | "selected";
 }
 const response = z.object({ success: z.boolean().optional(), error: z.unknown().optional() }).loose();
 const tab = z.object({ id: z.string(), url: z.string().optional(), title: z.string().optional() });
@@ -89,10 +88,6 @@ export function createKelpieBrowserBackend(binding: KelpieBrowserBinding): Brows
   const backend = createBrowserBackend(operations, ["kelpie"]);
   return { capabilities: backend.capabilities, async execute(request) {
     try {
-      if (request.tabId && binding.targeting === "selected" && request.method !== "tabs.close" && request.method !== "tabs.select") {
-        if (!has("switchTab")) throw new BrowserControlError("UNSUPPORTED", "This browser cannot select the requested tab.");
-        await call("switchTab", { tabId: request.tabId });
-      }
       return await backend.execute(request);
     }
     finally { if (request.tabId && browserControlMutates(request.method)) refs.delete(request.tabId); }

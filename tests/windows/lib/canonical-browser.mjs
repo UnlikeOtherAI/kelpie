@@ -11,11 +11,24 @@ export async function runCanonicalAcceptance(readiness, fixtureUrl) {
   };
   const caps = await call("capabilities");
   assert.ok(caps.value.methods.includes("tab.snapshot"));
+  const listTabs = async () => (await call("tabs.list")).value;
+  const visible = (await listTabs()).find(candidate => candidate.active).id;
   const created = await call("tabs.new", { url: fixtureUrl });
   assert.equal(created.ok, true);
   const tab = created.value.id;
   const evaluate = async (expression) => resultValue(await control(readiness, "evaluate", { tabId: tab, expression }));
   await waitFor(() => evaluate('document.querySelector("#text-input") !== null'), "new native fixture document");
+  const existing = new Set((await listTabs()).map(candidate => candidate.id));
+  await evaluate(`document.body.insertAdjacentHTML("afterbegin", '<a id="background-link" href="#child" target="_blank">Open child</a>'); true`);
+  const linkSnapshot = await call("tab.snapshot", {}, tab);
+  const link = linkSnapshot.value.elements.find(element => element.name === "Open child");
+  assert.ok(link);
+  assert.equal((await call("tab.click", { ref: link.ref }, tab)).ok, true);
+  await waitFor(async () => (await listTabs()).some(candidate => !existing.has(candidate.id)), "background link opened a tab");
+  const afterLink = await listTabs();
+  assert.equal(afterLink.find(candidate => candidate.active).id, visible);
+  assert.equal((await call("tabs.close", {}, afterLink.find(candidate => !existing.has(candidate.id)).id)).ok, true);
+  await evaluate('document.querySelector("#background-link").remove(); true');
   await evaluate(`document.body.insertAdjacentHTML("afterbegin",
     '<div data-selector-fixture><button id="2:entry">Decoy selector action</button><button id="2:entry">Exact selector action</button></div>');
     const selectorFixture = document.querySelector("[data-selector-fixture]");

@@ -35,7 +35,8 @@ the socket used.
 ## Requests
 
 Start with `tabs.list` or `tabs.new {url?}`. Choose `tabId` explicitly for each
-page operation. `tabs.select`, when supported, chooses the active tab.
+page operation. Direct native control opens the tab in the background. Use
+`tabs.select` only when the person asks to show a tab.
 On macOS, `tabs.list` and the `kelpie_get_tabs` extension report
 `rendererVisibility` per tab. `tab.screenshot` and the native screenshot
 extensions return `RENDERER_HIDDEN` without an image when the renderer is
@@ -61,9 +62,8 @@ These events are synthetic. Rich Kelpie input extensions retain their platform
 event guarantees; Playwright retains its native input behavior. Focus handlers can
 run synchronously, so object identity is checked again after focus; refusal after
 focus reports uncertainty. Shadow DOM actions are unsupported on native.
-No arbitrary model evaluation is introduced. Selected-renderer bindings inspect
-the actual current tab and authorize a switch only when needed; read-only sessions
-refuse other tabs without switching.
+No arbitrary model evaluation is introduced. Native page operations address the renderer by tab ID. A binding limited to the
+selected renderer refuses a background request.
 
 Navigation uses `tab.goto/back/forward/reload`; observation uses `tab.url/title`,
 `tab.screenshot`; page input uses `page.press/scroll`. Key press support depends on actual advertised platform capabilities. Rich semantic locators, fill/check/select and frame scopes

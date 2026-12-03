@@ -38,7 +38,7 @@ extension BrowserView {
         if tabStore.engine == .webkit {
             serverState.setActiveWebKitRenderer(tab.renderer)
         } else {
-            serverState.router.invalidateAllBrowserReferences()
+            if !serverState.handlerContext.targetsRegisteredTabs { serverState.router.invalidateAllBrowserReferences() }
             renderer.onScriptMessage = { [weak context = serverState.handlerContext, weak renderer] name, body in
                 guard let context, context.renderer === renderer else { return }
                 context.handleScriptMessage(name: name, body: body)
@@ -123,7 +123,7 @@ extension BrowserView {
             callbacks: WindowRegistry.Callbacks(
                 onNewTab: { [self] spec in
                     let tab = tabStore.addTab(spec: spec)
-                    connectNewTab(tab)
+                    if spec.selectOnCreate { connectNewTab(tab) }
                     return tab
                 },
                 onSwitchTab: { [self] id in
@@ -133,8 +133,9 @@ extension BrowserView {
                     }
                 },
                 onCloseTab: { [self] id in
+                    let wasActive = tabStore.activeTabID == id
                     tabStore.closeTab(id: id)
-                    if let tab = tabStore.activeTab {
+                    if wasActive, let tab = tabStore.activeTab {
                         activateTab(tab)
                     }
                 },

@@ -93,15 +93,15 @@ describe("native Kelpie adapter", () => {
     expect(backend.capabilities.methods).not.toContain("locator.click");
   });
 
-  it("selects mobile tabs explicitly and invalidates refs after failed mutations", async () => {
+  it("targets mobile tabs directly and invalidates refs after failed mutations", async () => {
     const call = vi.fn(async (method: string) => {
       if (method === "evaluate") return { success: true, result: { url: "https://example.org", title: "Fixture", text: "[e1] textbox Email", truncated: false, elements: [{ ref: "e1", role: "textbox", name: "Email" }] } };
       if (method === "navigate") throw new Error("response lost");
       return { success: true };
     });
-    const proxy = createBrowserControlProxy(createKelpieBrowserBackend({ methods: new Set(["evaluate", "click", "navigate", "switchTab"]), targeting: "selected", call }));
+    const proxy = createBrowserControlProxy(createKelpieBrowserBackend({ methods: new Set(["evaluate", "click", "navigate", "switchTab"]), call }));
     expect(await proxy.call(request("tab.snapshot"))).toMatchObject({ ok: true });
-    expect(call.mock.calls.map(([method]) => method)).toEqual(["switchTab", "evaluate"]);
+    expect(call.mock.calls.map(([method]) => method)).toEqual(["evaluate"]);
     expect(await proxy.call(request("tab.goto", { url: "https://example.org/next" }))).toMatchObject({ ok: false, error: { mayHaveCompleted: true } });
     expect(await proxy.call(request("tab.click", { ref: "e1" }))).toMatchObject({ ok: false, error: { code: "STALE_REFERENCE", mayHaveCompleted: false } });
     expect(call.mock.calls.filter(([method]) => method === "navigate")).toHaveLength(1);

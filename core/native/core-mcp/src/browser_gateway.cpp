@@ -48,7 +48,7 @@ struct BrowserGateway::Impl {
   std::map<std::string, std::set<std::string>> refs;
   std::string session = Identity(), stage, key;
   unsigned long generation = 0;
-  bool active = false, uncertain = false, mutation = false, selected_effect = false;
+  bool active = false, uncertain = false, mutation = false;
   bool mcp = false, notification = false, extension = false;
   json rpc_id;
   explicit Impl(json value) : config(std::move(value)) {
@@ -72,7 +72,7 @@ struct BrowserGateway::Impl {
     if (mutation) {
       if (request.contains("tabId")) refs.erase(request["tabId"].get<std::string>());
       else if (request.contains("params") && request["params"].contains("tabId") && request["params"]["tabId"].is_string()) refs.erase(request["params"]["tabId"].get<std::string>());
-      else refs.clear();
+      else if (request.value("method", std::string()) != "tabs.new" && request.value("method", std::string()) != "new-tab") refs.clear();
     }
     active = false;
     if (mcp) response = notification ? json(nullptr) : json{{"jsonrpc", "2.0"}, {"id", rpc_id}, {"result", BrowserMcpResult(response)}};
@@ -81,7 +81,6 @@ struct BrowserGateway::Impl {
   void Dispatch(std::string method, json params, std::string next_stage, bool mutates = false) {
     stage = std::move(next_stage);
     uncertain = uncertain || mutates;
-    selected_effect = selected_effect || (method == "switch-tab" && mutates);
     step = {{"kind", "dispatch"}, {"method", std::move(method)}, {"params", std::move(params)}, {"mutates", mutates}};
   }
   void Execute() {
@@ -127,7 +126,7 @@ json BrowserGateway::Next() const { return impl_->step; }
 json BrowserGateway::Begin(json request) {
   if (impl_->active) return {{"kind", "complete"}, {"response", Failure("BUSY")}};
   impl_->mcp = false; impl_->extension = false;
-  impl_->request = request; impl_->active = true; impl_->uncertain = false; impl_->mutation = false; impl_->selected_effect = false;
+  impl_->request = request; impl_->active = true; impl_->uncertain = false; impl_->mutation = false;
   static const json schema = json::parse(browser_assets::request_schema);
   if (!ValidateBrowserJson(schema, &request)) { impl_->Finish(Failure("INVALID_ARGUMENTS")); return Next(); }
   impl_->request = request;
@@ -157,7 +156,7 @@ json BrowserGateway::Advance(json result) {
   const auto fail = [&] { impl_->Finish(Failure("COMMAND_FAILED", impl_->uncertain)); };
   try {
     if (!result.is_object() || !result.value("success", false) || result.contains("error")) {
-      if (impl_->stage == "authorize" || impl_->stage == "authorize-select") {
+      if (impl_->stage == "authorize") {
         impl_->Finish(Failure("ACCESS_DENIED"));
         return Next();
       }
@@ -166,7 +165,7 @@ json BrowserGateway::Advance(json result) {
       if (impl_->stage == "execute" && screenshot && result.is_object() && result.contains("error") && result["error"].is_object()) {
         const auto code = result["error"].value("code", std::string());
         if (code == "RENDERER_HIDDEN") {
-          impl_->Finish(Failure(code, false, "The target renderer is hidden. Select its tab in a visible browser window and retry."));
+          impl_->Finish(Failure(code, false, "The target renderer is hidden. Use tab.snapshot with the same tabId for page content. A screenshot requires a visible renderer."));
           return Next();
         }
         if (method == "tab.screenshot" && code == "SCREENSHOT_TOO_LARGE") {
@@ -187,14 +186,8 @@ json BrowserGateway::Advance(json result) {
       std::string active = result.value("activeTab", std::string());
       for (const auto& item : result.value("tabs", json::array())) if (item.value("active", false)) active = item.at("id").get<std::string>();
       if (active == tab) impl_->Execute();
-      else if (!impl_->config.value("allowActions", true) || !impl_->native.count("switch-tab")) impl_->Finish(Failure("ACCESS_DENIED"));
-      else if (impl_->config.value("requireAuthorization", true)) {
-        impl_->stage = "authorize-select";
-        impl_->step = {{"kind", "authorize"}, {"request", {{"version", 1}, {"method", "tabs.select"}, {"tabId", tab}, {"params", json::object()}}}, {"mutates", true}};
-      } else impl_->Dispatch("switch-tab", {{"tabId", tab}}, "select", true);
-    } else if (impl_->stage == "authorize-select") impl_->Dispatch("switch-tab", {{"tabId", tab}}, "select", true);
-    else if (impl_->stage == "select") impl_->Execute();
-    else if (impl_->stage == "observe") {
+      else impl_->Finish(Failure("ACCESS_DENIED"));
+    } else if (impl_->stage == "observe") {
       json snapshot = result.at("result");
       if (!snapshot.is_object() || !snapshot.at("text").is_string() || !snapshot.at("elements").is_array()) { fail(); return Next(); }
       const auto params = impl_->request["params"];
@@ -212,10 +205,10 @@ json BrowserGateway::Advance(json result) {
       const json action = result.at("result");
       if (action.value("ok", false)) impl_->Finish(Success(nullptr));
       else {
-        // The fixed script can prove refusal before any mutation; preserve prior tab-selection uncertainty.
+        // The fixed script can prove refusal before any mutation.
         const std::string code = action.value("error", std::string());
         if (code != "STALE_REFERENCE" && code != "UNSUPPORTED") { fail(); return Next(); }
-        impl_->uncertain = action.value("mayHaveCompleted", true) || impl_->selected_effect;
+        impl_->uncertain = action.value("mayHaveCompleted", true);
         impl_->Finish(Failure(code));
       }
     } else {

@@ -316,7 +316,7 @@ final class WKWebViewRenderer: NSObject, RendererEngine, WKScriptMessageHandler,
         ConnectDocument.navigated(self, navigation: navigation)
         // Each new provisional navigation starts clean — clear any error captured
         // by a superseded load so a cancelled-then-successful sequence is not fatal.
-        NotificationCenter.default.post(name: .kelpieBrowserDocumentChanged, object: nil)
+        NotificationCenter.default.post(name: .kelpieBrowserDocumentChanged, object: downloadTabId)
         self.lastNavigationError = nil
         self.documentNavigationStart = Date()
         self.capturedDocumentResponseURL = nil

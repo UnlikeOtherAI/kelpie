@@ -292,7 +292,7 @@ All three platforms now use scroll-and-stitch and may show minor seam artifacts 
 On macOS, screenshot capture returns `RENDERER_HIDDEN` if AppKit reports
 that the renderer surface is hidden or the page reports hidden visibility.
 The error also applies to selected tabs in fully covered windows. The response
-contains no image. Bring the window into view, select the tab and retry.
+contains no image. For background work, request a page snapshot with the same tab ID.
 
 > **CLI/MCP note:** The HTTP API always returns base64. The CLI wraps this — it auto-saves to a file and returns the file path instead, so LLMs never handle raw base64 in conversation. The CLI MCP server also saves `resolution: "native"` screenshots to a temp file and returns compact metadata plus a file resource link, preventing large native images from being streamed as tool text. See [cli.md](../cli.md) for `--output` and `--base64` flags.
 

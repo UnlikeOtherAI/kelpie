@@ -34,7 +34,7 @@ func tabErrorResponse(from error: Error) -> [String: Any]? {
     case .rendererHidden:
         return errorResponse(
             code: "RENDERER_HIDDEN",
-            message: "The target renderer is hidden. Select its tab in a visible browser window and retry."
+            message: "The target renderer is hidden. Use tab.snapshot with the same tabId for page content. A screenshot requires a visible renderer."
         )
     default:
         return nil

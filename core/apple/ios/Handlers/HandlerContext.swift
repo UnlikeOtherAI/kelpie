@@ -106,7 +106,13 @@ final class HandlerContext: NSObject, WKScriptMessageHandler {
         if let webView { ConnectDocument.issued(webView, navigation: navigation) }
     }
     var tabStore: TabStore?
-    var browserControlTabId: String?
+    func targetView(tabId: String?) -> WKWebView? {
+        if let tabStore {
+            guard let tabId else { return tabStore.activeBrowserTab?.webView }
+            return tabStore.tabs.first { $0.id == UUID(uuidString: tabId) }?.webView
+        }
+        return tabId == nil || tabId == "external" || tabId == "0" ? webView : nil
+    }
     var isIn3DInspector = false
     var scriptPlaybackState: ScriptPlaybackState?
     var annotationSessionId: String?
@@ -166,9 +172,6 @@ final class HandlerContext: NSObject, WKScriptMessageHandler {
     func evaluateJS(_ script: String, awaitPromise: Bool = false) async throws -> Any? {
         try Task.checkCancellation()
         if let remoteDocumentGuard, !remoteDocumentGuard() { throw CancellationError() }
-        if let browserControlTabId, browserControlTabId != (tabStore?.activeBrowserTabID?.uuidString ?? (webView != nil ? "external" : nil)) {
-            throw HandlerError.noWebView
-        }
         guard let webView else { throw HandlerError.noWebView }
         if awaitPromise {
             let result = try await PageJavaScript.evaluate(script, in: webView)

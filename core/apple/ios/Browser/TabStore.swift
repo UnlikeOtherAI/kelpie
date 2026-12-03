@@ -6,9 +6,7 @@ import WebKit
 @MainActor
 final class TabStore: ObservableObject {
     @Published private(set) var tabs: [BrowserTab] = []
-    @Published var activeBrowserTabID: UUID? {
-        didSet { if oldValue != activeBrowserTabID { NotificationCenter.default.post(name: .kelpieBrowserDocumentChanged, object: nil) } }
-    }
+    @Published var activeBrowserTabID: UUID?
 
     var activeBrowserTab: BrowserTab? { tabs.first { $0.id == activeBrowserTabID } }
 
@@ -57,13 +55,15 @@ final class TabStore: ObservableObject {
     }
 
     @discardableResult
-    func addBrowserTab(url: String?, dataStore: WKWebsiteDataStore, partition: String? = nil, name: String? = nil) -> BrowserTab {
-        NessieConnection.shared.personChangedTab()
-        captureActivePreview()
+    func addBrowserTab(url: String?, dataStore: WKWebsiteDataStore, partition: String? = nil, name: String? = nil, select: Bool = true) -> BrowserTab {
+        if select {
+            NessieConnection.shared.personChangedTab()
+            captureActivePreview()
+        }
         let tab = createBrowserTab(dataStore: dataStore, partition: partition, name: name)
         bind(tab)
         tabs.append(tab)
-        activeBrowserTabID = tab.id
+        if select { activeBrowserTabID = tab.id }
         if let url, let parsed = URL(string: url) {
             tab.isStartPage = false
             tab.currentURL = url
@@ -170,7 +170,8 @@ final class TabStore: ObservableObject {
             ucc.add(proxy, name: "kelpie3DSnapshot")
         }
 
-        let webView = WKWebView(frame: .zero, configuration: config)
+        let viewport = activeBrowserTab?.webView.bounds ?? .zero
+        let webView = WKWebView(frame: viewport, configuration: config)
         webView.allowsBackForwardNavigationGestures = true
         webView.customUserAgent = WebViewDefaults.sharedUserAgent
 

@@ -19,7 +19,7 @@ class BrowserGatewaySession(
     private val abi: BrowserGatewayAbi = BrowserGatewayNative,
     private val dispatchTimeoutMs: Long? = 30_000,
     private val beforeBegin: () -> Unit = {},
-    private val beforeMutation: () -> Unit = {},
+    private val beforeMutation: (String?) -> Unit = {},
     private val retirement: BrowserGatewayRetirement? = null,
 ) {
     private var handle = abi.create(OpenAIJson.encode(OpenAIJson.fromAny(config))).also { check(it != 0L) }
@@ -59,9 +59,9 @@ class BrowserGatewaySession(
         step: Map<String, Any?>,
         dispatchOverride: (suspend (String, Map<String, Any?>) -> Map<String, Any?>)?,
     ): Map<String, Any?> {
-        if (step["mutates"] == true) beforeMutation()
         val method = step["method"] as String
         val params = objectValue(step["params"])
+        if (step["mutates"] == true && method != "new-tab") beforeMutation(params["tabId"] as? String)
         return dispatchOverride?.invoke(method, params) ?: dispatch(method, params)
     }
 

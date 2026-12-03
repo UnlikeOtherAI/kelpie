@@ -820,7 +820,10 @@ static DevToolsCookieObserver *CreateDevToolsCookieObserver(void) {
     return observer;
 }
 
-static DevToolsScreenshotObserver *CopyDevToolsScreenshotObserver(cef_browser_host_t *host) {
+template <typename Observer>
+static Observer *CopyDevToolsObserver(cef_browser_host_t *host, std::mutex& mutex,
+                                      std::unordered_map<int, Observer *>& observers,
+                                      Observer *(*create)()) {
     if (host == nullptr || host->get_browser == nullptr || host->add_dev_tools_message_observer == nullptr) {
         return nullptr;
     }
@@ -836,56 +839,23 @@ static DevToolsScreenshotObserver *CopyDevToolsScreenshotObserver(cef_browser_ho
         return nullptr;
     }
 
-    std::lock_guard<std::mutex> lock(sDevToolsScreenshotObserversMutex);
-    if (auto it = sDevToolsScreenshotObservers.find(browserID); it != sDevToolsScreenshotObservers.end()) {
+    std::lock_guard<std::mutex> lock(mutex);
+    if (auto it = observers.find(browserID); it != observers.end()) {
         it->second->observer.base.add_ref(&it->second->observer.base);
         return it->second;
     }
 
-    DevToolsScreenshotObserver *observer = CreateDevToolsScreenshotObserver();
+    Observer *observer = create();
     observer->browserID = browserID;
-    observer->registration = host->add_dev_tools_message_observer(host, &observer->observer);
-    if (observer->registration == nullptr) {
-        observer->observer.base.release(&observer->observer.base);
-        return nullptr;
-    }
-
-    sDevToolsScreenshotObservers.emplace(browserID, observer);
+    // CEF takes a reference at the C API boundary. Keep the initial one for the registry.
     observer->observer.base.add_ref(&observer->observer.base);
-    return observer;
-}
-
-static DevToolsCookieObserver *CopyDevToolsCookieObserver(cef_browser_host_t *host) {
-    if (host == nullptr || host->get_browser == nullptr || host->add_dev_tools_message_observer == nullptr) {
-        return nullptr;
-    }
-
-    cef_browser_t *browser = host->get_browser(host);
-    if (browser == nullptr) {
-        return nullptr;
-    }
-
-    const int browserID = browser->get_identifier != nullptr ? browser->get_identifier(browser) : 0;
-    browser->base.release(&browser->base);
-    if (browserID == 0) {
-        return nullptr;
-    }
-
-    std::lock_guard<std::mutex> lock(sDevToolsCookieObserversMutex);
-    if (auto it = sDevToolsCookieObservers.find(browserID); it != sDevToolsCookieObservers.end()) {
-        it->second->observer.base.add_ref(&it->second->observer.base);
-        return it->second;
-    }
-
-    DevToolsCookieObserver *observer = CreateDevToolsCookieObserver();
-    observer->browserID = browserID;
     observer->registration = host->add_dev_tools_message_observer(host, &observer->observer);
     if (observer->registration == nullptr) {
         observer->observer.base.release(&observer->observer.base);
         return nullptr;
     }
 
-    sDevToolsCookieObservers.emplace(browserID, observer);
+    observers.emplace(browserID, observer);
     observer->observer.base.add_ref(&observer->observer.base);
     return observer;
 }
@@ -977,7 +947,8 @@ static void SendDevToolsCommand(cef_browser_host_t *host,
         return;
     }
 
-    DevToolsCookieObserver *observer = CopyDevToolsCookieObserver(host);
+    DevToolsCookieObserver *observer = CopyDevToolsObserver(host, sDevToolsCookieObserversMutex,
+        sDevToolsCookieObservers, CreateDevToolsCookieObserver);
     if (observer == nullptr) {
         if (completion != nil) {
             dispatch_async(dispatch_get_main_queue(), ^{
@@ -1053,7 +1024,8 @@ void CEFBridgeCaptureScreenshot(cef_browser_host_t *host,
         return;
     }
 
-    DevToolsScreenshotObserver *observer = CopyDevToolsScreenshotObserver(host);
+    DevToolsScreenshotObserver *observer = CopyDevToolsObserver(host, sDevToolsScreenshotObserversMutex,
+        sDevToolsScreenshotObservers, CreateDevToolsScreenshotObserver);
     if (observer == nullptr) {
         if (completion != nil) {
             dispatch_async(dispatch_get_main_queue(), ^{

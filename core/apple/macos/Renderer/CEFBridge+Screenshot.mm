@@ -213,9 +213,6 @@ static void CaptureWithExpandedWindowIfNeeded(NSView *view,
             if (host->was_resized != nullptr) {
                 host->was_resized(host);
             }
-            if (host->set_focus != nullptr) {
-                host->set_focus(host, 1);
-            }
             host->base.release(&host->base);
         }
     });

@@ -7,6 +7,7 @@ import com.kelpie.browser.network.successResponse
 
 class MobileTabHandler(
     private val ctx: HandlerContext,
+    private val selectNewTab: Boolean = false,
 ) {
     fun register(router: Router) {
         router.register("get-tabs") { getTabs() }
@@ -75,7 +76,7 @@ class MobileTabHandler(
         val tab =
             try {
                 val options = PartitionRegistry.validate(body)
-                tabStore.addTab(url, options.partition, options.name)
+                tabStore.addTab(url, options.partition, options.name, select = selectNewTab)
             } catch (failure: PartitionRegistry.Failure) {
                 return failure.response()
             }

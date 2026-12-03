@@ -46,8 +46,8 @@ not isolation from hostile page scripts; bindings must report their realm honest
 The ephemeral renderer registry also clears on pagehide/popstate/hashchange, so a BFCache restoration cannot revive an observed handle. Navigation/replaced nodes, another tab's ref and old snapshots refuse. `tab.click` performs synthetic DOM activation on the captured object; `tab.type` appends through native value setters and an input event on text inputs/textarea, or text-node append in contenteditable. Number/file/date/checkbox inputs refuse typing before focus. After focus, eligibility and connection are checked again because page handlers can mutate them; refusal then reports uncertainty. Rich native input extensions retain their event guarantees.
 Native screenshots currently support viewport PNG; other request options refuse.
 Explicit native timeouts support 1–30,000ms; zero or larger limits refuse.
-Selected-tab readers inspect active identity first and never switch in read-only
-mode; writable switches require their own authorization step.
+Direct native bindings address the tab by ID. Bindings limited to the selected
+renderer refuse a background target. Only an explicit selection changes tabs.
 Only implemented methods appear in capabilities. Rich locators remain Playwright.
 
 Default MCP tools are `kelpie_browser_control`, `kelpie_extensions` (names), `kelpie_extension_tools` (schemas for up to 20 names), and `kelpie_extension`

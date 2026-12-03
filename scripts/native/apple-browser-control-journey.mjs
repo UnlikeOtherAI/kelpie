@@ -138,12 +138,14 @@ try {
   assert.equal(JSON.parse(list.content.find(item => item.type === 'text').text).ok, true);
   console.log('Standard MCP client initialize/notification/list/call and transport refusals passed');
   if (platform === 'macos') await native('set-renderer', { engine: 'webkit' });
+  const visible = (await core('tabs.list')).value.filter(tab => tab.active).map(tab => tab.id).sort();
   const created = await core('tabs.new', undefined, { url: fixtureURL });
   assert.equal(created.ok, true);
   ownedTab = created.value.id;
   assert(ownedTab);
-  assert.equal((await core('tabs.select', ownedTab)).ok, true);
   await verifyRenderer(platform === 'macos' ? 'Mac WebKit' : 'iOS WebKit', ownedTab);
+  assert.deepEqual((await core('tabs.list')).value.filter(tab => tab.active).map(tab => tab.id).sort(), visible);
+  assert.equal((await core('tabs.select', ownedTab)).ok, true);
   const screenshot = await client.callTool({ name: 'kelpie_browser_control', arguments: {
     request: { version: 1, method: 'tab.screenshot', tabId: ownedTab, params: {} }
   } });
@@ -158,10 +160,12 @@ try {
   if (platform === 'macos') {
     const wk = await snapshot(ownedTab);
     const prior = wk.elements.find(el => el.name === 'Activate');
+    assert.equal((await core('tabs.select', visible[0])).ok, true);
     await native('set-renderer', { engine: 'chromium' });
-    await verifyRenderer('Mac Chromium', 'chromium');
+    await verifyRenderer('Mac Chromium', ownedTab);
+    assert.deepEqual((await core('tabs.list')).value.filter(tab => tab.active).map(tab => tab.id).sort(), visible);
     const capabilities = await core('capabilities');
-    assert(!capabilities.value.methods.includes('tabs.new'));
+    assert(capabilities.value.methods.includes('tabs.new'));
     await native('set-renderer', { engine: 'webkit' });
     const changed = await core('tab.click', ownedTab, { ref: prior.ref });
     assert.equal(changed.ok, false);

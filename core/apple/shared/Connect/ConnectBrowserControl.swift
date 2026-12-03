@@ -7,6 +7,8 @@ private let accountControlMethods: Set<String> = [
 
 @MainActor
 extension ConnectBrowser {
+    @TaskLocal static var selectNewTab = false
+
     func executeControl(_ command: [String: Any], input: [String: Any]) async -> [String: Any] {
         guard let request = input["request"] as? [String: Any],
               let method = request["method"] as? String,
@@ -104,7 +106,9 @@ extension ConnectBrowser {
             return { step, params, mutates in
                 guard durableAuthorization() else { return errorResponse(code: "ACCESS_DENIED", message: "The account job expired") }
                 if mutates { owner.invalidateAllBrowserReferences() }
-                return await owner.browserDispatch(method: step, params: params, pinnedTabId: nil)
+                return await Self.$selectNewTab.withValue(step == "new-tab") {
+                    await owner.browserDispatch(method: step, params: params, pinnedTabId: nil)
+                }
             }
         }
         guard let tabID, let expected,
