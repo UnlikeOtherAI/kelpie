@@ -220,7 +220,7 @@ class TabStore(
                 settings.setSupportMultipleWindows(true)
                 settings.javaScriptCanOpenWindowsAutomatically = true
                 settings.mediaPlaybackRequiresUserGesture = false
-                settings.userAgentString = BROWSER_USER_AGENT
+                BrowserUserAgent.applyTo(settings)
                 WebSocketHandler.installBridge(this)
             }
         val tab = BrowserTab(webView = webView, isStartPage = isStartPage, partition = partition, name = name)

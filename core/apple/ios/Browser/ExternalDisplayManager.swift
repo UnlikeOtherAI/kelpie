@@ -74,7 +74,7 @@ final class ExternalDisplayManager: ObservableObject {
         vc.view.backgroundColor = .black
 
         let webView = WKWebView(frame: CGRect(origin: .zero, size: cssSize), configuration: config)
-        webView.customUserAgent = WebViewDefaults.sharedUserAgent
+        webView.customUserAgent = BrowserUserAgent.activeOverride
         webView.contentScaleFactor = 2
         webView.layer.anchorPoint = .zero
         webView.layer.position = .zero
@@ -109,7 +109,7 @@ final class ExternalDisplayManager: ObservableObject {
             frame: CGRect(origin: .zero, size: Self.debugTVSize),
             configuration: config
         )
-        webView.customUserAgent = WebViewDefaults.sharedUserAgent
+        webView.customUserAgent = BrowserUserAgent.activeOverride
 
         attach(
             browserState: bs,

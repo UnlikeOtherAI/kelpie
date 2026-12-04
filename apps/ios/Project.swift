@@ -21,8 +21,8 @@ let kelpieApp = Target.target(
     ],
     settings: .settings(
         base: KelpieBrowserBuild.ios(core: "$(PROJECT_DIR)/../../core", additional: [
-            "MARKETING_VERSION": "0.2.17",
-            "CURRENT_PROJECT_VERSION": "39",
+            "MARKETING_VERSION": "0.2.18",
+            "CURRENT_PROJECT_VERSION": "40",
             "ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME": "",
             "TARGETED_DEVICE_FAMILY": "1,2",
             "DEVELOPMENT_TEAM": "23B7GTLBN7"

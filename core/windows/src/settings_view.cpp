@@ -1,5 +1,7 @@
 #include "settings_view.h"
 #include "computer_approval.h"
+#include "windows_utf.h"
+#include "kelpie/browser_user_agent.h"
 
 #include <commctrl.h>
 #include <uxtheme.h>
@@ -21,12 +23,14 @@ constexpr int kTrustedComputersId = 3251;
 constexpr int kLabelId = 3260;
 constexpr int kHintId = 3261;
 constexpr int kSectionId = 3262;
+constexpr int kUserAgentSelectId = 3270;
+constexpr int kCustomUserAgentId = 3271;
 
 constexpr DWORD kStyle = WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN;
 constexpr DWORD kExStyle = WS_EX_DLGMODALFRAME | WS_EX_CONTROLPARENT;
-constexpr SIZE kClientDip{520, 392};
+constexpr SIZE kClientDip{520, 500};
 constexpr int kFooterDip = 64;
-constexpr std::size_t kControlCount = 15;
+constexpr std::size_t kControlCount = 19;
 // The start page EDIT sits inside this painted, rounded field.
 constexpr RECT kUrlFieldDip{172, 54, -24, 86};
 
@@ -76,13 +80,18 @@ std::array<Control, kControlCount> Controls(const SettingsValues& values, const 
        {168, 100, -24, 126}},
       {kHintId, L"STATIC", L"Each new tab gets its own cookies and storage, so sign-ins do not carry over.",
        SS_LEFT, {200, 128, -24, 164}},
-      {kSectionId, L"STATIC", L"Launch options", SS_LEFT, {24, 196, -24, 218}},
-      {kLabelId, L"STATIC", L"Control port", SS_LEFT, {24, 228, 172, 250}},
-      {IDC_SETTINGS_PORT, L"EDIT", port.c_str(), kReadOnly, {183, 228, -24, 250}},
-      {kLabelId, L"STATIC", L"Profile folder", SS_LEFT, {24, 256, 172, 278}},
-      {IDC_SETTINGS_PROFILE, L"EDIT", values.profile_dir.c_str(), kReadOnly, {183, 256, -24, 278}},
+      {kLabelId, L"STATIC", L"User agent", SS_LEFT | SS_CENTERIMAGE, {24, 198, 160, 224}},
+      {kUserAgentSelectId, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP, {183, 198, -24, 328}},
+      {kCustomUserAgentId, L"EDIT", L"", ES_AUTOHSCROLL | WS_TABSTOP | WS_BORDER, {183, 233, -24, 259}},
+      {kHintId, L"STATIC", L"Applies to this browser profile after restarting Kelpie.", SS_LEFT,
+       {183, 268, -24, 302}},
+      {kSectionId, L"STATIC", L"Launch options", SS_LEFT, {24, 304, -24, 326}},
+      {kLabelId, L"STATIC", L"Control port", SS_LEFT, {24, 336, 172, 358}},
+      {IDC_SETTINGS_PORT, L"EDIT", port.c_str(), kReadOnly, {183, 336, -24, 358}},
+      {kLabelId, L"STATIC", L"Profile folder", SS_LEFT, {24, 364, 172, 386}},
+      {IDC_SETTINGS_PROFILE, L"EDIT", values.profile_dir.c_str(), kReadOnly, {183, 364, -24, 386}},
       {kHintId, L"STATIC", L"Set when Kelpie starts, with --port and --profile-dir.", SS_LEFT,
-       {183, 284, -24, 304}},
+       {183, 392, -24, 412}},
       {kTrustedComputersId, L"BUTTON", L"Trusted computers", BS_OWNERDRAW | WS_TABSTOP, {140, -48, 280, -16}},
       {kLocalAiId, L"BUTTON", L"Local AI…", BS_OWNERDRAW | WS_TABSTOP, {24, -48, 132, -16}},
       {IDCANCEL, L"BUTTON", L"Cancel", BS_OWNERDRAW | WS_TABSTOP, {-232, -48, -128, -16}},
@@ -224,8 +233,31 @@ LRESULT CALLBACK HoverProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam
   return DefSubclassProc(hwnd, message, wparam, lparam);
 }
 
+void UpdateUserAgentControls(HWND dialog) {
+  const auto choice = SendDlgItemMessageW(dialog, kUserAgentSelectId, CB_GETCURSEL, 0, 0);
+  EnableWindow(GetDlgItem(dialog, kCustomUserAgentId), choice == static_cast<LRESULT>(kCustomUserAgent));
+}
+
+bool ReadUserAgent(HWND dialog, std::string& value) {
+  const auto choice = SendDlgItemMessageW(dialog, kUserAgentSelectId, CB_GETCURSEL, 0, 0);
+  if (choice >= 0 && choice < static_cast<LRESULT>(kCustomUserAgent)) {
+    value = kUserAgentPresets[choice];
+    return true;
+  }
+  const auto custom = utf::WideToUtf8(WindowText(GetDlgItem(dialog, kCustomUserAgentId)));
+  if (choice == static_cast<LRESULT>(kCustomUserAgent) && custom && !custom->empty() && IsValidUserAgent(*custom)) {
+    value = *custom;
+    return true;
+  }
+  MessageBoxW(dialog, L"Enter printable ASCII without leading or trailing spaces.", L"Custom user agent",
+              MB_OK | MB_ICONWARNING);
+  SetFocus(GetDlgItem(dialog, kCustomUserAgentId));
+  return false;
+}
+
 void Finish(HWND dialog, SettingsDialogState* state, bool accept) {
   if (accept) {
+    if (!ReadUserAgent(dialog, state->values.user_agent_override)) return;
     // Port and profile are launch-time capabilities. Keeping them read-only
     // avoids persisting settings the launcher cannot consume.
     state->values.startup_url = WindowText(GetDlgItem(dialog, IDC_SETTINGS_STARTUP_URL));
@@ -264,6 +296,18 @@ LRESULT CALLBACK SettingsProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpa
       }
       SendMessageW(GetDlgItem(hwnd, IDC_SETTINGS_ISOLATE_TABS), BM_SETCHECK,
                    state->values.isolate_new_tabs ? BST_CHECKED : BST_UNCHECKED, 0);
+      const auto choice = UserAgentChoice(state->values.user_agent_override);
+      for (const auto label : kUserAgentChoices) {
+        const auto text = utf::Utf8ToWideDisplay(label);
+        SendDlgItemMessageW(hwnd, kUserAgentSelectId, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(text.c_str()));
+      }
+      const HWND custom = GetDlgItem(hwnd, kCustomUserAgentId);
+      SendMessageW(custom, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(L"Custom user agent"));
+      if (choice == kCustomUserAgent) {
+        SetWindowTextW(custom, utf::Utf8ToWideDisplay(state->values.user_agent_override).c_str());
+      }
+      SendDlgItemMessageW(hwnd, kUserAgentSelectId, CB_SETCURSEL, choice, 0);
+      UpdateUserAgentControls(hwnd);
       ApplyFonts(hwnd, state);
       LayoutControls(hwnd, *state);
       return 0;
@@ -308,6 +352,9 @@ LRESULT CALLBACK SettingsProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpa
           return 0;
         case kLocalAiId:
           if (state->show_ai) state->show_ai(hwnd);
+          return 0;
+        case kUserAgentSelectId:
+          if (HIWORD(wparam) == CBN_SELCHANGE) UpdateUserAgentControls(hwnd);
           return 0;
         case IDC_SETTINGS_STARTUP_URL:
           if (HIWORD(wparam) == EN_SETFOCUS || HIWORD(wparam) == EN_KILLFOCUS) InvalidateRect(hwnd, nullptr, FALSE);

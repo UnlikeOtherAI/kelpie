@@ -61,6 +61,7 @@ struct AppConfig {
   // breaks ordinary browsing, because a login would not carry into a tab
   // opened from a link.
   bool isolate_new_tabs = false;
+  std::string user_agent_override;
   std::filesystem::path readiness_path;
   void* sandbox_info = nullptr;
   void* cef_process_instance = nullptr;
@@ -113,7 +114,7 @@ class WindowsApp final : public ShellDelegate, public BrowserStateObserver {
 
   void ResolveProfileDirectory();
   void LoadSettings();
-  void SaveSettings() const;
+  bool SaveSettings() const;
   void LoadStores();
   void LoadSession();
   void SaveSession();

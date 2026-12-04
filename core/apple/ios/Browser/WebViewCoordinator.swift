@@ -33,8 +33,7 @@ struct WebViewContainer: UIViewRepresentable {
         webView.navigationDelegate = context.coordinator
         webView.uiDelegate = context.coordinator
         webView.allowsBackForwardNavigationGestures = true
-        // Use Safari user agent so Google OAuth and similar services don't block us
-        webView.customUserAgent = WebViewDefaults.sharedUserAgent
+        webView.customUserAgent = BrowserUserAgent.activeOverride
 
         context.coordinator.webView = webView
         context.coordinator.observe(webView)

@@ -70,7 +70,7 @@ final class CEFRenderer: RendererEngine {
     /// Safe to call multiple times — only the first call initializes.
     static func ensureCEFInitialized() {
         guard !cefInitialized else { return }
-        let ok = CEFBridge.initializeCEF()
+        let ok = CEFBridge.initializeCEF(userAgent: BrowserUserAgent.activeOverride)
         cefInitialized = ok
         if ok {
             messageLoopTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60.0, repeats: true) { _ in

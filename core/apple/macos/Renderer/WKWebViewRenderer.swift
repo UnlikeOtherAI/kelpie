@@ -77,10 +77,6 @@ final class WKWebViewRenderer: NSObject, RendererEngine, WKScriptMessageHandler,
     /// it via `HandlerContext.dialogState(windowId:tabId:)`.
     let dialogState = DialogState()
 
-    /// A current desktop Chrome user agent. Sites such as Slack refuse stale Safari versions,
-    /// and Google OAuth needs a regular desktop browser string. Shared with the UOA login view.
-    nonisolated static let browserUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Safari/537.36"
-
     var onStateChange: (() -> Void)?
     var onScriptMessage: ((_ name: String, _ body: [String: Any]) -> Void)?
     /// Hosts a browsing context the page opened (a tab or a pop-up window).
@@ -127,7 +123,7 @@ final class WKWebViewRenderer: NSObject, RendererEngine, WKScriptMessageHandler,
         webView.uiDelegate = self
         ExternalAppPrompt.trackUserInput()
         webView.allowsBackForwardNavigationGestures = true
-        webView.customUserAgent = Self.browserUserAgent
+        webView.customUserAgent = BrowserUserAgent.activeOverride
 
         setupObservations()
     }

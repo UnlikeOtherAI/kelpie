@@ -173,7 +173,7 @@ final class TabStore: ObservableObject {
         let viewport = activeBrowserTab?.webView.bounds ?? .zero
         let webView = WKWebView(frame: viewport, configuration: config)
         webView.allowsBackForwardNavigationGestures = true
-        webView.customUserAgent = WebViewDefaults.sharedUserAgent
+        webView.customUserAgent = BrowserUserAgent.activeOverride
 
         return BrowserTab(webView: webView, isStartPage: isStartPage, partition: partition, name: name)
     }

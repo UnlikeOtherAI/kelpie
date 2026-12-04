@@ -92,7 +92,7 @@ static const void *kCEFHandlingSendEventKey = &kCEFHandlingSendEventKey;
 
 @implementation CEFBridge (Lifecycle)
 
-+ (BOOL)initializeCEF {
++ (BOOL)initializeCEFWithUserAgent:(NSString *)userAgent {
     if (gCEFInitialized) {
         return YES;
     }
@@ -119,6 +119,9 @@ static const void *kCEFHandlingSendEventKey = &kCEFHandlingSendEventKey;
     // SwiftUI owns an already-running NSApplication loop. Use the independent
     // CEF external pump instead of Apple observers that missed loop entry.
     settings.external_message_pump = 1;
+    if (userAgent.length > 0) {
+        settings.user_agent = CEFBridgeStringCreate(userAgent);
+    }
 
     cef_string_t subprocessPath = CEFBridgeStringCreate(helperExecutable);
     settings.browser_subprocess_path = subprocessPath;
@@ -146,6 +149,7 @@ static const void *kCEFHandlingSendEventKey = &kCEFHandlingSendEventKey;
     CEFBridgeStringClear(&settings.framework_dir_path);
     CEFBridgeStringClear(&settings.main_bundle_path);
     CEFBridgeStringClear(&settings.cache_path);
+    CEFBridgeStringClear(&settings.user_agent);
     gCEFInitialized = ok != 0;
     return gCEFInitialized;
 }

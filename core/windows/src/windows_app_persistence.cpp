@@ -3,6 +3,8 @@
 // owner of the exclusive ProfileSession lock.
 #include "windows_app.h"
 
+#include "kelpie/browser_user_agent.h"
+
 #include <fstream>
 #include <limits>
 #include <stdexcept>
@@ -111,6 +113,10 @@ void WindowsApp::LoadSettings() {
     config_.initial_url = settings.value("startup_url", config_.initial_url);
   }
   config_.isolate_new_tabs = settings.value("isolate_new_tabs", config_.isolate_new_tabs);
+  if (const auto candidate = settings.find("user_agent_override");
+      candidate != settings.end() && candidate->is_string() && IsValidUserAgent(candidate->get_ref<const std::string&>())) {
+    config_.user_agent_override = candidate->get<std::string>();
+  }
   if (const auto placement = ParseWindowPlacement(settings.value("window", nlohmann::json()))) {
     window_placement_ = placement;
     // An explicit --width/--height wins over the remembered size.
@@ -119,12 +125,13 @@ void WindowsApp::LoadSettings() {
   }
 }
 
-void WindowsApp::SaveSettings() const {
+bool WindowsApp::SaveSettings() const {
   nlohmann::json settings = {{"port", config_.port}, {"profile_dir", config_.profile_dir.u8string()},
                              {"startup_url", config_.initial_url},
-                             {"isolate_new_tabs", config_.isolate_new_tabs}};
+                             {"isolate_new_tabs", config_.isolate_new_tabs},
+                             {"user_agent_override", config_.user_agent_override}};
   if (window_placement_) settings["window"] = SerializeWindowPlacement(*window_placement_);
-  SaveJsonFileAtomically(config_.profile_dir / "settings.json", settings, persistence_epoch_ + 1);
+  return SaveJsonFileAtomically(config_.profile_dir / "settings.json", settings, persistence_epoch_ + 1);
 }
 
 

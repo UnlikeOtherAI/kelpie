@@ -208,7 +208,17 @@ when a synthetic browser-control action leaves the audio context suspended.
 
 Apple apps expose the shared versioned `POST /v1/browser-control` and authenticated `POST /mcp` surface. Common snapshots, references, append typing and navigation share one native coordinator; product tools are discovered separately. See [Apple binding](api/native-browser-gateway.md#apple-bindings).
 
-Full navigation control: go to any URL, go back/forward, reload, get the current page URL and title. The browser uses Safari's user agent on iOS, Chrome's on Android, Chromium on Linux, and on macOS can switch between Safari/WebKit and Chrome/Chromium behavior for website compatibility. Google can decline sign-in from embedded browsers. If it does, open the original website in Safari or Chrome and start sign-in there. That session stays in the external browser. On Mac, a sign-in that checks for a nearby device can trigger the macOS Bluetooth permission prompt.
+Full navigation control: go to any URL, go back/forward, reload, get the current page URL and title. Kelpie uses the active engine's default browser identity on every platform. macOS can switch between WebKit and Chromium. Google can decline sign-in from embedded browsers. If it does, open the original website in Safari or Chrome and start sign-in there. That session stays in the external browser. On Mac, a sign-in that checks for a nearby device can trigger the macOS Bluetooth permission prompt.
+
+### Browser identity
+
+In Settings, **User agent** defaults to **Engine default**. You can choose **Kelpie test**
+(`Kelpie-Test/1.0`), **Kelpie automation** (`Kelpie-Automation/1.0`), or enter a
+**Custom** printable ASCII string without leading or trailing spaces. Save the
+setting and restart the browser process to apply it to this local browser profile.
+Choose **Engine default** and restart to restore the engine's own user agent.
+An override changes the user-agent string. Other browser identity signals follow
+the engine's behavior.
 
 While the active page loads, a three-unit blue stroke starts at the left edge of
 the address field and follows its upper and lower borders to the right, with
@@ -786,7 +796,7 @@ which is also linked from **Settings → Help**.
 ### Shared sign-in profile
 
 On every platform the UOA login screen uses the same cookie and website-data store as
-the browser's default (unpartitioned) tabs, with the tabs' user agent. Signing in to
+the browser's default (unpartitioned) tabs, using the local profile's user-agent setting. Signing in to
 UOA with Google therefore also signs every default tab in to Google, so a site's
 "Sign in with Google" offers the existing account instead of asking again; an existing
 Google session in the tabs likewise makes the UOA login a single choice, subject to

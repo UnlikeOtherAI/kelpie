@@ -21,6 +21,7 @@ struct SettingsValues {
   // would not carry into a link-opened tab — so the shared store stays the
   // default and this is the opt-in for Nessie-style separate identities.
   bool isolate_new_tabs = false;
+  std::string user_agent_override;
 };
 
 class SettingsView {
