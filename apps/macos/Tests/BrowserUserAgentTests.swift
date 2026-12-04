@@ -2,16 +2,19 @@ import WebKit
 import XCTest
 @testable import KelpieBrowser
 
-@MainActor
 final class BrowserUserAgentTests: XCTestCase {
-    func testBrowserAndAccountLoginUseWebKitDefaults() {
+    @MainActor
+    func testBrowserAndAccountLoginUseWebKitDefaults() async {
         let store = WKWebsiteDataStore.nonPersistent()
         let browser = WKWebViewRenderer(dataStore: store)
         let login = UOALoginWebController(dataStore: store)
+        defer {
+            login.stop()
+            browser.invalidate()
+        }
 
         XCTAssertNil(browser.webView.customUserAgent)
         XCTAssertNil(login.webView.customUserAgent)
-        login.stop()
     }
 
     func testInvalidUserAgentIsRejected() {

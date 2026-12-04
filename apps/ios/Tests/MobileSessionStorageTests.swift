@@ -4,7 +4,7 @@ import XCTest
 
 @MainActor
 final class MobileSessionStorageTests: XCTestCase {
-    func testNewBrowserTabsAndAccountLoginUseWebKitDefaults() {
+    func testNewBrowserTabsAndAccountLoginUseWebKitDefaults() async {
         let initial = BrowserTab(webView: WKWebView(), recordsHistory: false)
         let tabs = TabStore(isolatedTab: initial)
         let store = WKWebsiteDataStore.nonPersistent()
