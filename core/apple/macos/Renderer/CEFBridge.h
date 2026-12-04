@@ -119,7 +119,7 @@ typedef void (^CEFBridgeMicrophoneHandler)(
 /// Initialize CEF. Must be called on the owner main thread before creating Chromium.
 /// Returns YES if this process should continue as the main app,
 /// NO if this is a helper subprocess (caller should exit).
-+ (BOOL)initializeCEF;
++ (BOOL)initializeCEFWithUserAgent:(nullable NSString *)userAgent NS_SWIFT_NAME(initializeCEF(userAgent:));
 
 /// Shut down CEF. Call before app termination.
 + (void)shutdownCEF;

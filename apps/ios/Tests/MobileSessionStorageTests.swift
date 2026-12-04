@@ -4,13 +4,25 @@ import XCTest
 
 @MainActor
 final class MobileSessionStorageTests: XCTestCase {
+    func testNewBrowserTabsAndAccountLoginUseWebKitDefaults() {
+        let initial = BrowserTab(webView: WKWebView(), recordsHistory: false)
+        let tabs = TabStore(isolatedTab: initial)
+        let store = WKWebsiteDataStore.nonPersistent()
+        let tab = tabs.addBrowserTab(url: nil, dataStore: store)
+        let login = UOALoginWebController(dataStore: store)
+
+        XCTAssertNil(tab.webView.customUserAgent)
+        XCTAssertNil(login.webView.customUserAgent)
+        login.stop()
+    }
+
     func testNativeLoginCookiesShareOrdinaryTabsButNotNamedPartitions() async throws {
         guard #available(iOS 17.0, *) else { throw XCTSkip("Named stores require iOS 17") }
         let suite = "mobile-partitions-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let registry = MobilePartitionRegistry(defaults: defaults)
-        let login = UOALoginWebController(dataStore: WebViewDefaults.sharedWebsiteDataStore, userAgent: WebViewDefaults.sharedUserAgent)
+        let login = UOALoginWebController(dataStore: WebViewDefaults.sharedWebsiteDataStore)
         let ordinary = WKWebView()
         let named = try registry.resolve("first")
         let sibling = try registry.resolve("first")

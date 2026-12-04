@@ -20,6 +20,7 @@ struct SettingsView: View {
         NavigationView {
             List {
                 Section("Nessie") { ConnectControls() }
+                UserAgentSettingsSection()
                 Section("Device") {
                     row("Name", serverState.deviceInfo.name)
                     row("Model", serverState.deviceInfo.model)

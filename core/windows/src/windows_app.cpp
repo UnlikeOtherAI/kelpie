@@ -292,6 +292,7 @@ SettingsValues WindowsApp::CurrentSettings() const {
       config_.profile_dir.wstring(),
       utf::Utf8ToWideDisplay(config_.initial_url),
       config_.isolate_new_tabs,
+      config_.user_agent_override,
   };
 }
 
@@ -352,10 +353,21 @@ void WindowsApp::OnBrowserStateChanged(const BrowserState& state) {
 
 
 void WindowsApp::ApplySettings(const SettingsValues& settings) {
+  const auto previous_url = config_.initial_url;
+  const auto previous_isolation = config_.isolate_new_tabs;
+  const auto previous_agent = config_.user_agent_override;
   config_.initial_url = utf::WideToUtf8(settings.startup_url).value_or(config_.initial_url);
   config_.isolate_new_tabs = settings.isolate_new_tabs;
-  SaveSettings();
-  shell_->ShowToast(L"Settings saved");
+  config_.user_agent_override = settings.user_agent_override;
+  if (!SaveSettings()) {
+    config_.initial_url = previous_url;
+    config_.isolate_new_tabs = previous_isolation;
+    config_.user_agent_override = previous_agent;
+    shell_->ShowToast(L"Could not save settings");
+    return;
+  }
+  shell_->ShowToast(previous_agent != config_.user_agent_override
+      ? L"Settings saved. Restart Kelpie to apply the user agent." : L"Settings saved");
 }
 
 bool WindowsApp::InitializeCommonControls() const {

@@ -57,11 +57,11 @@ final class UOALoginWebController: NSObject, WKNavigationDelegate, WKUIDelegate 
     private var committed = false
     private var urlObservation: NSKeyValueObservation?
 
-    init(dataStore: WKWebsiteDataStore, userAgent: String) {
+    init(dataStore: WKWebsiteDataStore) {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = dataStore
         webView = WKWebView(frame: .zero, configuration: configuration)
-        webView.customUserAgent = userAgent
+        webView.customUserAgent = BrowserUserAgent.activeOverride
         super.init()
         webView.navigationDelegate = self
         webView.uiDelegate = self

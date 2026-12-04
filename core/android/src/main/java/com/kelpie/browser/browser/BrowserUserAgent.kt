@@ -1,9 +1,37 @@
 package com.kelpie.browser.browser
 
-/**
- * User agent shared by every WebView that loads web content in the default profile — browser
- * tabs and the in-app account login — so sites see one consistent browser for one cookie jar.
- */
-const val BROWSER_USER_AGENT =
-    "Mozilla/5.0 (Linux; Android 14; Pixel 8 Pro) AppleWebKit/537.36 " +
-        "(KHTML, like Gecko) Version/131.0.0.0 Mobile Safari/537.36"
+import android.content.Context
+import android.content.SharedPreferences
+import android.webkit.WebSettings
+import com.kelpie.browser.KelpieEnvironment
+
+internal object BrowserUserAgent {
+    private const val KEY = "user_agent_override"
+
+    private class State(
+        val preferences: SharedPreferences,
+        val activeOverride: String,
+    )
+
+    private val state by lazy {
+        val preferences = KelpieEnvironment.app.getSharedPreferences("browser_identity", Context.MODE_PRIVATE)
+        State(preferences, read(preferences))
+    }
+
+    val savedOverride: String
+        get() = read(state.preferences)
+
+    fun isValid(value: String): Boolean =
+        value == value.trim(' ') && value.all { it in ' '..'~' }
+
+    private fun read(preferences: SharedPreferences): String = preferences.getString(KEY, "").orEmpty().takeIf(::isValid).orEmpty()
+
+    fun save(value: String) {
+        require(isValid(value))
+        state.preferences.edit().putString(KEY, value).apply()
+    }
+
+    fun applyTo(settings: WebSettings) {
+        state.activeOverride.takeIf { it.isNotEmpty() }?.let { settings.userAgentString = it }
+    }
+}
