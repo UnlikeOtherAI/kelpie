@@ -21,14 +21,19 @@ internal object BrowserUserAgent {
     val savedOverride: String
         get() = read(state.preferences)
 
-    fun isValid(value: String): Boolean =
-        value == value.trim(' ') && value.all { it in ' '..'~' }
+    fun isValid(value: String): Boolean = value == value.trim(' ') && value.all { it in ' '..'~' }
 
-    private fun read(preferences: SharedPreferences): String = preferences.getString(KEY, "").orEmpty().takeIf(::isValid).orEmpty()
+    private fun read(preferences: SharedPreferences): String {
+        val value = preferences.getString(KEY, "").orEmpty()
+        return if (isValid(value)) value else ""
+    }
 
     fun save(value: String) {
         require(isValid(value))
-        state.preferences.edit().putString(KEY, value).apply()
+        state.preferences
+            .edit()
+            .putString(KEY, value)
+            .apply()
     }
 
     fun applyTo(settings: WebSettings) {
