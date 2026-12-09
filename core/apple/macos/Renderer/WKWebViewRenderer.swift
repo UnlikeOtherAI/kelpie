@@ -136,6 +136,9 @@ final class WKWebViewRenderer: NSObject, RendererEngine, WKScriptMessageHandler,
     /// Breaks the retain cycle between the renderer and WKUserContentController.
     /// Must be called before the owning Tab is released.
     func invalidate() {
+        // Stop receiving new panels before dismissing the one WebKit is waiting on.
+        webView.uiDelegate = nil
+        dialogState.cancelCurrent()
         let ucc = webView.configuration.userContentController
         ucc.removeScriptMessageHandler(forName: "kelpieNetwork")
         ucc.removeScriptMessageHandler(forName: "kelpieConsole")
