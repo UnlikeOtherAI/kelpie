@@ -62,9 +62,7 @@ private fun tabWebViewClient(
                     .toString()
             tab.remoteNavigationLease?.started(previousVersion, tab.documentVersion, url)
             handlerContext.browserDocumentChanged?.invoke(tab.id)
-            if (isActive()) {
-                handlerContext.dialogState.dismissPending()
-            }
+            handlerContext.dialogState.dismissPending(tab.id)
             tab.diagnostics.navigationError = null
             tab.currentUrl = url
             tab.recordHistoryIfNeeded(url)
@@ -238,6 +236,7 @@ private fun tabWebChromeClient(
         ): Boolean {
             handlerContext.dialogState.enqueue(
                 DialogState.PendingDialog(
+                    tabId = tab.id,
                     type = "alert",
                     message = message.orEmpty(),
                     defaultText = null,
@@ -256,6 +255,7 @@ private fun tabWebChromeClient(
         ): Boolean {
             handlerContext.dialogState.enqueue(
                 DialogState.PendingDialog(
+                    tabId = tab.id,
                     type = "confirm",
                     message = message.orEmpty(),
                     defaultText = null,
@@ -275,6 +275,7 @@ private fun tabWebChromeClient(
         ): Boolean {
             handlerContext.dialogState.enqueue(
                 DialogState.PendingDialog(
+                    tabId = tab.id,
                     type = "prompt",
                     message = message.orEmpty(),
                     defaultText = defaultValue,
