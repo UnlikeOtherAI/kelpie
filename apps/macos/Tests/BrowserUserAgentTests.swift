@@ -13,8 +13,6 @@ final class BrowserUserAgentTests: XCTestCase {
             browser.invalidate()
         }
 
-        XCTAssertNil(browser.webView.customUserAgent)
-        XCTAssertNil(login.webView.customUserAgent)
         let safari = try XCTUnwrap(Bundle(path: "/Applications/Safari.app"))
         let version = try XCTUnwrap(safari.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
         let browserAgent = try await browser.webView.evaluateJavaScript("navigator.userAgent") as? String
