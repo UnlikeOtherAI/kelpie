@@ -7,7 +7,6 @@ let defaultHomeURL = "https://unlikeotherai.github.io/kelpie"
 
 enum WebViewDefaults {
     @MainActor static var sharedWebsiteDataStore: WKWebsiteDataStore { KelpieWebsiteData.store }
-    static let sharedUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
 }
 
 /// Observable state shared between the browser UI and WebView coordinator.

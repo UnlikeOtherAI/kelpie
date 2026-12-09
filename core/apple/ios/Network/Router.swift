@@ -70,7 +70,7 @@ final class Router: @unchecked Sendable {
         if !bypassRecordingGate, let gateError = scriptPlaybackState?.recordingError(for: method) {
             return (409, gateError)
         }
-        let result = await dispatch(handler, method: method, body: body, browserGatewayDispatch: browserGatewayDispatch)
+        let result = await dispatch(handler, method: method, body: body)
         let success = result["success"] as? Bool ?? false
         let errorCode = (result["error"] as? [String: Any])?["code"] as? String
         let status: Int
@@ -94,18 +94,26 @@ final class Router: @unchecked Sendable {
 
     @MainActor
     private func dispatch(
-        _ handler: RouteHandler, method: String, body: [String: Any], browserGatewayDispatch: Bool
+        _ handler: RouteHandler, method: String, body: [String: Any]
     ) async -> [String: Any] {
-        guard !browserGatewayDispatch, browserReferenceOwner == nil,
+        guard browserReferenceOwner == nil,
               let context = handlerContext, context.remoteDocumentGuard == nil,
-              let store = context.tabStore,
+              context.tabStore != nil || body["tabId"] != nil,
               !["new-tab", "switch-tab", "close-tab", "delete-partition"].contains(method) else {
             return await handler(body)
         }
-        guard let view = store.activeBrowserTab?.webView else {
+        if body["tabId"] != nil && !(body["tabId"] is String) {
+            return errorResponse(code: "INVALID_PARAMS", message: "tabId must be a string")
+        }
+        guard let view = context.targetView(tabId: body["tabId"] as? String) else {
+            if body["tabId"] != nil { return errorResponse(code: "TAB_NOT_FOUND", message: "Unknown target tab") }
             return errorResponse(code: "NO_WEBVIEW", message: "No active browser tab")
         }
-        return await context.withBrowserTarget(view) { await handler(body) }
+        let result = await context.withBrowserTarget(view) { await handler(body) }
+        if let id = body["tabId"] as? String, context.targetView(tabId: id) !== view {
+            return errorResponse(code: "TAB_CHANGED", message: "The target renderer changed")
+        }
+        return result
     }
 
     func registerFallbacks() {

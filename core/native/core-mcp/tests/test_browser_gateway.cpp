@@ -156,8 +156,10 @@ void SelectedAndMapping() {
   kelpie::BrowserGateway actions(writable);
   step = actions.Begin(Request("page.scroll", {{"deltaY", 42}}));
   step = actions.Advance({{"success", true}, {"activeTab", "b"}});
-  assert(step["method"] == "switch-tab");
-  step = actions.Advance({{"success", true}});
+  assert(step["response"]["error"]["code"] == "ACCESS_DENIED");
+  assert(step["response"]["error"]["mayHaveCompleted"] == false);
+  step = actions.Begin(Request("page.scroll", {{"deltaY", 42}}));
+  step = actions.Advance({{"success", true}, {"activeTab", "a"}});
   assert(step["method"] == "scroll");
   assert(step["params"]["deltaX"] == 0);
   assert(step["params"]["deltaY"] == 42);

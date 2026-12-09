@@ -70,7 +70,7 @@ final class CEFRenderer: RendererEngine {
     /// Safe to call multiple times — only the first call initializes.
     static func ensureCEFInitialized() {
         guard !cefInitialized else { return }
-        let ok = CEFBridge.initializeCEF()
+        let ok = CEFBridge.initializeCEF(userAgent: BrowserUserAgent.activeOverride)
         cefInitialized = ok
         if ok {
             messageLoopTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60.0, repeats: true) { _ in
@@ -113,13 +113,22 @@ final class CEFRenderer: RendererEngine {
             !containerView.isHiddenOrHasHiddenAncestor && !containerView.bounds.isEmpty
     }
 
+    func attachInBackground(to host: NSView) {
+        guard containerView.superview == nil else { return }
+        containerView.frame = host.bounds
+        containerView.autoresizingMask = [.width, .height]
+        host.addSubview(containerView, positioned: .below, relativeTo: nil)
+        prepareAttachedSurface()
+    }
+
     private func prepareAttachedSurface() {
-        guard Self.cefInitialized, surfaceReady else { return }
+        guard Self.cefInitialized, !isRetired, containerView.window != nil, !containerView.bounds.isEmpty else { return }
         if bridge == nil {
             let bridge = CEFBridge(parentView: containerView, url: "about:blank", identifier: connectionTabID)
             configureBridge(bridge)
             self.bridge = bridge
-            scheduleSurfaceRefresh()
+            bridge.setHidden(!surfaceReady)
+            if surfaceReady { scheduleSurfaceRefresh() }
         }
         bridge?.resize(to: containerView.bounds.size)
         guard let url = pendingURL else { return }
@@ -222,7 +231,7 @@ final class CEFRenderer: RendererEngine {
         canGoBack = bridge.canGoBack()
         canGoForward = bridge.canGoForward()
         if documentLoading, !previousLoading {
-            NotificationCenter.default.post(name: .kelpieBrowserDocumentChanged, object: nil)
+            NotificationCenter.default.post(name: .kelpieBrowserDocumentChanged, object: connectionTabID)
             documentNavigationStart = Date()
             capturedDocumentResponseURL = nil
             BrowserDiagnostics.forTarget(self).documentResponse = nil
@@ -274,11 +283,6 @@ final class CEFRenderer: RendererEngine {
     func hardReload() { bridge?.reloadIgnoringCache() }
 
     func evaluateJS(_ script: String) async throws -> Any? {
-        // Returning `nil` here would be silently coerced into "empty result"
-        // by the handler layer (HandlerContext.evaluateJSReturningJSON returns
-        // `[:]` for non-JSON output), making callers think the script ran when
-        // the renderer was actually hidden. Throw so the response surfaces.
-        guard !containerView.isHidden else { throw HandlerError.rendererHidden }
         guard let bridge else { throw HandlerError.noWebView }
         return try await withCheckedThrowingContinuation { continuation in
             bridge.evaluateJavaScript(script) { result, error in
@@ -299,12 +303,15 @@ final class CEFRenderer: RendererEngine {
     }
 
     func evaluateBrowserControlJS(_ script: String) async throws -> Any? {
-        guard !containerView.isHidden else { throw HandlerError.rendererHidden }
+        try await evaluateBrowserControlJS(script, whileAllowed: { true })
+    }
+
+    func evaluateBrowserControlJS(_ script: String, whileAllowed: @escaping () -> Bool) async throws -> Any? {
         guard let bridge else { throw HandlerError.noWebView }
         return try await withCheckedThrowingContinuation { continuation in
             bridge.evaluateBrowserControl(
                 script,
-                stillVisible: { [weak self] in self?.containerView.isHidden == false },
+                stillAvailable: { [weak self, weak bridge] in bridge != nil && self?.bridge === bridge && whileAllowed() },
                 completion: { result, error in
                     if let error { continuation.resume(throwing: error) } else { continuation.resume(returning: result) }
                 }

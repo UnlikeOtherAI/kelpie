@@ -10,6 +10,7 @@ import WebKit
 /// invalid partition string, or one that is mid-teardown — and those failures
 /// have to reach the HTTP response, not a tab constructor.
 struct TabSpec {
+    var selectOnCreate = true
     var name: String?
     var partition: String?
     var persistent = true
@@ -196,12 +197,14 @@ final class TabStore: ObservableObject {
 
     @discardableResult
     func addTab(spec: TabSpec = TabSpec()) -> Tab {
-        NessieConnection.shared.personChangedTab()
-        activeRenderer?.willDeactivate()
+        if spec.selectOnCreate {
+            NessieConnection.shared.personChangedTab()
+            activeRenderer?.willDeactivate()
+        }
         let tab = Tab(spec: spec)
         bind(tab)
         tabs.append(tab)
-        activeTabID = tab.id
+        if spec.selectOnCreate { activeTabID = tab.id }
         persistSession()
         return tab
     }
@@ -263,10 +266,13 @@ final class TabStore: ObservableObject {
             guard let self, let tab, self.engine == .webkit else { return nil }
             switch WebKitWindowPolicy.placement(for: features) {
             case .popup:
+                if tab !== self.activeTab {
+                    return self.openPageTab(from: tab, configuration: configuration, select: false)
+                }
                 return self.openPopup(for: tab, configuration: configuration, features: features)
             case .tab:
-                guard let host = self.tabHost else { return self.openPageTab(from: tab, configuration: configuration) }
-                let webView = host.openPageTab(from: tab, configuration: configuration)
+                guard let host = self.tabHost else { return self.openPageTab(from: tab, configuration: configuration, select: tab === self.activeTab) }
+                let webView = host.openPageTab(from: tab, configuration: configuration, select: true)
                 WindowRegistry.shared.entry(hosting: host)?.window?.makeKeyAndOrderFront(nil)
                 return webView
             }
@@ -286,10 +292,10 @@ final class TabStore: ObservableObject {
     /// window, through the same path as a tab the person opens. WebKit loads
     /// the request into the returned view and keeps the opener relationship it
     /// chose (none for `noopener`).
-    private func openPageTab(from opener: Tab, configuration: WKWebViewConfiguration) -> WKWebView? {
+    private func openPageTab(from opener: Tab, configuration: WKWebViewConfiguration, select: Bool) -> WKWebView? {
         guard !isClosed, engine == .webkit else { return nil }
         let renderer = WKWebViewRenderer(configuration: configuration)
-        let spec = TabSpec(partition: opener.partition, persistent: opener.persistent, pageRenderer: renderer)
+        let spec = TabSpec(selectOnCreate: select, partition: opener.partition, persistent: opener.persistent, pageRenderer: renderer)
         let callbacks = WindowRegistry.shared.entry(hosting: self)?.callbacks
         let tab = callbacks?.onNewTab(spec) ?? addTab(spec: spec)
         let tabID = tab.id
@@ -304,7 +310,7 @@ final class TabStore: ObservableObject {
     /// new-window link is replayed as a selected tab for its URL.
     private func openChromiumTab(_ url: URL, from opener: Tab) {
         guard !isClosed, engine == .chromium else { return }
-        let spec = TabSpec(partition: opener.partition, persistent: opener.persistent)
+        let spec = TabSpec(selectOnCreate: opener === activeTab, partition: opener.partition, persistent: opener.persistent)
         let tab = WindowRegistry.shared.entry(hosting: self)?.callbacks?.onNewTab(spec) ?? addTab(spec: spec)
         tab.isStartPage = false
         tab.currentURL = url.absoluteString
@@ -339,6 +345,7 @@ final class TabStore: ObservableObject {
         tab.renderer.onStateChange = nil
         tab.renderer.onOpenWindow = nil
         tab.renderer.onClose = nil
+        tab.renderer.invalidate()
         closePopups(for: tab.id)
         #if !KELPIE_WEBKIT_ONLY
         tab.chromiumRenderer?.retire()
@@ -359,7 +366,6 @@ final class TabStore: ObservableObject {
         sessionPersistence = false
         for tab in tabs {
             unbind(tab)
-            tab.renderer.invalidate()
         }
         tabs = []
         activeTabID = nil
@@ -377,6 +383,9 @@ final class TabStore: ObservableObject {
         if let chromium = tab.chromiumRenderer { return chromium }
         let chromium = CEFRenderer(tabID: tab.id)
         tab.chromiumRenderer = chromium
+        if tab !== activeTab, let host = activeTab?.chromiumRenderer?.containerView.superview {
+            chromium.attachInBackground(to: host)
+        }
         chromium.onStateChange = { [weak self, weak tab, weak chromium] in
             guard let self, let tab, let chromium else { return }
             self.rendererStateChanged(tab, from: chromium)

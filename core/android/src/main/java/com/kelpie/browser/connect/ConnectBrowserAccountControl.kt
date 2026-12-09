@@ -4,6 +4,7 @@ import android.content.Context
 import com.kelpie.browser.handlers.BrowserManagementHandler
 import com.kelpie.browser.handlers.HandlerContext
 import com.kelpie.browser.handlers.InteractionHandler
+import com.kelpie.browser.handlers.MobileTabHandler
 import com.kelpie.browser.handlers.NavigationHandler
 import com.kelpie.browser.handlers.ScreenshotHandler
 import com.kelpie.browser.handlers.ScrollHandler
@@ -123,7 +124,7 @@ class ConnectBrowserAccountControl(
                     }
                 Router().apply {
                     handlerContext = unboundContext
-                    BrowserManagementHandler(unboundContext, appContext).register(this)
+                    MobileTabHandler(unboundContext, selectNewTab = true).register(this)
                 }
             } else {
                 null

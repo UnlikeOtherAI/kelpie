@@ -7,6 +7,8 @@ std::vector<TabSnapshot> LinuxApp::Tabs() const { return {}; }
 void LinuxApp::NewTab(bool) {}
 bool LinuxApp::IsolateNewTabs() const { return false; }
 void LinuxApp::SetIsolateNewTabs(bool) {}
+std::string LinuxApp::UserAgentOverride() const { return {}; }
+bool LinuxApp::SaveUserAgentOverride(const std::string&) { return false; }
 void LinuxApp::ActivateTab(const std::string&) {}
 void LinuxApp::CloseTab(const std::string&) {}
 void LinuxApp::CycleTab(int) {}

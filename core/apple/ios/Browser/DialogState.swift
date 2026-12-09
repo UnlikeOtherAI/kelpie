@@ -11,6 +11,7 @@ final class DialogState {
     }
 
     struct PendingDialog {
+        let owner: ObjectIdentifier
         let type: DialogType
         let message: String
         let defaultText: String?
@@ -34,10 +35,9 @@ final class DialogState {
             return
         }
         // If a dialog is already pending, dismiss it to avoid hanging the WebView.
-        if let existing = current {
-            existing.completion(nil)
-        }
+        let existing = current
         current = dialog
+        existing?.completion(nil)
     }
 
     /// Handle the current dialog with an explicit action.
@@ -58,6 +58,11 @@ final class DialogState {
             dialog.completion(nil)
         }
         return (dialog.type, true)
+    }
+
+    func dismissPending(for owner: AnyObject) {
+        guard current?.owner == ObjectIdentifier(owner) else { return }
+        _ = handle(action: "dismiss")
     }
 
     // MARK: - Private

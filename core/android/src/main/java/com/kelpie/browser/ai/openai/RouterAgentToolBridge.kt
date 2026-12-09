@@ -15,7 +15,7 @@ class RouterAgentToolBridge(
         tabId: String?,
         allowActions: Boolean,
     ): ToolDispatcher {
-        val pinned = pin(tabId, allowActions)
+        val pinned = pin(tabId)
         val binding = checkNotNull(router.browserGateway)
         val session = binding.agentSession(allowActions, pinned)
         try {
@@ -78,15 +78,10 @@ class RouterAgentToolBridge(
         }
     }
 
-    private suspend fun pin(
-        tabId: String?,
-        allowActions: Boolean,
-    ): String {
+    private fun pin(tabId: String?): String {
         val store = ctx.tabStore
         if (tabId != null && store != null && store.activeTabId.value != tabId) {
-            if (!allowActions) throw OpenAIException("TAB_CHANGED", "Read-only inference cannot switch tabs")
-            val result = router.handle("switch-tab", mapOf("tabId" to tabId)).second
-            if (result["success"] != true) throw OpenAIException("TAB_NOT_FOUND", "No tab with id $tabId")
+            throw OpenAIException("TAB_NOT_ACTIVE", "This inference tool requires the visible tab. Use browser-control with tabId for background work.")
         }
         return store?.activeTabId?.value ?: tabId ?: "0"
     }

@@ -7,6 +7,7 @@ import android.webkit.JsResult
 
 class DialogState {
     data class PendingDialog(
+        val tabId: String,
         val type: String,
         val message: String,
         val defaultText: String?,
@@ -57,10 +58,11 @@ class DialogState {
         return dialog
     }
 
-    fun dismissPending() {
+    fun dismissPending(tabId: String? = null) {
         val dialog =
             synchronized(lock) {
                 val pending = current ?: return
+                if (tabId != null && pending.tabId != tabId) return
                 current = null
                 pending
             }

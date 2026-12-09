@@ -97,7 +97,7 @@ extension AIHandler {
         guard id == tabStore.activeBrowserTabID else {
             return .rejected(errorResponse(
                 code: "TAB_NOT_ACTIVE",
-                message: "On iOS the agent runs in the visible tab. Switch to tab \(requested) with switch-tab first."
+                message: "This inference tool requires the visible tab. Use browser-control with tabId for background work."
             ))
         }
         return .pinned(requested)

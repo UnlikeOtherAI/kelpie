@@ -2,8 +2,10 @@ package com.kelpie.browser.browser
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.view.View.MeasureSpec
 import android.webkit.WebView
 import androidx.activity.ComponentActivity
+import com.kelpie.browser.connect.NessieConnection
 import com.kelpie.browser.handlers.HandlerContext
 import com.kelpie.browser.handlers.WebSocketHandler
 import com.kelpie.browser.kelpieActivity
@@ -87,15 +89,27 @@ class TabStore(
         url: String? = null,
         partition: String? = null,
         name: String? = null,
+        select: Boolean = true,
     ): BrowserTab {
         val profile = partition?.let { PartitionRegistry.resolve(it) }
-        com.kelpie.browser.connect.NessieConnection
-            .personChangedTab()
-        activeTab?.webView?.let { microphonePermission?.cancel(it) }
-        captureActivePreview()
+        if (select) {
+            NessieConnection.personChangedTab()
+            activeTab?.webView?.let { microphonePermission?.cancel(it) }
+            captureActivePreview()
+        }
         val tab = createTab(partition = partition, profile = profile, name = name)
         _tabs.value = _tabs.value + tab
-        _activeTabId.value = tab.id
+        if (select) {
+            _activeTabId.value = tab.id
+        } else {
+            activeTab?.webView?.let { visible ->
+                tab.webView.measure(
+                    MeasureSpec.makeMeasureSpec(visible.width, MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(visible.height, MeasureSpec.EXACTLY),
+                )
+                tab.webView.layout(0, 0, visible.width, visible.height)
+            }
+        }
         if (url != null) {
             tab.isStartPage = false
             tab.currentUrl = url
@@ -121,8 +135,7 @@ class TabStore(
             } catch (_: PartitionRegistry.Failure) {
                 return false
             }
-        com.kelpie.browser.connect.NessieConnection
-            .personChangedTab()
+        NessieConnection.personChangedTab()
         activeTab?.webView?.let { microphonePermission?.cancel(it) }
         captureActivePreview()
         val tab = createTab(isStartPage = false, partition = partition, profile = profile)
@@ -136,8 +149,7 @@ class TabStore(
 
     fun closeTab(id: String) {
         if (id == _activeTabId.value) {
-            com.kelpie.browser.connect.NessieConnection
-                .personChangedTab()
+            NessieConnection.personChangedTab()
         }
         previewTabs.remove(id)
         val index = _tabs.value.indexOfFirst { it.id == id }
@@ -146,7 +158,7 @@ class TabStore(
         if (_tabs.value.size == 1) {
             val replacement = createTab()
             val currentTab = _tabs.value.first()
-            destroyWebView(currentTab.webView)
+            destroyTab(currentTab)
             _tabs.value = listOf(replacement)
             _activeTabId.value = replacement.id
             persistSession()
@@ -155,7 +167,7 @@ class TabStore(
 
         val removed = _tabs.value[index]
         _tabs.value = _tabs.value.filterNot { it.id == id }
-        destroyWebView(removed.webView)
+        destroyTab(removed)
         if (_activeTabId.value == id) {
             _activeTabId.value = _tabs.value[minOf(index, _tabs.value.size - 1)].id
         }
@@ -164,8 +176,7 @@ class TabStore(
 
     fun selectTab(id: String) {
         if (id != _activeTabId.value) {
-            com.kelpie.browser.connect.NessieConnection
-                .personChangedTab()
+            NessieConnection.personChangedTab()
         }
         if (_tabs.value.any { it.id == id }) {
             if (id != _activeTabId.value) {
@@ -187,7 +198,7 @@ class TabStore(
         val snapshot = _tabs.value
         _tabs.value = emptyList()
         _activeTabId.value = null
-        snapshot.forEach { destroyWebView(it.webView) }
+        snapshot.forEach { destroyTab(it) }
         fileChooser?.close()
         microphonePermission?.close()
     }
@@ -209,7 +220,7 @@ class TabStore(
                 settings.setSupportMultipleWindows(true)
                 settings.javaScriptCanOpenWindowsAutomatically = true
                 settings.mediaPlaybackRequiresUserGesture = false
-                settings.userAgentString = BROWSER_USER_AGENT
+                BrowserUserAgent.applyTo(settings)
                 WebSocketHandler.installBridge(this)
             }
         val tab = BrowserTab(webView = webView, isStartPage = isStartPage, partition = partition, name = name)
@@ -218,7 +229,10 @@ class TabStore(
         return tab
     }
 
-    private fun destroyWebView(webView: WebView) {
+    private fun destroyTab(tab: BrowserTab) {
+        val webView = tab.webView
+        webView.webChromeClient = null
+        handlerContext.dialogState.dismissPending(tab.id)
         popupPresenter?.closeFor(webView)
         fileChooser?.cancel(webView)
         microphonePermission?.cancel(webView)

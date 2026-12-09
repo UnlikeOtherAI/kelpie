@@ -8,3 +8,4 @@ endfunction()
 add_automation_test(test_response_helpers test_response_helpers.cpp)
 add_automation_test(test_handler_context test_handler_context.cpp)
 
+add_automation_test(test_browser_user_agent test_browser_user_agent.cpp)

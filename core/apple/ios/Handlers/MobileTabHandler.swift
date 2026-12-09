@@ -69,7 +69,7 @@ struct MobileTabHandler {
             let options = try MobilePartitionRegistry.validate(body)
             let store = try options.partition.map { try MobilePartitionRegistry.shared.resolve($0) }
                 ?? WebViewDefaults.sharedWebsiteDataStore
-            tab = tabStore.addBrowserTab(url: url, dataStore: store, partition: options.partition, name: options.name)
+            tab = tabStore.addBrowserTab(url: url, dataStore: store, partition: options.partition, name: options.name, select: ConnectBrowser.selectNewTab)
         } catch let failure as MobilePartitionRegistry.Failure {
             return failure.response
         } catch { return errorResponse(code: "PARTITION_UNSUPPORTED", message: error.localizedDescription) }

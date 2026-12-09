@@ -6,7 +6,7 @@ import WebKit
 /// dismissal is the same as cancelling the login.
 @MainActor
 final class UOALoginViewController: UIViewController, UOALoginSurface, UIAdaptivePresentationControllerDelegate {
-    private let web = UOALoginWebController(dataStore: WebViewDefaults.sharedWebsiteDataStore, userAgent: WebViewDefaults.sharedUserAgent)
+    private let web = UOALoginWebController(dataStore: WebViewDefaults.sharedWebsiteDataStore)
     private let url: URL
     private var finish: ((UOALoginResult) -> Void)?
 

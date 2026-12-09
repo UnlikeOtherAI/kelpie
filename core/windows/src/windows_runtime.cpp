@@ -269,6 +269,7 @@ bool WindowsApp::InitializeDesktopRuntime() {
   runtime.engine.process_instance = config_.cef_process_instance;
   runtime.engine.sandbox_info = config_.sandbox_info;
   runtime.engine.initial_url = config_.initial_url;
+  runtime.engine.user_agent = config_.user_agent_override;
   if (!config_.url_overridden && !session_snapshot_.tabs.empty()) {
     runtime.engine.restored_next_tab_id = session_snapshot_.next_tab_id;
     for (const auto& tab : session_snapshot_.tabs) {

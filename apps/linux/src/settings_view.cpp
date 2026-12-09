@@ -1,12 +1,70 @@
 #include "settings_view.h"
 
 #include "linux_app.h"
+#include "kelpie/browser_user_agent.h"
 
 #if KELPIE_LINUX_HAS_GTK
 #include <gtk/gtk.h>
 #endif
 
 namespace kelpie::linuxapp {
+
+#if KELPIE_LINUX_HAS_GTK && KELPIE_LINUX_HAS_CEF
+namespace {
+
+void AddUserAgentSettings(GtkWidget* content, LinuxApp& app) {
+  const auto saved = app.UserAgentOverride();
+  const auto choice = UserAgentChoice(saved);
+  auto* row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+  auto* selector = gtk_combo_box_text_new();
+  auto* entry = gtk_entry_new();
+  auto* save = gtk_button_new_with_label("Save user agent");
+  auto* hint = gtk_label_new("Applies to this browser profile after restarting Kelpie.");
+
+  for (const auto label : kUserAgentChoices) {
+    gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(selector), label.data());
+  }
+  gtk_combo_box_set_active(GTK_COMBO_BOX(selector), static_cast<int>(choice));
+  gtk_entry_set_placeholder_text(GTK_ENTRY(entry), "Custom user agent");
+  if (choice == kCustomUserAgent) gtk_entry_set_text(GTK_ENTRY(entry), saved.c_str());
+  gtk_widget_set_sensitive(entry, choice == kCustomUserAgent);
+
+  g_signal_connect(selector, "changed", G_CALLBACK(+[](GtkComboBox* combo, gpointer data) {
+    gtk_widget_set_sensitive(GTK_WIDGET(data),
+        gtk_combo_box_get_active(combo) == static_cast<int>(kCustomUserAgent));
+  }), entry);
+  struct Controls {
+    LinuxApp& app;
+    GtkComboBox* selector;
+    GtkEntry* entry;
+    GtkLabel* hint;
+  };
+  auto* controls = new Controls{app, GTK_COMBO_BOX(selector), GTK_ENTRY(entry), GTK_LABEL(hint)};
+  g_signal_connect_data(save, "clicked", G_CALLBACK(+[](GtkButton*, gpointer data) {
+    const auto& controls = *static_cast<Controls*>(data);
+    const int selected = gtk_combo_box_get_active(controls.selector);
+    if (selected < 0) return;
+    const bool custom = selected == static_cast<int>(kCustomUserAgent);
+    const std::string value(custom ? gtk_entry_get_text(controls.entry) : kUserAgentPresets[selected]);
+    if ((custom && value.empty()) || !IsValidUserAgent(value)) {
+      gtk_label_set_text(controls.hint, "Enter printable ASCII without leading or trailing spaces.");
+      return;
+    }
+    gtk_label_set_text(controls.hint, controls.app.SaveUserAgentOverride(value)
+        ? "Saved. Restart Kelpie to apply the user agent." : "Could not save the user agent.");
+  }), controls, +[](gpointer data, GClosure*) { delete static_cast<Controls*>(data); }, GConnectFlags(0));
+
+  auto* label = gtk_label_new_with_mnemonic("_User agent");
+  gtk_label_set_mnemonic_widget(GTK_LABEL(label), selector);
+  for (auto* widget : {label, selector, entry, save}) {
+    gtk_box_pack_start(GTK_BOX(row), widget, widget == entry, widget == entry, 0);
+  }
+  gtk_box_pack_start(GTK_BOX(content), row, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(content), hint, FALSE, FALSE, 0);
+}
+
+}  // namespace
+#endif
 
 SettingsView::SettingsView(LinuxApp& app) : app_(app) {}
 
@@ -58,6 +116,9 @@ void SettingsView::Refresh() {
     static_cast<LinuxApp*>(raw)->SetIsolateNewTabs(gtk_toggle_button_get_active(button));
   }),&app_);
   gtk_box_pack_start(GTK_BOX(content_),isolation,FALSE,FALSE,0);
+#if KELPIE_LINUX_HAS_CEF
+  AddUserAgentSettings(content_, app_);
+#endif
   gtk_box_pack_start(GTK_BOX(content_), gtk_label_new("Trusted computers — localhost is always allowed"), FALSE, FALSE, 8);
   try {
     for (const auto& computer : app_.ComputerApprovals().store().List()) {

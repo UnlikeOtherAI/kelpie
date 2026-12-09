@@ -66,6 +66,7 @@ void DesktopCefClient::ReplayPopupAsTab(CefRefPtr<CefBrowser> opener, const std:
     if (match) source = &tab;
   }
   if (source == nullptr || source->closing) return;
+  const auto source_browser = source->browser;
   NewTabRequest request;
   request.url = url;
   request.partition = source->partition;
@@ -76,6 +77,7 @@ void DesktopCefClient::ReplayPopupAsTab(CefRefPtr<CefBrowser> opener, const std:
   }
   TabSnapshot created;
   if (!owner_->CreateTabOnUi(request, &created).ok) return;
+  if (!owner_->browser || !owner_->browser->IsSame(source_browser)) return;
   auto* tab = owner_->FindTab(TabLease{created.id, created.generation});
   if (tab == nullptr) return;
 #if defined(_WIN32)

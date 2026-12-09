@@ -41,7 +41,7 @@ internal class WebPopupPresenter(
         view.settings.apply {
             javaScriptEnabled = opener.settings.javaScriptEnabled
             domStorageEnabled = opener.settings.domStorageEnabled
-            userAgentString = opener.settings.userAgentString
+            BrowserUserAgent.applyTo(this)
             javaScriptCanOpenWindowsAutomatically = true
             setSupportMultipleWindows(true)
         }

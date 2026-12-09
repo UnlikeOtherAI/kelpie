@@ -77,10 +77,6 @@ final class WKWebViewRenderer: NSObject, RendererEngine, WKScriptMessageHandler,
     /// it via `HandlerContext.dialogState(windowId:tabId:)`.
     let dialogState = DialogState()
 
-    /// A current desktop Chrome user agent. Sites such as Slack refuse stale Safari versions,
-    /// and Google OAuth needs a regular desktop browser string. Shared with the UOA login view.
-    nonisolated static let browserUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Safari/537.36"
-
     var onStateChange: (() -> Void)?
     var onScriptMessage: ((_ name: String, _ body: [String: Any]) -> Void)?
     /// Hosts a browsing context the page opened (a tab or a pop-up window).
@@ -106,6 +102,7 @@ final class WKWebViewRenderer: NSObject, RendererEngine, WKScriptMessageHandler,
     }
 
     init(configuration: WKWebViewConfiguration) {
+        configuration.applicationNameForUserAgent = BrowserUserAgent.webKitApplicationName
         // A popup configuration inherits the opener's controller. Give each
         // renderer its own handlers so closing it cannot unregister the opener's.
         let ucc = WKUserContentController()
@@ -127,7 +124,7 @@ final class WKWebViewRenderer: NSObject, RendererEngine, WKScriptMessageHandler,
         webView.uiDelegate = self
         ExternalAppPrompt.trackUserInput()
         webView.allowsBackForwardNavigationGestures = true
-        webView.customUserAgent = Self.browserUserAgent
+        webView.customUserAgent = BrowserUserAgent.activeOverride
 
         setupObservations()
     }
@@ -139,6 +136,9 @@ final class WKWebViewRenderer: NSObject, RendererEngine, WKScriptMessageHandler,
     /// Breaks the retain cycle between the renderer and WKUserContentController.
     /// Must be called before the owning Tab is released.
     func invalidate() {
+        // Stop receiving new panels before dismissing the one WebKit is waiting on.
+        webView.uiDelegate = nil
+        dialogState.cancelCurrent()
         let ucc = webView.configuration.userContentController
         ucc.removeScriptMessageHandler(forName: "kelpieNetwork")
         ucc.removeScriptMessageHandler(forName: "kelpieConsole")
@@ -316,7 +316,7 @@ final class WKWebViewRenderer: NSObject, RendererEngine, WKScriptMessageHandler,
         ConnectDocument.navigated(self, navigation: navigation)
         // Each new provisional navigation starts clean — clear any error captured
         // by a superseded load so a cancelled-then-successful sequence is not fatal.
-        NotificationCenter.default.post(name: .kelpieBrowserDocumentChanged, object: nil)
+        NotificationCenter.default.post(name: .kelpieBrowserDocumentChanged, object: downloadTabId)
         self.lastNavigationError = nil
         self.documentNavigationStart = Date()
         self.capturedDocumentResponseURL = nil

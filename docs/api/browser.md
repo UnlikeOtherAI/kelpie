@@ -229,9 +229,9 @@ On Windows and Linux, a trusted input call (`click`, `press-key`, `type`, …) w
 Both macOS engines support listing, opening, selecting, and closing tabs.
 Chromium tabs share the default Chromium request context. A Chromium
 `new-tab` request with a `partition` returns `PARTITION_UNSUPPORTED`.
-Chromium loads a tab's initial URL once the tab has a visible, sized native
-surface. Select that tab before using an operation that requires a visible
-renderer, such as evaluating JavaScript.
+Direct control opens tabs in the background. Pass the returned `tabId` to page
+commands. Use `switch-tab` only when the person asks to see the tab. If a
+screenshot needs a visible renderer, use a page snapshot for background work.
 
 ### Per-window tab routing (macOS)
 

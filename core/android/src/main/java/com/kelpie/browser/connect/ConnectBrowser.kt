@@ -74,7 +74,7 @@ class ConnectBrowser(
             NessieConnection.claimTab(tabId)
         }
         val gateway = context.browserGateway
-        if (gateway == null) select() else gateway.legacy("select-tab", select)
+        if (gateway == null) select() else gateway.legacy("select-tab", action = select)
         val coroutine = currentCoroutineContext()
         val isolated =
             HandlerContext(context.browserRetirement).apply {

@@ -175,7 +175,7 @@ picker without adding files.
 
 ### New windows and pop-ups
 
-Links that open a new window (`target="_blank"`) and pages that call `window.open()` without a window size open a new selected tab in the same browser window, with the original tab's storage profile. The original tab stays as it was. Links opened from inside a pop-up also open as tabs in the main window, and stay open when the pop-up closes.
+On the visible page, links that open a new window (`target="_blank"`) and calls to `window.open()` without a window size select the new tab in the same browser window. The tab inherits the original tab's storage profile. On desktop, links opened as tabs from a background page also open in the background. Links opened from inside a pop-up open as tabs in the main window and stay open when the pop-up closes.
 
 Sign-in providers and other pages that ask for a window size open a pop-up instead: a separate window on macOS, Windows and Linux, or a dismissible sheet on iOS and Android. The pop-up inherits the original tab's storage profile and existing sign-in session. The site can return its result to the original tab and close the pop-up, and you can also dismiss it with the close control. Linux requires the graphical app for native pop-up windows.
 
@@ -208,7 +208,19 @@ when a synthetic browser-control action leaves the audio context suspended.
 
 Apple apps expose the shared versioned `POST /v1/browser-control` and authenticated `POST /mcp` surface. Common snapshots, references, append typing and navigation share one native coordinator; product tools are discovered separately. See [Apple binding](api/native-browser-gateway.md#apple-bindings).
 
-Full navigation control: go to any URL, go back/forward, reload, get the current page URL and title. The browser uses Safari's user agent on iOS, Chrome's on Android, Chromium on Linux, and on macOS can switch between Safari/WebKit and Chrome/Chromium behavior for website compatibility. Google can decline sign-in from embedded browsers. If it does, open the original website in Safari or Chrome and start sign-in there. That session stays in the external browser. On Mac, a sign-in that checks for a nearby device can trigger the macOS Bluetooth permission prompt.
+Full navigation control: go to any URL, go back/forward, reload, get the current page URL and title. Kelpie uses the active engine's default browser identity on every platform. macOS can switch between WebKit and Chromium. Google can decline sign-in from embedded browsers. If it does, open the original website in Safari or Chrome and start sign-in there. That session stays in the external browser. On Mac, a sign-in that checks for a nearby device can trigger the macOS Bluetooth permission prompt.
+
+### Browser identity
+
+In Settings, **User agent** defaults to **Engine default**. You can choose **Kelpie test**
+(`Kelpie-Test/1.0`), **Kelpie automation** (`Kelpie-Automation/1.0`), or enter a
+**Custom** printable ASCII string without leading or trailing spaces. Save the
+setting and restart the browser process to apply it to this local browser profile.
+Choose **Engine default** and restart to restore the default browser identity.
+On macOS, WebKit tabs and the Kelpie account sign-in use WebKit's user agent
+with the system Safari version so sites can recognize it as Safari.
+An override changes the user-agent string. Other browser identity signals follow
+the engine's behavior.
 
 While the active page loads, a three-unit blue stroke starts at the left edge of
 the address field and follows its upper and lower borders to the right, with
@@ -244,15 +256,12 @@ Capture viewport or full-page screenshots on demand in PNG or JPEG. Full-page mo
 On macOS, WebKit and Chromium can pause animation frames and WebGL painting
 while the selected tab's window is fully covered. Tab listings report native
 `rendererVisibility` alongside selection. HTTP and direct MCP screenshots
-return `RENDERER_HIDDEN` without an image while rendering is hidden. Bring
-the browser window into view to resume rendering and capture a new frame.
+return `RENDERER_HIDDEN` without an image while rendering is hidden. Use a page snapshot for background work.
 
 Android viewport screenshots wait for the tab to render and capture only the
 WebView. With hardware acceleration on Android 10 or later, they include
 hardware-rendered page content such as WebGL. Hidden tabs return a screenshot
 error. Android 9 and software-only hosts use software viewport capture.
-
-On macOS, a fully covered browser window can suspend the selected page's animation frames. Screenshot requests for a hidden page return `RENDERER_HIDDEN`. Bring the window into view and retry after the page resumes.
 
 ### Annotated Screenshots
 
@@ -521,15 +530,16 @@ Query elements inside shadow roots, even nested ones. List all shadow DOM hosts 
 
 List open tabs, create new ones, switch between them, close them. Each tab tracks its URL, title, and active state. Each tab owns its own WebView instance so page state, scroll position, and history are preserved across tab switches.
 
+On macOS, drag the window by the band above the tabs. When tabs overflow, scroll horizontally to reach them. Tabs fade beneath the new-tab button while more tabs remain to the right.
+
 On macOS, WebKit and Chromium both use the native tab strip, keyboard shortcuts,
 and tab API. Each opened Chromium page uses a separate browser in the window's
 tab store, retaining its document and scroll position when another tab is
-selected. Select a Chromium tab before using automation that needs a visible
-renderer, such as JavaScript evaluation.
+selected. Chromium evaluates page commands in the addressed tab, including a background tab.
 
 On macOS, `Cmd+T` focuses the address field immediately after opening a new tab. Windows does the same with `Ctrl+T`, the new-tab plus and **New isolated tab**. Clicking an unfocused address field selects its full contents on both desktops, so typing replaces the existing address; later clicks allow normal caret placement and text selection. On Windows, address text follows the window DPI, including 200% scaling and moves between displays.
 
-On macOS with WebKit, and on Windows and Linux, tab-scoped browser commands can target a background tab by `tabId`. When only one tab is open, `tabId` can be omitted; when multiple tabs are open, it is required and the server returns `TAB_REQUIRED` if it is missing. The Windows and Linux lease also accepts the `generation` returned by `new-tab`. Legacy macOS Chromium calls without a tab ID target the active tab. iOS and Android always operate on the active tab. Legacy mobile requests capture that tab's WebView at dispatch, so a pending UI refresh cannot redirect navigation or cookie access to the previous tab's store.
+Direct MCP, HTTP and CLI page commands can target a background tab by `tabId` on macOS, iOS, Android, Windows and Linux. Direct tab creation leaves the current tab visible. Agents should keep the ID returned by `new-tab` and pass it to each page command. Use `switch-tab` only when the person asks to show a tab. Screenshots still depend on renderer visibility. Legacy mobile requests without an ID use the tab selected at dispatch. Windows and Linux also accept the tab generation returned by `new-tab`.
 
 macOS also supports multiple top-level windows. Each window has its own tab list, and tab IDs are scoped per window. Tab-related requests accept an optional `windowId` field, and `get-tabs` returns a `windows` array enumerating every window when more than one is open. iOS and Android only ever expose one window and report `windowId: "main"`.
 
@@ -687,7 +697,7 @@ On iPad, the same help actions are also exposed directly from the app menu, imme
 
 ## Dialogs
 
-Detect, accept, or dismiss JavaScript alerts, confirms, and prompts. Configure auto-handling (always accept, always dismiss, or queue for manual decision). Queued dialogs are cleared if a new navigation starts so the browser never stays blocked on a stale native dialog callback. Dialog handling now has full parity across iOS, Android, and macOS — the macOS WebKit renderer enqueues dialogs into a shared store the handler reads, so it is no longer a stub.
+Detect, accept, or dismiss JavaScript alerts, confirms, and prompts. Configure auto-handling (always accept, always dismiss, or queue for manual decision). Queued dialogs are cleared if a new navigation starts so the browser never stays blocked on a stale native dialog callback. Closing a tab on macOS WebKit, iOS, or Android dismisses any dialog waiting on that tab. Dialog handling now has full parity across iOS, Android, and macOS — the macOS WebKit renderer enqueues dialogs into a shared store the handler reads, so it is no longer a stub.
 
 ## Request Interception
 
@@ -788,7 +798,7 @@ which is also linked from **Settings → Help**.
 ### Shared sign-in profile
 
 On every platform the UOA login screen uses the same cookie and website-data store as
-the browser's default (unpartitioned) tabs, with the tabs' user agent. Signing in to
+the browser's default (unpartitioned) tabs, using the local profile's user-agent setting. Signing in to
 UOA with Google therefore also signs every default tab in to Google, so a site's
 "Sign in with Google" offers the existing account instead of asking again; an existing
 Google session in the tabs likewise makes the UOA login a single choice, subject to

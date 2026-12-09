@@ -59,6 +59,10 @@ fun SettingsScreen(
             .ConnectControls()
         HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
 
+        SectionHeader("Browser identity")
+        BrowserUserAgentSettings()
+        HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
+
         SectionHeader("Device")
         InfoRow("Name", deviceInfo.name)
         InfoRow("Model", deviceInfo.model)

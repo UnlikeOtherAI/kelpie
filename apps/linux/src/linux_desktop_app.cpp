@@ -2,6 +2,7 @@
 #include "gui_shell.h"
 #include "headless_shell.h"
 #include "kelpie/response_helpers.h"
+#include "kelpie/browser_user_agent.h"
 #include "kelpie/desktop_mcp_server.h"
 #include "kelpie/screenshot_fit.h"
 #include "kelpie/account_login_window.h"
@@ -32,6 +33,21 @@ LinuxApp::Impl::Impl(AppConfig settings,int count,char** args)
 }
 LinuxApp::LinuxApp(AppConfig config,int argc,char* argv[])
     :impl_(std::make_unique<Impl>(std::move(config),argc,argv)) {}
+std::string LinuxApp::UserAgentOverride() const {
+  const auto value = ReadProfile(std::filesystem::path(impl_->config.profile_dir) / "user_agent.txt");
+  return IsValidUserAgent(value) ? value : std::string();
+}
+
+bool LinuxApp::SaveUserAgentOverride(const std::string& value) {
+  if (!IsValidUserAgent(value)) return false;
+  try {
+    AtomicWrite(std::filesystem::path(impl_->config.profile_dir) / "user_agent.txt", value);
+    return true;
+  } catch (const std::exception&) {
+    return false;
+  }
+}
+
 LinuxApp::~LinuxApp() {
   RequestShutdown();
   while(!FinishShutdown()) { PumpBrowser(); std::this_thread::sleep_for(std::chrono::milliseconds(5)); }
@@ -94,6 +110,7 @@ bool LinuxApp::AttachBrowserHost(std::uintptr_t,int width,int height) {
   engine.viewport={std::max(1,width),std::max(1,height)};
   impl_->view_width=engine.viewport.width; impl_->view_height=engine.viewport.height;
   engine.initial_url=impl_->config.url;
+  engine.user_agent = UserAgentOverride();
   const auto executable=std::filesystem::read_symlink("/proc/self/exe");
   engine.browser_subprocess_path=executable.string(); engine.resources_dir_path=executable.parent_path().string();
   engine.locales_dir_path=(executable.parent_path()/"locales").string();

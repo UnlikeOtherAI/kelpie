@@ -28,11 +28,15 @@ enum BrowserChromeStyle {
 
 /// Keep the native underlap and the visible rows in agreement when bookmarks change.
 enum BrowserChromeLayout {
+    // AppKit sets the height of a right-hand titlebar accessory. Keep the
+    // content spacer at the native strip height and take drag space inside it.
+    static let tabStripHeight: CGFloat = 32
+    static let tabDragHeight: CGFloat = 10
     static let navigationHeight: CGFloat = 44
     static let favouritesHeight: CGFloat = 29
 
     static func underlap(collapsed: Bool, hasBookmarks: Bool) -> CGFloat {
-        32 + (collapsed ? 0 : navigationHeight + (hasBookmarks ? favouritesHeight : 0))
+        tabStripHeight + (collapsed ? 0 : navigationHeight + (hasBookmarks ? favouritesHeight : 0))
     }
 }
 

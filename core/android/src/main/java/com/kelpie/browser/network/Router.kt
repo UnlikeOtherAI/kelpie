@@ -41,7 +41,7 @@ class Router {
     ): Pair<Int, Map<String, Any?>> {
         val gateway = browserGateway
         if (gateway != null && !fromGateway && !bypassRecordingGate && method !in setOf("browser-control", "mcp", "ai-infer", "ai-record", "ai-cancel", "abort-script", "get-script-status")) {
-            return gateway.legacy(method) { handle(method, body, bypassRecordingGate, fromGateway = true) }
+            return gateway.legacyRequest(method, body)
         }
         val handler =
             routes[method]
