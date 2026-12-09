@@ -345,6 +345,7 @@ final class TabStore: ObservableObject {
         tab.renderer.onStateChange = nil
         tab.renderer.onOpenWindow = nil
         tab.renderer.onClose = nil
+        tab.renderer.invalidate()
         closePopups(for: tab.id)
         #if !KELPIE_WEBKIT_ONLY
         tab.chromiumRenderer?.retire()
@@ -365,7 +366,6 @@ final class TabStore: ObservableObject {
         sessionPersistence = false
         for tab in tabs {
             unbind(tab)
-            tab.renderer.invalidate()
         }
         tabs = []
         activeTabID = nil
