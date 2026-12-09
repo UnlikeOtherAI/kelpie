@@ -42,9 +42,9 @@ final class TabStore: ObservableObject {
     }
 
     /// Creates an isolated in-memory tab store for WebKit control tests.
-    init(isolatedTab: BrowserTab) {
+    init(isolatedTab: BrowserTab, handlerContext: HandlerContext? = nil) {
         persistsSession = false
-        handlerContext = nil
+        self.handlerContext = handlerContext
         tabs = [isolatedTab]
         activeBrowserTabID = isolatedTab.id
     }
@@ -206,6 +206,7 @@ final class TabStore: ObservableObject {
     }
 
     private func unbind(_ tab: BrowserTab) {
+        handlerContext?.dialogState.dismissPending(for: tab.webView)
         WKPopupViewController.dismiss(openedBy: tab.webView)
         previewTabs.removeAll { $0 == tab.id }
         tabSinks.removeValue(forKey: tab.id)

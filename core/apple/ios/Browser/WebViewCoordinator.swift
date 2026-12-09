@@ -49,6 +49,11 @@ struct WebViewContainer: UIViewRepresentable {
         // Navigation is handled via coordinator methods, not updateUIView
     }
 
+    static func dismantleUIView(_ webView: WKWebView, coordinator: Coordinator) {
+        webView.uiDelegate = nil
+        coordinator.handlerContext?.dialogState.dismissPending(for: webView)
+    }
+
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         let browserState: BrowserState
         weak var handlerContext: HandlerContext?
@@ -202,7 +207,7 @@ struct WebViewContainer: UIViewRepresentable {
                 completionHandler()
                 return
             }
-            let dialog = DialogState.PendingDialog(type: .alert, message: message, defaultText: nil) { _ in
+            let dialog = DialogState.PendingDialog(owner: ObjectIdentifier(webView), type: .alert, message: message, defaultText: nil) { _ in
                 completionHandler()
             }
             dialogState.enqueue(dialog)
@@ -213,7 +218,7 @@ struct WebViewContainer: UIViewRepresentable {
                 completionHandler(false)
                 return
             }
-            let dialog = DialogState.PendingDialog(type: .confirm, message: message, defaultText: nil) { result in
+            let dialog = DialogState.PendingDialog(owner: ObjectIdentifier(webView), type: .confirm, message: message, defaultText: nil) { result in
                 completionHandler(result != nil)
             }
             dialogState.enqueue(dialog)
@@ -230,7 +235,7 @@ struct WebViewContainer: UIViewRepresentable {
                 completionHandler(nil)
                 return
             }
-            let dialog = DialogState.PendingDialog(type: .prompt, message: prompt, defaultText: defaultText) { result in
+            let dialog = DialogState.PendingDialog(owner: ObjectIdentifier(webView), type: .prompt, message: prompt, defaultText: defaultText) { result in
                 completionHandler(result)
             }
             dialogState.enqueue(dialog)

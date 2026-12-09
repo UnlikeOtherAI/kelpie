@@ -125,6 +125,7 @@ final class BrowserTab: ObservableObject, Identifiable {
     func invalidate() {
         previewRequest = UUID()
         preview = nil
+        webView.uiDelegate = nil
         observations.removeAll()
         let ucc = webView.configuration.userContentController
         ucc.removeScriptMessageHandler(forName: "kelpieNetwork")

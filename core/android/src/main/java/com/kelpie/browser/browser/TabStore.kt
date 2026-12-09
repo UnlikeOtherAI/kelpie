@@ -158,7 +158,7 @@ class TabStore(
         if (_tabs.value.size == 1) {
             val replacement = createTab()
             val currentTab = _tabs.value.first()
-            destroyWebView(currentTab.webView)
+            destroyTab(currentTab)
             _tabs.value = listOf(replacement)
             _activeTabId.value = replacement.id
             persistSession()
@@ -167,7 +167,7 @@ class TabStore(
 
         val removed = _tabs.value[index]
         _tabs.value = _tabs.value.filterNot { it.id == id }
-        destroyWebView(removed.webView)
+        destroyTab(removed)
         if (_activeTabId.value == id) {
             _activeTabId.value = _tabs.value[minOf(index, _tabs.value.size - 1)].id
         }
@@ -198,7 +198,7 @@ class TabStore(
         val snapshot = _tabs.value
         _tabs.value = emptyList()
         _activeTabId.value = null
-        snapshot.forEach { destroyWebView(it.webView) }
+        snapshot.forEach { destroyTab(it) }
         fileChooser?.close()
         microphonePermission?.close()
     }
@@ -229,7 +229,10 @@ class TabStore(
         return tab
     }
 
-    private fun destroyWebView(webView: WebView) {
+    private fun destroyTab(tab: BrowserTab) {
+        val webView = tab.webView
+        webView.webChromeClient = null
+        handlerContext.dialogState.dismissPending(tab.id)
         popupPresenter?.closeFor(webView)
         fileChooser?.cancel(webView)
         microphonePermission?.cancel(webView)

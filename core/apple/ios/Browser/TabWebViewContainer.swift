@@ -324,7 +324,7 @@ struct TabWebViewContainer: UIViewRepresentable {
                 return
             }
             dialogState.enqueue(
-                DialogState.PendingDialog(type: .alert, message: message, defaultText: nil) { _ in
+                DialogState.PendingDialog(owner: ObjectIdentifier(webView), type: .alert, message: message, defaultText: nil) { _ in
                     completionHandler()
                 }
             )
@@ -341,7 +341,7 @@ struct TabWebViewContainer: UIViewRepresentable {
                 return
             }
             dialogState.enqueue(
-                DialogState.PendingDialog(type: .confirm, message: message, defaultText: nil) { result in
+                DialogState.PendingDialog(owner: ObjectIdentifier(webView), type: .confirm, message: message, defaultText: nil) { result in
                     completionHandler(result != nil)
                 }
             )
@@ -359,7 +359,7 @@ struct TabWebViewContainer: UIViewRepresentable {
                 return
             }
             dialogState.enqueue(
-                DialogState.PendingDialog(type: .prompt, message: prompt, defaultText: defaultText) { result in
+                DialogState.PendingDialog(owner: ObjectIdentifier(webView), type: .prompt, message: prompt, defaultText: defaultText) { result in
                     completionHandler(result)
                 }
             )
