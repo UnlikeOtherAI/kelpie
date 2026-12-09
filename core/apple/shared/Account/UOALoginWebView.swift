@@ -60,6 +60,9 @@ final class UOALoginWebController: NSObject, WKNavigationDelegate, WKUIDelegate 
     init(dataStore: WKWebsiteDataStore) {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = dataStore
+        #if os(macOS)
+        configuration.applicationNameForUserAgent = BrowserUserAgent.webKitApplicationName
+        #endif
         webView = WKWebView(frame: .zero, configuration: configuration)
         webView.customUserAgent = BrowserUserAgent.activeOverride
         super.init()

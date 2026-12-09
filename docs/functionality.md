@@ -216,7 +216,9 @@ In Settings, **User agent** defaults to **Engine default**. You can choose **Kel
 (`Kelpie-Test/1.0`), **Kelpie automation** (`Kelpie-Automation/1.0`), or enter a
 **Custom** printable ASCII string without leading or trailing spaces. Save the
 setting and restart the browser process to apply it to this local browser profile.
-Choose **Engine default** and restart to restore the engine's own user agent.
+Choose **Engine default** and restart to restore the default browser identity.
+On macOS, WebKit tabs and the Kelpie account sign-in use WebKit's user agent
+with the system Safari version so sites can recognize it as Safari.
 An override changes the user-agent string. Other browser identity signals follow
 the engine's behavior.
 
