@@ -4,7 +4,7 @@ import XCTest
 
 final class BrowserUserAgentTests: XCTestCase {
     @MainActor
-    func testBrowserAndAccountLoginUseWebKitDefaults() async {
+    func testBrowserAndAccountLoginIdentifyAsSystemSafari() async throws {
         let store = WKWebsiteDataStore.nonPersistent()
         let browser = WKWebViewRenderer(dataStore: store)
         let login = UOALoginWebController(dataStore: store)
@@ -15,6 +15,12 @@ final class BrowserUserAgentTests: XCTestCase {
 
         XCTAssertNil(browser.webView.customUserAgent)
         XCTAssertNil(login.webView.customUserAgent)
+        let safari = try XCTUnwrap(Bundle(path: "/Applications/Safari.app"))
+        let version = try XCTUnwrap(safari.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
+        let browserAgent = try await browser.webView.evaluateJavaScript("navigator.userAgent") as? String
+        let loginAgent = try await login.webView.evaluateJavaScript("navigator.userAgent") as? String
+        XCTAssertEqual(browserAgent, loginAgent)
+        XCTAssertTrue(try XCTUnwrap(browserAgent).hasSuffix(" Version/\(version) Safari/605.1.15"))
     }
 
     func testInvalidUserAgentIsRejected() {

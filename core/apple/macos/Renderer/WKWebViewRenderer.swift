@@ -102,6 +102,7 @@ final class WKWebViewRenderer: NSObject, RendererEngine, WKScriptMessageHandler,
     }
 
     init(configuration: WKWebViewConfiguration) {
+        configuration.applicationNameForUserAgent = BrowserUserAgent.webKitApplicationName
         // A popup configuration inherits the opener's controller. Give each
         // renderer its own handlers so closing it cannot unregister the opener's.
         let ucc = WKUserContentController()

@@ -4,6 +4,17 @@ enum BrowserUserAgent {
     private static let key = "browserUserAgentOverride"
     private static let active = KelpieProfileValue<String?>()
 
+    #if os(macOS)
+    /// WKWebView supplies the WebKit prefix. Sites that identify Safari also
+    /// need the browser name and version, which come from the system Safari.
+    static let webKitApplicationName: String? = {
+        guard let version = Bundle(path: "/Applications/Safari.app")?
+            .object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+            !version.isEmpty else { return nil }
+        return "Version/\(version) Safari/605.1.15"
+    }()
+    #endif
+
     static var savedOverride: String {
         let value = KelpieStorage.defaults.string(forKey: key) ?? ""
         return isValid(value) ? value : ""
