@@ -103,6 +103,9 @@ typedef void (^CEFBridgeMicrophoneHandler)(
 @property (nonatomic, copy, nullable) void (^onAppLinkRequest)(NSURL *url, NSString *_Nullable requester);
 /// Set callback for CEF dialog-state resets such as navigation cancellation.
 @property (nonatomic, copy, nullable) void (^onJavaScriptDialogReset)(void);
+/// Called synchronously on the CEF UI thread (main thread) when a TLS certificate fails verification.
+/// Return YES to trust and continue the request, or NO to cancel and present Kelpie's warning.
+@property (nonatomic, copy, nullable) BOOL (^onCertificateError)(NSDictionary *info);
 
 @end
 

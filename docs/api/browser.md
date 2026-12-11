@@ -224,6 +224,62 @@ On Windows and Linux, a trusted input call (`click`, `press-key`, `type`, …) w
 
 ---
 
+## TLS Certificate Warnings
+
+When a main-frame HTTPS navigation hits an untrusted, self-signed, expired, or hostname-mismatched certificate, Kelpie pauses the load, displays a per-tab warning UI on all five platforms, and returns `CERTIFICATE_WARNING` from `/v1/navigate` (and `tab.goto`) with the structured `certificate` metadata.
+
+### `getCertificateWarning`
+Check whether a TLS/SSL certificate warning is currently showing on a tab.
+
+```json
+POST /v1/get-certificate-warning
+{
+  "tabId": "optional-tab-id"
+}
+
+Response:
+{
+  "success": true,
+  "showing": true,
+  "warning": {
+    "url": "https://192.168.1.105/",
+    "host": "192.168.1.105",
+    "port": 443,
+    "reason": "untrusted_root",
+    "reasons": ["untrusted_root", "hostname_mismatch"],
+    "message": "The server presented an untrusted certificate: ...",
+    "subject": "CN=localhost",
+    "issuer": "CN=localhost",
+    "fingerprint": "9E7971C0..."
+  }
+}
+```
+
+### `handleCertificateWarning`
+Proceed past or cancel an active TLS/SSL certificate warning.
+
+```json
+POST /v1/handle-certificate-warning
+{
+  "action": "proceed",          // "proceed" | "cancel"
+  "tabId": "optional-tab-id",
+  "timeout": 10000              // optional reload timeout in ms when proceeding
+}
+
+Response (proceed):
+{
+  "success": true,
+  "action": "proceed",
+  "url": "https://192.168.1.105/",
+  "title": "NanoKVM",
+  "loadTime": 312
+}
+```
+
+`"proceed"` records an in-memory session exception keyed by `(partition, host, port, sha256Fingerprint)`, dismisses the warning UI, and reloads the blocked URL (allowing its subresources and WebSockets to connect with that certificate). `"cancel"` dismisses the warning without trusting the certificate. Returns `NO_CERTIFICATE_WARNING` if no warning is active.
+
+---
+
 ## Tabs
 
 Both macOS engines support listing, opening, selecting, and closing tabs.

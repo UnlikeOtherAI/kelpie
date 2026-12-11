@@ -160,3 +160,22 @@ describe("partition tools", () => {
     expect(schema?.persistent?.safeParse(false).success).toBe(true);
   });
 });
+
+describe("certificate warning tools", () => {
+  const byName = (name: string) => browserTools.find((t) => t.name === name);
+
+  it("exposes get-certificate-warning and handle-certificate-warning with expected schemas", () => {
+    const getTool = byName("kelpie_get_certificate_warning");
+    const handleTool = byName("kelpie_handle_certificate_warning");
+    expect(getTool?.method).toBe("getCertificateWarning");
+    expect(handleTool?.method).toBe("handleCertificateWarning");
+    expect(handleTool?.schema.action.safeParse("proceed").success).toBe(true);
+    expect(handleTool?.schema.action.safeParse("cancel").success).toBe(true);
+    expect(handleTool?.schema.action.safeParse("ignore").success).toBe(false);
+    expect(handleTool?.bodyFromArgs({ device: "mac", action: "proceed", tabId: "tab-1", timeout: 5000 })).toEqual({
+      action: "proceed",
+      tabId: "tab-1",
+      timeout: 5000,
+    });
+  });
+});

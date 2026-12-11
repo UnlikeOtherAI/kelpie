@@ -58,6 +58,9 @@ final class CEFRenderer: RendererEngine {
     private(set) var canGoBack: Bool = false
     private(set) var canGoForward: Bool = false
     private(set) var estimatedProgress: Double = 0.0
+    private(set) var certificateWarning: CertificateWarning?
+    var partition: String?
+    private var lastRequestedURL: URL?
 
     var onStateChange: (() -> Void)?
     var onScriptMessage: ((_ name: String, _ body: [String: Any]) -> Void)?
@@ -206,6 +209,76 @@ final class CEFRenderer: RendererEngine {
                 self?.dialogState.cancelCurrent()
             }
         }
+        bridge.onCertificateError = { [weak self] info in
+            MainActor.assumeIsolated {
+                self?.handleCertificateError(info) ?? false
+            }
+        }
+    }
+
+    private func handleCertificateError(_ info: [AnyHashable: Any]) -> Bool {
+        let urlString = info["url"] as? String ?? ""
+        guard let url = URL(string: urlString), let host = url.host?.lowercased(), !host.isEmpty else {
+            return false
+        }
+        let port = url.port ?? 443
+        let fingerprint = (info["fingerprint"] as? String ?? "").uppercased()
+        if !fingerprint.isEmpty,
+           CertificateTrustStore.shared.isAllowed(partition: partition, host: host, port: port, fingerprint: fingerprint) {
+            return true
+        }
+        let status = (info["certStatus"] as? NSNumber)?.intValue ?? 0
+        let certError = (info["certError"] as? NSNumber)?.intValue ?? 0
+        let (primary, reasons, message) = Self.classifyCEFStatus(status, certError: certError, host: host)
+        let warning = CertificateWarning(
+            url: urlString,
+            host: host,
+            port: port,
+            reason: primary,
+            reasons: reasons,
+            message: message,
+            subject: info["subject"] as? String ?? "",
+            issuer: info["issuer"] as? String ?? "",
+            fingerprint: fingerprint
+        )
+        if warning.matchesNavigation(pendingURL: lastRequestedURL ?? pendingURL, currentURL: currentURL) {
+            certificateWarning = warning
+            pendingURL = nil
+            documentLoading = false
+            onStateChange?()
+        }
+        return false
+    }
+
+    private static func classifyCEFStatus(
+        _ status: Int,
+        certError: Int,
+        host: String
+    ) -> (String, [String], String) {
+        var reasons: [String] = []
+        var phrases: [String] = []
+        func appendReason(_ code: String, _ phrase: String) {
+            if !reasons.contains(code) {
+                reasons.append(code)
+                phrases.append(phrase)
+            }
+        }
+        if (status & (1 << 2)) != 0 || certError == -202 {
+            appendReason("untrusted_root", "certificate authority is not trusted (self-signed or unknown CA)")
+        }
+        if (status & (1 << 0)) != 0 || certError == -200 {
+            appendReason("hostname_mismatch", "certificate name does not match \(host)")
+        }
+        if (status & (1 << 1)) != 0 || certError == -201 {
+            appendReason("date_invalid", "certificate is expired or not yet valid")
+        }
+        if (status & (1 << 6)) != 0 || certError == -206 {
+            appendReason("revoked", "certificate has been revoked")
+        }
+        if reasons.isEmpty {
+            appendReason("invalid", "certificate failed TLS verification")
+        }
+        return (reasons[0], reasons, "The server presented an untrusted certificate: \(phrases.joined(separator: "; ")).")
     }
 
     private func enqueueJavaScriptDialog(
@@ -250,13 +323,36 @@ final class CEFRenderer: RendererEngine {
 
     func load(url: URL) {
         guard !isRetired else { return }
+        certificateWarning = nil
+        lastRequestedURL = url
         pendingURL = url
         estimatedProgress = 0
         currentURL = url
         documentNavigationStart = Date()
         capturedDocumentResponseURL = nil
         BrowserDiagnostics.forTarget(self).documentResponse = nil
+        onStateChange?()
         prepareAttachedSurface()
+    }
+
+    @discardableResult
+    func proceedPastCertificateWarning() -> URL? {
+        guard let warning = certificateWarning, let url = URL(string: warning.url) else { return nil }
+        CertificateTrustStore.shared.allow(
+            partition: partition,
+            host: warning.host,
+            port: warning.port,
+            fingerprint: warning.fingerprint
+        )
+        certificateWarning = nil
+        load(url: url)
+        return url
+    }
+
+    func cancelCertificateWarning() {
+        guard certificateWarning != nil else { return }
+        certificateWarning = nil
+        onStateChange?()
     }
 
     func willDeactivate() {
@@ -277,10 +373,17 @@ final class CEFRenderer: RendererEngine {
         scheduleSurfaceRefresh()
     }
 
-    func goBack() { bridge?.goBack() }
-    func goForward() { bridge?.goForward() }
-    func reload() { bridge?.reload() }
-    func hardReload() { bridge?.reloadIgnoringCache() }
+    func goBack() { certificateWarning = nil; bridge?.goBack() }
+    func goForward() { certificateWarning = nil; bridge?.goForward() }
+    func reload() {
+        if let urlString = certificateWarning?.url, let url = URL(string: urlString) {
+            load(url: url)
+            return
+        }
+        certificateWarning = nil
+        bridge?.reload()
+    }
+    func hardReload() { certificateWarning = nil; bridge?.reloadIgnoringCache() }
 
     func evaluateJS(_ script: String) async throws -> Any? {
         guard let bridge else { throw HandlerError.noWebView }

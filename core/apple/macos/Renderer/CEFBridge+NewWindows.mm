@@ -1,9 +1,15 @@
 #import "CEFBridge_Internal.h"
 
+#import <CommonCrypto/CommonDigest.h>
+#include "include/capi/cef_callback_capi.h"
+#include "include/capi/cef_ssl_info_capi.h"
+#include "include/capi/cef_x509_certificate_capi.h"
+
 #include <atomic>
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
+#include <vector>
 
 // New-window opens Kelpie replays as tabs, and app links (`slack:`, `mailto:`)
 // Chromium cannot load. Both run on the CEF UI thread, which is the main thread.
@@ -82,6 +88,90 @@ static int OnBeforeBrowse(cef_request_handler_t *self, cef_browser_t *browser, c
     return appLink ? 1 : 0;
 }
 
+static NSString *CEFPrincipalName(cef_x509_cert_principal_t *principal) {
+    if (principal == nullptr) return @"";
+    NSString *cn = principal->get_common_name ? CEFBridgeStringFromUserFree(principal->get_common_name(principal)) : @"";
+    if (cn.length > 0) return [@"CN=" stringByAppendingString:cn];
+    return principal->get_display_name ? CEFBridgeStringFromUserFree(principal->get_display_name(principal)) : @"";
+}
+
+static NSString *CEFCertificateFingerprint(cef_x509_certificate_t *cert) {
+    if (cert == nullptr || cert->get_derencoded == nullptr) return @"";
+    cef_binary_value_t *der = cert->get_derencoded(cert);
+    if (der == nullptr) return @"";
+    const size_t size = der->get_size ? der->get_size(der) : 0;
+    NSString *result = @"";
+    if (size > 0 && der->get_data != nullptr) {
+        std::vector<uint8_t> bytes(size);
+        const size_t copied = der->get_data(der, bytes.data(), bytes.size(), 0);
+        if (copied > 0) {
+            unsigned char digest[CC_SHA256_DIGEST_LENGTH];
+            CC_SHA256(bytes.data(), (CC_LONG)copied, digest);
+            NSMutableString *hex = [NSMutableString stringWithCapacity:CC_SHA256_DIGEST_LENGTH * 2];
+            for (int i = 0; i < CC_SHA256_DIGEST_LENGTH; ++i) {
+                [hex appendFormat:@"%02X", digest[i]];
+            }
+            result = hex;
+        }
+    }
+    der->base.release(&der->base);
+    return result;
+}
+
+static int OnCertificateError(cef_request_handler_t *self,
+                              cef_browser_t *browser,
+                              cef_errorcode_t certError,
+                              const cef_string_t *requestURL,
+                              cef_sslinfo_t *sslInfo,
+                              cef_callback_t *callback) {
+    BOOL allow = NO;
+    CEFBridge *owner = RequestHandlerFromBase(&self->base)->owner;
+    if (owner != nil && owner.onCertificateError != nil) {
+        NSString *urlString = (requestURL != nullptr && requestURL->str != nullptr && requestURL->length > 0)
+            ? [[NSString alloc] initWithCharacters:(const unichar *)requestURL->str length:requestURL->length]
+            : @"";
+        cef_cert_status_t status = (sslInfo != nullptr && sslInfo->get_cert_status != nullptr)
+            ? sslInfo->get_cert_status(sslInfo)
+            : CERT_STATUS_NONE;
+        NSString *subject = @"";
+        NSString *issuer = @"";
+        NSString *fingerprint = @"";
+        if (sslInfo != nullptr && sslInfo->get_x509_certificate != nullptr) {
+            cef_x509_certificate_t *cert = sslInfo->get_x509_certificate(sslInfo);
+            if (cert != nullptr) {
+                if (cert->get_subject != nullptr) {
+                    cef_x509_cert_principal_t *p = cert->get_subject(cert);
+                    subject = CEFPrincipalName(p);
+                    if (p != nullptr) p->base.release(&p->base);
+                }
+                if (cert->get_issuer != nullptr) {
+                    cef_x509_cert_principal_t *p = cert->get_issuer(cert);
+                    issuer = CEFPrincipalName(p);
+                    if (p != nullptr) p->base.release(&p->base);
+                }
+                fingerprint = CEFCertificateFingerprint(cert);
+                cert->base.release(&cert->base);
+            }
+        }
+        NSDictionary *info = @{
+            @"url": urlString ?: @"",
+            @"certError": @(certError),
+            @"certStatus": @(status),
+            @"subject": subject ?: @"",
+            @"issuer": issuer ?: @"",
+            @"fingerprint": fingerprint ?: @""
+        };
+        allow = owner.onCertificateError(info);
+        if (allow && callback != nullptr && callback->cont != nullptr) {
+            callback->cont(callback);
+        }
+    }
+    if (browser != nullptr) browser->base.release(&browser->base);
+    if (sslInfo != nullptr) sslInfo->base.release(&sslInfo->base);
+    if (callback != nullptr) callback->base.release(&callback->base);
+    return allow ? 1 : 0;
+}
+
 cef_request_handler_t *CEFBridgeCreateRequestHandler(CEFBridge * _Nullable owner) {
     RequestHandler *handler = new RequestHandler();
     memset(&handler->handler, 0, sizeof(handler->handler));
@@ -93,6 +183,7 @@ cef_request_handler_t *CEFBridgeCreateRequestHandler(CEFBridge * _Nullable owner
     handler->handler.base.has_one_ref = RequestHasOneRef;
     handler->handler.base.has_at_least_one_ref = RequestHasAtLeastOneRef;
     handler->handler.on_before_browse = OnBeforeBrowse;
+    handler->handler.on_certificate_error = OnCertificateError;
     return &handler->handler;
 }
 

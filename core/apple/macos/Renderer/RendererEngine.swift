@@ -15,6 +15,7 @@ protocol RendererEngine: AnyObject {
     var canGoBack: Bool { get }
     var canGoForward: Bool { get }
     var estimatedProgress: Double { get }
+    var certificateWarning: CertificateWarning? { get }
 
     // MARK: - Navigation actions
     func load(url: URL)
@@ -22,6 +23,8 @@ protocol RendererEngine: AnyObject {
     func goForward()
     func reload()
     func hardReload()
+    @discardableResult func proceedPastCertificateWarning() -> URL?
+    func cancelCertificateWarning()
 
     // MARK: - JavaScript
     /// Evaluate JS and return the result. Equivalent to WKWebView.evaluateJavaScript.
@@ -73,10 +76,13 @@ extension RendererEngine {
         try await evaluateJS(script)
     }
 
+    var certificateWarning: CertificateWarning? { nil }
     func willDeactivate() {}
     func didActivate() {}
     func viewportDidChange() {}
     func hardReload() { reload() }
+    @discardableResult func proceedPastCertificateWarning() -> URL? { nil }
+    func cancelCertificateWarning() {}
 }
 
 extension RendererEngine {

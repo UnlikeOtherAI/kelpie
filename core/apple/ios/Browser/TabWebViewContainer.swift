@@ -201,6 +201,7 @@ struct TabWebViewContainer: UIViewRepresentable {
             didStartProvisionalNavigation navigation: WKNavigation!
         ) {
             ConnectDocument.navigated(webView, navigation: navigation)
+            tab(for: webView)?.certificateWarning = nil
             guard webView === currentWebView else { return }
             chromeScroll = BrowserChromeScroll()
             // Each new provisional navigation starts clean — clear any error captured
@@ -238,10 +239,47 @@ struct TabWebViewContainer: UIViewRepresentable {
             syncBrowserState(from: webView)
         }
 
+        func webView(
+            _ webView: WKWebView,
+            didReceive challenge: URLAuthenticationChallenge,
+            completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
+        ) {
+            let owningTab = tab(for: webView)
+            switch CertificateTrustEvaluator.evaluate(
+                challenge: challenge,
+                partition: owningTab?.partition,
+                requestedURL: owningTab?.pendingNavigationURL ?? webView.url
+            ) {
+            case .notServerTrust, .trusted:
+                completionHandler(.performDefaultHandling, nil)
+            case .allowedOverride(let credential):
+                completionHandler(.useCredential, credential)
+            case .untrusted(let warning):
+                if warning.matchesNavigation(pendingURL: owningTab?.pendingNavigationURL, currentURL: webView.url) {
+                    owningTab?.certificateWarning = warning
+                    owningTab?.isLoading = false
+                    BrowserDiagnostics.forTarget(webView).navigationError = nil
+                    if webView === currentWebView {
+                        browserState.currentURL = warning.url
+                        browserState.pageTitle = "Not Secure"
+                        browserState.isLoading = false
+                    }
+                }
+                completionHandler(.cancelAuthenticationChallenge, nil)
+            }
+        }
+
+        private func tab(for webView: WKWebView) -> BrowserTab? {
+            tabStore?.tabs.first { $0.webView === webView }
+        }
+
         /// Records a navigation error, ignoring benign cancellations. WKWebView reports
         /// `NSURLErrorCancelled` (-999) on superseded or duplicate loads, http→https
         /// upgrades, and interrupting redirects — none of which are real load failures.
         private func recordNavigationError(_ error: Error, in webView: WKWebView) {
+            if tab(for: webView)?.certificateWarning != nil {
+                return
+            }
             let ns = error as NSError
             if ns.code == NSURLErrorCancelled {
                 return
@@ -268,6 +306,9 @@ struct TabWebViewContainer: UIViewRepresentable {
             decidePolicyFor navigationAction: WKNavigationAction,
             decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
         ) {
+            if navigationAction.targetFrame?.isMainFrame == true, let url = navigationAction.request.url {
+                tab(for: webView)?.pendingNavigationURL = url
+            }
             ExternalAppPrompt.decide(navigationAction, in: webView, decisionHandler: decisionHandler)
         }
 

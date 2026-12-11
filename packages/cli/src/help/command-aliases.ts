@@ -36,6 +36,8 @@ export const endpointToCliCommandAliases: Record<string, string> = {
   "get-dialog": "dialog check",
   "handle-dialog": "dialog accept",
   "set-dialog-auto-handler": "dialog auto",
+  "get-certificate-warning": "certificate check",
+  "handle-certificate-warning": "certificate proceed",
   "get-tabs": "tabs",
   "new-tab": "tab new",
   "get-partitions": "partitions",
@@ -97,6 +99,7 @@ export const cliToEndpointCommandAliases: Record<string, string> = {
   ),
   "cookies list": "get-cookies",
   "dialog dismiss": "handle-dialog",
+  "certificate cancel": "handle-certificate-warning",
   "ai endpoint edit": "ai-endpoint-save",
   "ai endpoint use": "ai-load",
 };

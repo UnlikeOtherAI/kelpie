@@ -229,6 +229,8 @@ fun BrowserScreen(
                     onNavigate = { url ->
                         NessieConnection.personInteracted()
                         tabStore.activeTab?.isStartPage = false
+                        tabStore.activeTab?.certificateWarning = null
+                        tabStore.activeTab?.pendingNavigationUrl = url
                         webView?.loadUrl(url)
                     },
                     onBack = {

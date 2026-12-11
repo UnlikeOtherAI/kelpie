@@ -26,6 +26,7 @@ int main() {
       "find-input", "evaluate", "toast", "get-console-messages", "get-js-errors",
       "get-network-log", "clear-network-log", "clear-console", "get-accessibility-tree",
       "get-visible-elements", "get-page-text", "get-form-state", "get-dialog", "handle-dialog",
+      "get-certificate-warning", "handle-certificate-warning",
       "get-tabs", "new-tab", "switch-tab", "close-tab", "get-cookies", "set-cookie",
       "delete-cookies", "clear-cookies", "set-cookies", "copy-cookies", "get-cookie-sync-status",
       "get-storage", "set-storage", "clear-storage",
@@ -225,9 +226,11 @@ int main() {
     const auto handling = server.GuardDispatch("handle-dialog", {{"action", "accept"}});
     assert(handling);
   }
-  for (const auto* name : {"kelpie_get_dialog", "kelpie_handle_dialog"}) {
-    const auto arguments = std::string(name) == "kelpie_handle_dialog"
-      ? nlohmann::json{{"action", "accept"}} : nlohmann::json::object();
+  for (const auto* name : {"kelpie_get_dialog", "kelpie_handle_dialog",
+                           "kelpie_get_certificate_warning", "kelpie_handle_certificate_warning"}) {
+    nlohmann::json arguments = nlohmann::json::object();
+    if (std::string(name) == "kelpie_handle_dialog") arguments = {{"action", "accept"}};
+    if (std::string(name) == "kelpie_handle_certificate_warning") arguments = {{"action", "proceed"}};
     const auto recovery = server.HandleRequest({{"jsonrpc", "2.0"}, {"id", 125}, {"method", "tools/call"},
       {"params", {{"name", "kelpie_extension"}, {"arguments", {{"name", name}, {"arguments", arguments}}}}}}, config);
     assert(recovery["result"]["isError"] == false);

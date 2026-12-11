@@ -343,6 +343,7 @@ private let iosCapabilityMethods = [
     "get-accessibility-tree", "screenshot-annotated", "click-annotation", "fill-annotation",
     "get-visible-elements", "get-page-text", "get-form-state",
     "get-dialog", "handle-dialog", "set-dialog-auto-handler",
+    "get-certificate-warning", "handle-certificate-warning",
     "get-tabs", "new-tab", "switch-tab", "close-tab", "get-partitions", "delete-partition",
     "get-iframes", "switch-to-iframe", "switch-to-main", "get-iframe-context",
     "get-cookies", "set-cookie", "set-cookies", "copy-cookies", "delete-cookies", "get-cookie-sync-status",

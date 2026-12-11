@@ -1,4 +1,5 @@
 #include "desktop_partition_registry.h"
+#include "certificate_warning_scheme.h"
 
 // CreateContext takes a CefRequestContextHandler; the forward declaration in
 // cef_request_context.h is not enough to destroy the scoped_refptr argument.
@@ -65,6 +66,7 @@ DesktopPartitionRegistry::Entry* DesktopPartitionRegistry::Acquire(const std::st
   CefRefPtr<PartitionContextHandler> handler = new PartitionContextHandler();
   CefRefPtr<CefRequestContext> context = CefRequestContext::CreateContext(settings, handler);
   if (!context) return nullptr;
+  RegisterCertificateWarningSchemeHandler(context);
 
   Entry entry;
   entry.id = id;

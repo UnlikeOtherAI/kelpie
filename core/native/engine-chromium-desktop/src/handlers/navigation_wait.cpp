@@ -60,6 +60,15 @@ NavigationWaitResult AwaitNavigation(const DesktopHandlerRuntime& runtime, const
       outcome.error = ErrorResponse(ErrorCode::kNavigationError, "The navigation request was replaced");
       return outcome;
     }
+    if (state.certificate_warning.has_value()) {
+      outcome.error = ErrorResponse(
+          ErrorCode::kCertificateWarning,
+          state.certificate_warning_message.empty()
+              ? "Certificate warning blocked navigation"
+              : state.certificate_warning_message,
+          {{"certificate", *state.certificate_warning}});
+      return outcome;
+    }
     if (!state.error.empty() && state.completed < request) {
       outcome.error = ErrorResponse(ErrorCode::kNavigationError, state.error);
       return outcome;
@@ -107,6 +116,15 @@ NavigationWaitResult AwaitOwnedNavigation(const DesktopHandlerRuntime& runtime, 
         return outcome;
       }
       transitioned_version = state.tab.document_version;
+    }
+    if (state.certificate_warning.has_value()) {
+      outcome.error = ErrorResponse(
+          ErrorCode::kCertificateWarning,
+          state.certificate_warning_message.empty()
+              ? "Certificate warning blocked navigation"
+              : state.certificate_warning_message,
+          {{"certificate", *state.certificate_warning}});
+      return outcome;
     }
     if (!state.error.empty() && state.completed < request) {
       outcome.error = ErrorResponse(ErrorCode::kNavigationError, state.error);

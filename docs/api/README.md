@@ -292,6 +292,8 @@ Internal HTTP-only debug surfaces are not exposed as MCP tools:
 | `/v1/get-dialog` | `kelpie_get_dialog` |
 | `/v1/handle-dialog` | `kelpie_handle_dialog` |
 | `/v1/set-dialog-auto-handler` | `kelpie_set_dialog_auto_handler` |
+| `/v1/get-certificate-warning` | `kelpie_get_certificate_warning` |
+| `/v1/handle-certificate-warning` | `kelpie_handle_certificate_warning` |
 | `/v1/get-tabs` | `kelpie_get_tabs` |
 | `/v1/new-tab` | `kelpie_new_tab` |
 | `/v1/switch-tab` | `kelpie_switch_tab` |

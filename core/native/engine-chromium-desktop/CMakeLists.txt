@@ -74,7 +74,9 @@ set(MOLOTOV_DESKTOP_ENGINE_SOURCES
   src/handlers/cookie_store_handler.cpp
   src/handlers/shell_handler.cpp
   src/handlers/dialog_handler.cpp
+  src/handlers/certificate_handler.cpp
   src/handlers/inspection_handler.cpp
+  src/certificate_warning.cpp
 )
 
 # The input and cookie planners are pure JSON-to-DevTools translation with no
@@ -149,6 +151,7 @@ if(KELPIE_ENABLE_CHROMIUM_DESKTOP)
     src/account_login_window.cpp
     src/desktop_engine.cpp
     src/desktop_engine_client.cpp
+    src/desktop_engine_certificate.cpp
     src/desktop_engine_new_windows.cpp
     src/desktop_engine_downloads.cpp
     src/desktop_engine_cookie_store.cpp
@@ -165,6 +168,7 @@ if(KELPIE_ENABLE_CHROMIUM_DESKTOP)
     src/desktop_devtools.cpp
     src/desktop_engine_favicon.cpp
     src/site_preview_codec_cef.cpp
+    src/certificate_warning_scheme.cpp
     src/start_page_scheme.cpp)
 else()
   list(APPEND MOLOTOV_DESKTOP_ENGINE_SOURCES src/desktop_engine_stub.cpp src/account_login_window_stub.cpp
@@ -185,8 +189,9 @@ target_include_directories(kelpie_engine_chromium_desktop
     ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
 
+target_compile_features(kelpie_engine_chromium_desktop PRIVATE cxx_std_20)
+
 if(KELPIE_ENABLE_CHROMIUM_DESKTOP)
-  target_compile_features(kelpie_engine_chromium_desktop PRIVATE cxx_std_20)
   target_compile_definitions(kelpie_engine_chromium_desktop PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
   target_include_directories(kelpie_engine_chromium_desktop PRIVATE ${CEF_ROOT})
   if(KELPIE_CHROMIUM_DESKTOP_CEF_WRAPPER)

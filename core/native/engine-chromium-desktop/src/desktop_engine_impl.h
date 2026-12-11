@@ -2,6 +2,7 @@
 
 #include <atomic>
 #include <functional>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -13,6 +14,7 @@
 #include "include/cef_client.h"
 #include "kelpie/desktop_engine.h"
 #include "kelpie/favicon_registry.h"
+#include "certificate_warning.h"
 #include "desktop_devtools.h"
 #include "desktop_partition_registry.h"
 #include "document_version.h"
@@ -52,7 +54,10 @@ class DesktopEngine::Impl : public std::enable_shared_from_this<DesktopEngine::I
     } inspector;
     DesktopDialogAdapter dialogs;
     std::string url = "about:blank";
+    std::string pending_navigation_url;
+    std::string last_committed_url;
     std::string title;
+    std::optional<CertificateWarning> certificate_warning;
     // Caller-supplied label and storage binding. Both absent for an ordinary
     // tab in the default shared store.
     std::optional<std::string> name;
@@ -94,6 +99,8 @@ class DesktopEngine::Impl : public std::enable_shared_from_this<DesktopEngine::I
   // Host-keyed favicons for every site visited this session. Outlives any one
   // tab, which is what the start page's Favourites and Recent lists need.
   FaviconRegistry favicons;
+  CertificateTrustStore certificate_trust;
+  std::map<std::string, CertificateWarning> certificate_warning_pages;
 
   DesktopEngine::JsonEventSink console_sink;
   DesktopEngine::JsonEventSink network_sink;
@@ -148,6 +155,11 @@ class DesktopEngine::Impl : public std::enable_shared_from_this<DesktopEngine::I
   // from a previous read, so a crashed or force-closed tab cannot inflate one.
   void RecountPartitions();
   void UpdateActiveState();
+  void SetTabCertificateWarning(Tab& tab, CertificateWarning warning);
+  void ClearTabCertificateWarning(Tab& tab);
+  BrowserControlResult ApplyCertificateWarningAction(Tab& tab, const std::string& action,
+                                                     nlohmann::json* output);
+  std::string RenderCertificateWarningPage(const std::string& tab_id, const std::string& nonce);
 };
 
 }  // namespace kelpie

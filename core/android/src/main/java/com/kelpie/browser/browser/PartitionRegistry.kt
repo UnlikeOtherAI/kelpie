@@ -142,6 +142,7 @@ object PartitionRegistry {
                 .filter { it.partition == id }
                 .map { it.id }
         closing.forEach(tabs::closeTab)
+        CertificateTrustStore.clearPartition(id)
         return if (purge(profile)) {
             successResponse(mapOf("deleted" to id, "existed" to true, "tabsClosed" to closing.size))
         } else {

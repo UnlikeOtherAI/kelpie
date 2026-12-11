@@ -50,6 +50,9 @@ struct NavigationHandler {
             var didFinish = false
             for _ in 0..<iterations {
                 try? await Task.sleep(nanoseconds: 100_000_000)
+                if let warning = renderer.certificateWarning {
+                    return CertificateTrustEvaluator.warningErrorResponse(warning)
+                }
                 if let navError = context.navigationError(windowId: windowId, tabId: tabId) {
                     return errorResponse(code: "NAVIGATION_ERROR", message: navError)
                 }
@@ -57,6 +60,9 @@ struct NavigationHandler {
                     didFinish = true
                     break
                 }
+            }
+            if let warning = renderer.certificateWarning {
+                return CertificateTrustEvaluator.warningErrorResponse(warning)
             }
 
             let loadTime = Int((CFAbsoluteTimeGetCurrent() - start) * 1000)

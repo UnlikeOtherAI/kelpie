@@ -32,12 +32,19 @@ class NavigationHandler(
         }
         val wv = ctx.webView ?: return errorResponse("NO_WEBVIEW", "No WebView")
         val diagnostics = ctx.diagnosticsFor(wv)
+        val owningTab =
+            ctx.tabStore
+                ?.tabs
+                ?.value
+                ?.firstOrNull { it.webView === wv }
         // A same-URL reload must replace the document before a subsequent snapshot can be trusted.
         val marker = "__kelpie_navigation_${UUID.randomUUID().toString().replace("-", "")}"
         val previousUrl = ctx.evaluateJSReturningJSON("(window['$marker'] = true, {url: location.href})")["url"] as? String
         val stateScript = "({url: location.href, title: document.title, readyState: document.readyState, sameDocument: window['$marker'] === true})"
         mainHandler.post {
             if (mayNavigate()) {
+                owningTab?.certificateWarning = null
+                owningTab?.pendingNavigationUrl = url
                 diagnostics?.navigationError = null
                 wv.loadUrl(url)
             }
@@ -47,10 +54,16 @@ class NavigationHandler(
         val timeout = (body["timeout"] as? Int) ?: 10000
         val start = System.currentTimeMillis()
         while (System.currentTimeMillis() - start < timeout) {
+            owningTab?.certificateWarning?.let { warning ->
+                return warning.warningErrorResponse()
+            }
             diagnostics?.navigationError?.let { err ->
                 return errorResponse("NAVIGATION_ERROR", err)
             }
             val result = navigationState(stateScript)
+            owningTab?.certificateWarning?.let { warning ->
+                return warning.warningErrorResponse()
+            }
             diagnostics?.navigationError?.let { return errorResponse("NAVIGATION_ERROR", it) }
             if (hasLoaded(result, url, previousUrl)) {
                 return successResponse(
@@ -66,6 +79,7 @@ class NavigationHandler(
         // Timeout reached. If the requested page is actually fully loaded, allow
         // success; otherwise return the last captured navigation error.
         val finalState = navigationState(stateScript)
+        owningTab?.certificateWarning?.let { return it.warningErrorResponse() }
         diagnostics?.navigationError?.let { return errorResponse("NAVIGATION_ERROR", it) }
         val finalUrl = finalState["url"] as? String
         if (hasLoaded(finalState, url, previousUrl)) {

@@ -48,6 +48,8 @@ class BrowserManagementHandler(
         router.register("get-dialog") { getDialog() }
         router.register("handle-dialog") { handleDialog(it) }
         router.register("set-dialog-auto-handler") { setDialogAutoHandler(it) }
+        // TLS Certificate Warnings
+        CertificateHandler(ctx).register(router)
         // Tabs
         MobileTabHandler(ctx).register(router)
         // Geolocation & interception are not implemented on Android yet.

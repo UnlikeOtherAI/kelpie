@@ -2,8 +2,10 @@ package com.kelpie.browser.browser
 
 import android.graphics.Bitmap
 import android.net.Uri
+import android.net.http.SslError
 import android.os.Message
 import android.webkit.PermissionRequest
+import android.webkit.SslErrorHandler
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
@@ -63,6 +65,7 @@ private fun tabWebViewClient(
             tab.remoteNavigationLease?.started(previousVersion, tab.documentVersion, url)
             handlerContext.browserDocumentChanged?.invoke(tab.id)
             handlerContext.dialogState.dismissPending(tab.id)
+            tab.certificateWarning = null
             tab.diagnostics.navigationError = null
             tab.currentUrl = url
             tab.recordHistoryIfNeeded(url)
@@ -85,6 +88,7 @@ private fun tabWebViewClient(
             error: WebResourceError?,
         ) {
             if (request?.isForMainFrame != true) return
+            if (tab.certificateWarning != null) return
             val description = error?.description?.toString() ?: "Navigation failed"
             val host = request.url.host
             val cannotReachHost = error?.errorCode == WebViewClient.ERROR_CONNECT || error?.errorCode == WebViewClient.ERROR_HOST_LOOKUP
@@ -155,10 +159,40 @@ private fun tabWebViewClient(
             }
         }
 
+        override fun onReceivedSslError(
+            view: WebView,
+            handler: SslErrorHandler,
+            error: SslError,
+        ) {
+            val evaluation = CertificateTrustEvaluator.evaluate(error, tab.partition)
+            if (evaluation.allowed) {
+                handler.proceed()
+                return
+            }
+            val warning = evaluation.warning
+            if (warning.matchesNavigation(tab.pendingNavigationUrl, view.url ?: tab.currentUrl)) {
+                tab.certificateWarning = warning
+                tab.diagnostics.navigationError = null
+                tab.isLoading = false
+                if (isActive()) {
+                    browserState.updateUrl(warning.url)
+                    browserState.updateTitle("Not Secure")
+                    browserState.updateLoading(false)
+                }
+            }
+            handler.cancel()
+        }
+
         override fun shouldOverrideUrlLoading(
             view: WebView,
             request: WebResourceRequest,
-        ): Boolean = tabStore.externalApps?.intercept(view, request) ?: ExternalAppLinks.isAppLink(request.url)
+        ): Boolean {
+            val blocked = tabStore.externalApps?.intercept(view, request) ?: ExternalAppLinks.isAppLink(request.url)
+            if (!blocked && request.isForMainFrame) {
+                tab.pendingNavigationUrl = request.url.toString()
+            }
+            return blocked
+        }
     }
 
 private fun tabWebChromeClient(

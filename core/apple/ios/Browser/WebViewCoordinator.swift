@@ -136,6 +136,25 @@ struct WebViewContainer: UIViewRepresentable {
             syncBrowserState(from: webView)
         }
 
+        func webView(
+            _ webView: WKWebView,
+            didReceive challenge: URLAuthenticationChallenge,
+            completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
+        ) {
+            switch CertificateTrustEvaluator.evaluate(
+                challenge: challenge,
+                partition: nil,
+                requestedURL: webView.url
+            ) {
+            case .notServerTrust, .trusted:
+                completionHandler(.performDefaultHandling, nil)
+            case .allowedOverride(let credential):
+                completionHandler(.useCredential, credential)
+            case .untrusted:
+                completionHandler(.cancelAuthenticationChallenge, nil)
+            }
+        }
+
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
             recordNavigationError(error, in: webView)
             syncBrowserState(from: webView)

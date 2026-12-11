@@ -232,6 +232,14 @@ BrowserControlResult DesktopEngine::HandleDialog(TabLease, const Json&, Json*, T
   return UnsupportedControl();
 }
 
+BrowserControlResult DesktopEngine::GetCertificateWarning(TabLease, Json*, Timeout) {
+  return UnsupportedControl();
+}
+
+BrowserControlResult DesktopEngine::HandleCertificateWarning(TabLease, const Json&, Json*, Timeout) {
+  return UnsupportedControl();
+}
+
 BrowserControlResult DesktopEngine::DevTools(TabLease,
                                              std::string,
                                              const Json&,

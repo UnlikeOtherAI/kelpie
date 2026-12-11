@@ -17,12 +17,34 @@ final class BrowserTab: ObservableObject, Identifiable {
     @Published var canGoBack: Bool = false
     @Published var canGoForward: Bool = false
     @Published var isStartPage: Bool
+    @Published var certificateWarning: CertificateWarning?
+    var pendingNavigationURL: URL?
     @Published private(set) var preview: UIImage?
     private var previewRequest = UUID()
 
     func discardPreview() {
         previewRequest = UUID()
         preview = nil
+    }
+
+    @discardableResult
+    func proceedPastCertificateWarning() -> URL? {
+        guard let warning = certificateWarning, let url = URL(string: warning.url) else { return nil }
+        CertificateTrustStore.shared.allow(
+            partition: partition,
+            host: warning.host,
+            port: warning.port,
+            fingerprint: warning.fingerprint
+        )
+        certificateWarning = nil
+        pendingNavigationURL = url
+        isStartPage = false
+        webView.load(URLRequest(url: url))
+        return url
+    }
+
+    func cancelCertificateWarning() {
+        certificateWarning = nil
     }
 
     /// A bounded thumbnail captured only while this tab is on screen.

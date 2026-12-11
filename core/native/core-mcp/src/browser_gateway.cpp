@@ -162,9 +162,20 @@ json BrowserGateway::Advance(json result) {
       }
       const std::string method = impl_->request["method"];
       const bool screenshot = method == "tab.screenshot" || method == "screenshot" || method == "screenshot-annotated";
-      if (impl_->stage == "execute" && screenshot && result.is_object() && result.contains("error") && result["error"].is_object()) {
+      if (impl_->stage == "execute" && result.is_object() && result.contains("error") && result["error"].is_object()) {
         const auto code = result["error"].value("code", std::string());
-        if (code == "RENDERER_HIDDEN") {
+        if (code == "CERTIFICATE_WARNING") {
+          const auto message = result["error"].value(
+              "message",
+              std::string("Certificate warning blocked navigation. Call kelpie_handle_certificate_warning with action=\"proceed\" to trust this certificate for this session and continue, or action=\"cancel\" to dismiss."));
+          impl_->Finish(Failure(code, false, message));
+          return Next();
+        }
+        if (code == "NO_CERTIFICATE_WARNING") {
+          impl_->Finish(Failure(code, false, result["error"].value("message", std::string("No certificate warning is currently showing."))));
+          return Next();
+        }
+        if (screenshot && code == "RENDERER_HIDDEN") {
           impl_->Finish(Failure(code, false, "The target renderer is hidden. Use tab.snapshot with the same tabId for page content. A screenshot requires a visible renderer."));
           return Next();
         }

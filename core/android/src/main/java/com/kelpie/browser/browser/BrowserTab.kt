@@ -24,6 +24,31 @@ class BrowserTab(
     var isLoading: Boolean by mutableStateOf(false)
     var chromeColor: Int by mutableStateOf(-1)
     var preview: Bitmap? by mutableStateOf(null)
+    var certificateWarning: CertificateWarning? by mutableStateOf(null)
+
+    @Volatile
+    var pendingNavigationUrl: String? = null
+
+    fun proceedPastCertificateWarning(): String? {
+        val warning = certificateWarning ?: return null
+        CertificateTrustStore.allow(
+            partition = partition,
+            host = warning.host,
+            port = warning.port,
+            fingerprint = warning.fingerprint,
+        )
+        certificateWarning = null
+        diagnostics.navigationError = null
+        pendingNavigationUrl = warning.url
+        isStartPage = false
+        isLoading = true
+        webView.loadUrl(warning.url)
+        return warning.url
+    }
+
+    fun cancelCertificateWarning() {
+        certificateWarning = null
+    }
 
     private var lastHistoryUrl: String = ""
     private var lastHistoryTitle: String = ""

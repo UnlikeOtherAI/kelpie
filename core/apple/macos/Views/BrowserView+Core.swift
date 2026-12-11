@@ -25,8 +25,8 @@ extension BrowserView {
 
     @MainActor
     func sync(browserState: BrowserState, from renderer: any RendererEngine) {
-        browserState.currentURL = renderer.currentURL?.absoluteString ?? ""
-        browserState.pageTitle = renderer.currentTitle
+        browserState.currentURL = renderer.certificateWarning?.url ?? renderer.currentURL?.absoluteString ?? ""
+        browserState.pageTitle = renderer.certificateWarning != nil ? "Not Secure" : renderer.currentTitle
         browserState.isLoading = renderer.isLoading
         browserState.canGoBack = renderer.canGoBack
         browserState.canGoForward = renderer.canGoForward
@@ -203,6 +203,19 @@ extension BrowserView {
                     )
                     .transition(.opacity)
                     .animation(.easeOut(duration: 0.15), value: tabStore.activeTab?.isStartPage)
+                }
+
+                if let warning = tabStore.activeTab?.certificateWarning {
+                    CertificateWarningView(
+                        warning: warning,
+                        onContinue: {
+                            _ = tabStore.activeRenderer?.proceedPastCertificateWarning()
+                        },
+                        onCancel: {
+                            tabStore.activeRenderer?.cancelCertificateWarning()
+                        }
+                    )
+                    .transition(.opacity)
                 }
 
                 if rendererState.isSwitching {

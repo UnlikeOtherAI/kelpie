@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.kelpie.browser.browser.BrowserState
@@ -50,6 +52,10 @@ internal fun BrowserViewport(
             )
         }
 
+        val tabs by tabStore.tabs.collectAsState()
+        val activeTabId by tabStore.activeTabId.collectAsState()
+        val activeTab = tabs.firstOrNull { it.id == activeTabId }
+
         Box(
             modifier =
                 Modifier
@@ -60,15 +66,25 @@ internal fun BrowserViewport(
             contentAlignment = Alignment.Center,
         ) {
             val tabWebView: @Composable (Modifier) -> Unit = { mod ->
-                TabWebViewContent(
-                    tabStore = tabStore,
-                    browserState = browserState,
-                    handlerContext = handlerContext,
-                    onScrollDirectionChange = onScrollDirectionChange,
-                    onScrolled = onScrolled,
-                    onWebViewReady = onWebViewReady,
-                    modifier = mod,
-                )
+                Box(modifier = mod) {
+                    TabWebViewContent(
+                        tabStore = tabStore,
+                        browserState = browserState,
+                        handlerContext = handlerContext,
+                        onScrollDirectionChange = onScrollDirectionChange,
+                        onScrolled = onScrolled,
+                        onWebViewReady = onWebViewReady,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    activeTab?.certificateWarning?.let { warning ->
+                        CertificateWarningOverlay(
+                            warning = warning,
+                            onContinue = { activeTab.proceedPastCertificateWarning() },
+                            onCancel = { activeTab.cancelCertificateWarning() },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                }
             }
 
             if (mobileStageActive && stageSize != null) {

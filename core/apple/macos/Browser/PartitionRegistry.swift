@@ -234,6 +234,7 @@ final class PartitionRegistry {
         entries.removeValue(forKey: id)
         map.remove(id)
         persistMap()
+        CertificateTrustStore.shared.clearPartition(id)
 
         guard let identifier else { return }
         do {

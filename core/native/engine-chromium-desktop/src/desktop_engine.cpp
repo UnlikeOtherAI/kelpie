@@ -24,6 +24,7 @@
 #include "kelpie/partition.h"
 #include "desktop_cef_client.h"
 #include "desktop_engine_impl.h"
+#include "certificate_warning_scheme.h"
 #include "start_page_scheme.h"
 
 namespace kelpie {
@@ -138,6 +139,19 @@ bool DesktopEngine::Impl::Initialize(const DesktopEngine::Config& next_config) {
     initialized = false;
     return false;
   }
+  const auto weak_self = weak_from_this();
+  SetCertificateWarningPageSupplier([weak_self](const std::string& tab_id, const std::string& nonce) {
+    const auto engine = weak_self.lock();
+    return engine ? engine->RenderCertificateWarningPage(tab_id, nonce)
+                  : RenderCertificateWarningUnavailableHtml();
+  });
+  if (!RegisterCertificateWarningSchemeHandler(nullptr)) {
+    last_error = "Chromium rejected the kelpie://certificate-warning scheme handler";
+    SetCertificateWarningPageSupplier(nullptr);
+    CefShutdown();
+    initialized = false;
+    return false;
+  }
 
   // Resolve every restored identity before creating any page. A failed store
   // must not reopen the first isolated URL in the global profile or drop later
@@ -203,6 +217,7 @@ bool DesktopEngine::Impl::Initialize(const DesktopEngine::Config& next_config) {
     initial.browser = browser;
     initial.devtools = NewDevToolsSession(browser, initial.id);
     initial.url = first_url;
+    initial.pending_navigation_url = first_url;
     initial.name = first_name;
     initial.partition = first_partition;
     tabs.push_back(std::move(initial));
@@ -314,6 +329,8 @@ bool DesktopEngine::Impl::Shutdown() {
   // still held here is never asked to flush, and a persistent partition loses
   // everything written to it during the session.
   partitions.Clear();
+  SetCertificateWarningPageSupplier(nullptr);
+  certificate_trust.Clear();
   CefShutdown();
   initialized = false;
   return true;
