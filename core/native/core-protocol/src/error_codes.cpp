@@ -42,6 +42,10 @@ const char* ErrorCodeToString(ErrorCode code) {
       return "PARTITION_DELETING";
     case ErrorCode::kPartitionInUse:
       return "PARTITION_IN_USE";
+    case ErrorCode::kCertificateWarning:
+      return "CERTIFICATE_WARNING";
+    case ErrorCode::kNoCertificateWarning:
+      return "NO_CERTIFICATE_WARNING";
   }
   return "UNKNOWN_ERROR";
 }
@@ -98,6 +102,12 @@ std::optional<ErrorCode> ErrorCodeFromString(std::string_view value) {
   if (value == "PARTITION_IN_USE") {
     return ErrorCode::kPartitionInUse;
   }
+  if (value == "CERTIFICATE_WARNING") {
+    return ErrorCode::kCertificateWarning;
+  }
+  if (value == "NO_CERTIFICATE_WARNING") {
+    return ErrorCode::kNoCertificateWarning;
+  }
   return std::nullopt;
 }
 
@@ -137,6 +147,10 @@ std::int32_t ErrorCodeHttpStatus(ErrorCode code) {
       return 409;
     case ErrorCode::kPartitionInUse:
       return 409;
+    case ErrorCode::kCertificateWarning:
+      return 502;
+    case ErrorCode::kNoCertificateWarning:
+      return 404;
   }
   return 500;
 }

@@ -35,7 +35,12 @@ const MAX_TIMER_MS = 2_147_483_647;
 
 function defaultRequestTimeout(method: string, body?: Record<string, unknown>): number {
   const endpoint = toKebabCase(method);
-  if (endpoint !== "navigate" && endpoint !== "wait-for-element" && endpoint !== "wait-for-navigation") {
+  if (
+    endpoint !== "navigate" &&
+    endpoint !== "wait-for-element" &&
+    endpoint !== "wait-for-navigation" &&
+    endpoint !== "handle-certificate-warning"
+  ) {
     return DEFAULT_REQUEST_TIMEOUT_MS;
   }
   // Leave room for the device to finish polling and return its own result.

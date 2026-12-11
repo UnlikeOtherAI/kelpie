@@ -32,6 +32,8 @@ typedef enum KelpieErrorCode {
   KELPIE_ERROR_PARTITION_UNSUPPORTED = 14,
   KELPIE_ERROR_PARTITION_DELETING = 15,
   KELPIE_ERROR_PARTITION_IN_USE = 16,
+  KELPIE_ERROR_CERTIFICATE_WARNING = 17,
+  KELPIE_ERROR_NO_CERTIFICATE_WARNING = 18,
 } KelpieErrorCode;
 
 const char* kelpie_platform_name(KelpiePlatform platform);

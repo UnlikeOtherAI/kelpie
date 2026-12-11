@@ -157,6 +157,8 @@ std::vector<McpTool> CreateDefaultMcpTools() {
       Tool("kelpie_get_dialog", "get-dialog", "Get the currently showing dialog"),
       Tool("kelpie_handle_dialog", "handle-dialog", "Accept or dismiss a dialog"),
       Tool("kelpie_set_dialog_auto_handler", "set-dialog-auto-handler", "Set automatic dialog handling"),
+      Tool("kelpie_get_certificate_warning", "get-certificate-warning", "Get the active TLS/SSL certificate warning for a tab"),
+      Tool("kelpie_handle_certificate_warning", "handle-certificate-warning", "Proceed past or cancel an active TLS/SSL certificate warning"),
       Tool("kelpie_get_tabs", "get-tabs", "Get all open tabs"),
       Tool("kelpie_new_tab", "new-tab", "Open a new tab"),
       Tool("kelpie_switch_tab", "switch-tab", "Show this tab to the person. To work in a background tab, pass its tabId to page commands."),

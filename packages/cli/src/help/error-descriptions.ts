@@ -17,6 +17,8 @@ export const errorDescriptions: Record<string, string> = {
   DEVICE_NOT_FOUND: "No discovered device matched the requested identifier.",
   NO_DEVICES: "No devices matched the discovery or filter criteria.",
   NO_DIALOG: "No JavaScript dialog is currently open.",
+  CERTIFICATE_WARNING: "Navigation paused because the server presented an untrusted or invalid TLS/SSL certificate. Inspect with get-certificate-warning and call handle-certificate-warning with action='proceed' to trust it for this session and continue, or action='cancel' to dismiss.",
+  NO_CERTIFICATE_WARNING: "No TLS/SSL certificate warning is currently showing on the target tab.",
   RECORDING_IN_PROGRESS: "A recording or scripted session is already running and blocks the requested action.",
   MODEL_NOT_FOUND: "The requested model ID does not exist in the local catalog.",
   DOWNLOAD_FAILED: "The requested model download did not finish successfully.",

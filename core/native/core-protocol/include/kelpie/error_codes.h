@@ -24,6 +24,8 @@ enum class ErrorCode {
   kPartitionUnsupported,
   kPartitionDeleting,
   kPartitionInUse,
+  kCertificateWarning,
+  kNoCertificateWarning,
 };
 
 const char* ErrorCodeToString(ErrorCode code);

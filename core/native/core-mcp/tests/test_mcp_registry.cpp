@@ -55,13 +55,22 @@ void TestRegistryFiltering() {
   // Exact counts: a tool that quietly appears on or disappears from a platform
   // is the regression this guards, and `<= all_tools.size()` cannot see it.
   // Update these deliberately when the catalogue changes.
-  assert(all_tools.size() == 129);
-  assert(ios_tools.size() == 124);
-  assert(android_tools.size() == 124);
-  assert(macos_tools.size() == 123);
-  assert(windows_tools.size() == 117);
-  assert(webkit_tools.size() == 129);
-  assert(chromium_tools.size() == 127);
+  assert(all_tools.size() == 131);
+  assert(ios_tools.size() == 126);
+  assert(android_tools.size() == 126);
+  assert(macos_tools.size() == 125);
+  assert(windows_tools.size() == 119);
+  assert(webkit_tools.size() == 131);
+  assert(chromium_tools.size() == 129);
+
+  // TLS certificate warning inspection and handling exist on every platform.
+  for (const auto* name : {"kelpie_get_certificate_warning", "kelpie_handle_certificate_warning"}) {
+    for (const auto* tools : {&ios_tools, &android_tools, &macos_tools, &windows_tools, &linux_tools}) {
+      assert(ContainsTool(*tools, name));
+    }
+  }
+  assert(!kelpie::NativeExtensionMutates("get-certificate-warning"));
+  assert(kelpie::NativeExtensionMutates("handle-certificate-warning"));
 
   // Store-level cookie methods and sync status exist on every platform.
   for (const auto* name : {"kelpie_set_cookies", "kelpie_copy_cookies", "kelpie_get_cookie_sync_status"}) {

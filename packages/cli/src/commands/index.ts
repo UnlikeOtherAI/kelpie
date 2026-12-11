@@ -19,6 +19,7 @@ import { registerMutations } from "./mutations.js";
 import { registerIntercept } from "./intercept.js";
 import { registerShadowDOM } from "./shadow-dom.js";
 import { registerDialog } from "./dialog.js";
+import { registerCertificate } from "./certificate.js";
 import { registerTabs } from "./tabs.js";
 import { registerPartitions } from "./partitions.js";
 import { registerIframes } from "./iframes.js";
@@ -84,6 +85,7 @@ export function registerAllCommands(program: Command): void {
 
   // Browser Management
   registerDialog(program);
+  registerCertificate(program);
   registerTabs(program);
   registerPartitions(program);
   registerIframes(program);

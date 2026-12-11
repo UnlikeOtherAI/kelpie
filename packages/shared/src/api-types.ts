@@ -701,6 +701,38 @@ export interface SetDialogAutoHandlerResponse extends SuccessResponse {
   enabled: boolean;
 }
 
+// --- Browser: Certificate Warnings ---
+
+export interface CertificateWarningInfo {
+  url: string;
+  host: string;
+  port: number;
+  reason: string;
+  reasons: string[];
+  message: string;
+  subject: string;
+  issuer: string;
+  fingerprint: string;
+}
+
+export interface GetCertificateWarningResponse extends SuccessResponse {
+  showing: boolean;
+  warning: CertificateWarningInfo | null;
+}
+
+export interface HandleCertificateWarningRequest {
+  action: "proceed" | "cancel";
+  tabId?: string;
+  timeout?: number;
+}
+
+export interface HandleCertificateWarningResponse extends SuccessResponse {
+  action: "proceed" | "cancel";
+  url: string;
+  title?: string;
+  loadTime?: number;
+}
+
 // --- Browser: Tabs ---
 
 export interface TabInfo {

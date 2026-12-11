@@ -183,6 +183,11 @@ void SelectedAndMapping() {
   assert(too_large["response"]["error"]["mayHaveCompleted"] == false);
   direct.Begin(Request("tab.goto", {{"url", "url"}}));
   assert(direct.Advance({{"success", false}, {"error", {{"code", "SCREENSHOT_TOO_LARGE"}}}})["response"]["error"]["code"] == "COMMAND_FAILED");
+  direct.Begin(Request("tab.goto", {{"url", "https://192.168.1.105/"}}));
+  const auto cert_err = direct.Advance({{"success", false}, {"error", {{"code", "CERTIFICATE_WARNING"}, {"message", "TLS certificate warning for 192.168.1.105"}}}});
+  assert(cert_err["response"]["error"]["code"] == "CERTIFICATE_WARNING");
+  assert(cert_err["response"]["error"]["message"] == "TLS certificate warning for 192.168.1.105");
+  assert(cert_err["response"]["error"]["mayHaveCompleted"] == true);
 }
 void CAbi() {
   assert(!kelpie_browser_selector_snapshot_expression(nullptr));

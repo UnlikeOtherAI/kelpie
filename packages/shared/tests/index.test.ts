@@ -53,6 +53,8 @@ describe("error codes", () => {
       "PARTITION_DELETING",
       "PARTITION_IN_USE",
       "ENGINE_SWITCH_BLOCKED_BY_PARTITION",
+      "CERTIFICATE_WARNING",
+      "NO_CERTIFICATE_WARNING",
     ];
     expect(Object.keys(ErrorCode)).toEqual(expected);
   });

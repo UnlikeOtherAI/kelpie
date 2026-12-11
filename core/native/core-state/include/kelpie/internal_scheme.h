@@ -15,6 +15,8 @@ inline constexpr std::string_view kStartPageUrl = "kelpie://start";
 // The start page fetches its bookmark and history payload from this URL on the
 // same scheme, so no cross-origin request and no injected bridge is required.
 inline constexpr std::string_view kStartPageDataUrl = "kelpie://start/data.json";
+inline constexpr std::string_view kCertificateWarningHost = "certificate-warning";
+inline constexpr std::string_view kCertificateWarningPrefix = "kelpie://certificate-warning";
 
 // Case-insensitive `kelpie://` prefix test. Schemes are case-insensitive per
 // RFC 3986, and Chromium normalises them to lower case before a navigation is
@@ -48,6 +50,26 @@ inline bool IsStartPageUrl(std::string_view url) {
   for (std::size_t index = 0; index < host.size(); ++index) {
     const auto lowered = static_cast<char>(std::tolower(static_cast<unsigned char>(host[index])));
     if (lowered != "start"[index]) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// True for `kelpie://certificate-warning` and any path or query below it.
+inline bool IsCertificateWarningUrl(std::string_view url) {
+  if (!IsInternalSchemeUrl(url)) {
+    return false;
+  }
+  std::string_view rest = url.substr(kInternalSchemePrefix.size());
+  const std::size_t boundary = rest.find_first_of("/?#");
+  const std::string_view host = boundary == std::string_view::npos ? rest : rest.substr(0, boundary);
+  if (host.size() != kCertificateWarningHost.size()) {
+    return false;
+  }
+  for (std::size_t index = 0; index < host.size(); ++index) {
+    const auto lowered = static_cast<char>(std::tolower(static_cast<unsigned char>(host[index])));
+    if (lowered != kCertificateWarningHost[index]) {
       return false;
     }
   }
