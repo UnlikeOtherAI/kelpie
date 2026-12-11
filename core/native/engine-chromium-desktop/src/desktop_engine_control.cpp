@@ -228,6 +228,7 @@ BrowserControlResult DesktopEngine::Impl::CreateTabOnUi(const NewTabRequest& req
   tab.browser = created;
   tab.devtools = NewDevToolsSession(created, tab.id);
   tab.url = url;
+  tab.pending_navigation_url = url;
   tab.name = request.name;
   if (partition != nullptr) tab.partition = partition->id;
   tabs.push_back(std::move(tab));
@@ -294,6 +295,10 @@ BrowserControlResult DesktopEngine::GetNavigationState(TabLease lease, Navigatio
     state->requested = tab->navigation_requested;
     state->completed = tab->navigation_completed;
     state->error = tab->navigation_error;
+    if (tab->certificate_warning) {
+      state->certificate_warning = tab->certificate_warning->ToJson();
+      state->certificate_warning_message = tab->certificate_warning->NavigationErrorMessage();
+    }
     return BrowserControlResult::Success(state->tab);
   }, timeout);
   if (result.ok) *output = std::move(*state);
@@ -451,10 +456,12 @@ BrowserControlResult DesktopEngine::Navigate(std::optional<TabLease> lease, std:
     if (target->navigation_requested == std::numeric_limits<std::uint64_t>::max()) {
       return BrowserControlResult::Failure("NAVIGATION_EXHAUSTED", "No more navigation requests are available");
     }
+    impl->ClearTabCertificateWarning(*target);
     ++target->navigation_requested;
     target->navigation_error.clear();
     target->loading = true;
     target->load_progress = 0;
+    target->pending_navigation_url = url;
     target->browser->GetMainFrame()->LoadURL(url);
     target->url = url;
     *navigated = impl->Snapshot(*target);

@@ -132,6 +132,7 @@ BrowserControlResult DesktopEngine::DeletePartition(const std::string& id,
   const auto removed = impl->RunOnUi([impl, id, partitions_root] {
     *partitions_root = impl->partitions.root();
     impl->partitions.Erase(id);
+    impl->certificate_trust.ClearPartition(id);
     return BrowserControlResult::Success();
   }, timeout);
   if (!removed.ok) return removed;

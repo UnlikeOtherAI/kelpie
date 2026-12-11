@@ -33,6 +33,7 @@
 #include "handlers/screenshot_handler.h"
 #include "handlers/shell_handler.h"
 #include "handlers/dialog_handler.h"
+#include "handlers/certificate_handler.h"
 #include "handlers/inspection_handler.h"
 #include "handlers/scroll_handler.h"
 #include "handlers/viewport_handler.h"
@@ -146,6 +147,7 @@ class DesktopApp::Impl {
   std::unique_ptr<CookieHandler> cookie_handler;
   std::unique_ptr<ShellHandler> shell_handler;
   std::unique_ptr<DialogHandler> dialog_handler;
+  std::unique_ptr<CertificateHandler> certificate_handler;
   std::unique_ptr<InspectionHandler> inspection_handler;
 
   DesktopHandlerRuntime BuildRuntime() {
@@ -247,6 +249,7 @@ class DesktopApp::Impl {
     cookie_handler = std::make_unique<CookieHandler>(runtime);
     shell_handler = std::make_unique<ShellHandler>(runtime);
     dialog_handler = std::make_unique<DialogHandler>(runtime);
+    certificate_handler = std::make_unique<CertificateHandler>(runtime);
     inspection_handler = std::make_unique<InspectionHandler>(runtime);
 
     navigation_handler->Register(router);
@@ -267,6 +270,7 @@ class DesktopApp::Impl {
     cookie_handler->Register(router);
     shell_handler->Register(router);
     dialog_handler->Register(router);
+    certificate_handler->Register(router);
     inspection_handler->Register(router);
 
     for (const std::string& method : UnsupportedMethods()) {

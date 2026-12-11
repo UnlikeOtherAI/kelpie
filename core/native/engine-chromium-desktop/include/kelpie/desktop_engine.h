@@ -235,6 +235,13 @@ class DesktopEngine final : public DesktopBrowserControl {
                                     const Json& action,
                                     Json* result,
                                     Timeout timeout) override;
+  BrowserControlResult GetCertificateWarning(TabLease lease,
+                                             Json* warning,
+                                             Timeout timeout) override;
+  BrowserControlResult HandleCertificateWarning(TabLease lease,
+                                                const Json& action,
+                                                Json* result,
+                                                Timeout timeout) override;
   BrowserControlResult DevTools(TabLease lease,
                                 std::string method,
                                 const Json& params,

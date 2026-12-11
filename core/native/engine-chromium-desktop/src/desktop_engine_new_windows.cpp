@@ -1,6 +1,8 @@
 #include "desktop_cef_client.h"
 
+#include "certificate_warning.h"
 #include "include/cef_task.h"
+#include "kelpie/internal_scheme.h"
 #include "new_window_policy.h"
 
 #if defined(_WIN32)
@@ -31,6 +33,28 @@ bool DesktopCefClient::OnBeforeBrowse(CefRefPtr<CefBrowser> browser,
                                       bool user_gesture,
                                       bool) {
   const std::string url = request->GetURL().ToString();
+  if (const auto action = ParseCertificateWarningActionUrl(url)) {
+    auto* tab = opener_ == 0 ? owner_->FindTab(browser) : nullptr;
+    if (tab && tab->certificate_warning && tab->id == action->tab_id &&
+        tab->certificate_warning->nonce == action->nonce) {
+      const auto owner = owner_->weak_from_this();
+      const TabLease lease{tab->id, tab->generation};
+      const std::string decision = action->action;
+      CefPostTask(TID_UI, new PromptTask([owner, lease, decision] {
+        const auto engine = owner.lock();
+        if (!engine || engine->shutting_down) return;
+        if (auto* target = engine->FindTab(lease)) {
+          engine->ApplyCertificateWarningAction(*target, decision, nullptr);
+        }
+      }));
+    }
+    return true;
+  }
+  if (opener_ == 0 && frame && frame->IsMain() && !IsCertificateWarningUrl(url)) {
+    if (auto* tab = owner_->FindTab(browser)) {
+      tab->pending_navigation_url = url;
+    }
+  }
   if (!IsAppLink(url)) return false;
   // Chromium never loads an app link itself. Only the page (its main frame or
   // a frame of the same origin) may ask; with a gesture it may always ask,

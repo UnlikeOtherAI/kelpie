@@ -151,6 +151,8 @@ struct BrowserNavigationState {
   std::uint64_t requested = 0;
   std::uint64_t completed = 0;
   std::string error;
+  std::optional<nlohmann::json> certificate_warning;
+  std::string certificate_warning_message;
 };
 
 // The shared router uses this interface instead of accessing a CEF renderer
@@ -249,6 +251,14 @@ class DesktopBrowserControl {
                                             const Json& action,
                                             Json* result,
                                             Timeout timeout) = 0;
+  virtual BrowserControlResult GetCertificateWarning(TabLease, Json*, Timeout) {
+    return BrowserControlResult::Failure("PLATFORM_NOT_SUPPORTED",
+                                         "Certificate warning handling is unavailable");
+  }
+  virtual BrowserControlResult HandleCertificateWarning(TabLease, const Json&, Json*, Timeout) {
+    return BrowserControlResult::Failure("PLATFORM_NOT_SUPPORTED",
+                                         "Certificate warning handling is unavailable");
+  }
   // Provides trusted CEF DevTools methods such as Input.dispatchKeyEvent,
   // Input.dispatchMouseEvent, Page.handleJavaScriptDialog, and DOM queries.
   virtual BrowserControlResult DevTools(TabLease lease,

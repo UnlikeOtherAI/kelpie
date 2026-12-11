@@ -9,6 +9,7 @@
 #include "include/cef_parser.h"
 #include "include/cef_version.h"
 #include "kelpie/favicon_registry.h"
+#include "kelpie/internal_scheme.h"
 #include "new_window_policy.h"
 
 #include "desktop_cef_client.h"
@@ -145,6 +146,7 @@ void DesktopCefClient::OnBeforeClose(CefRefPtr<CefBrowser> browser) {
   for (const auto& child : children) child->GetHost()->CloseBrowser(true);
   for (auto& tab : owner_->tabs) {
     if (tab.browser && tab.browser->IsSame(browser)) {
+      owner_->ClearTabCertificateWarning(tab);
       tab.chat_session->Close();
       if (tab.devtools) tab.devtools->CancelAll();
     }
@@ -192,7 +194,14 @@ void DesktopCefClient::OnLoadEnd(CefRefPtr<CefBrowser> browser,
     return;
   }
   if (auto* tab = owner_->FindTab(browser)) {
-    tab->url = frame->GetURL().ToString();
+    const std::string loaded_url = frame->GetURL().ToString();
+    if (IsCertificateWarningUrl(loaded_url)) {
+      if (tab->certificate_warning) tab->url = tab->certificate_warning->url;
+      owner_->UpdateActiveState();
+      return;
+    }
+    tab->url = loaded_url;
+    tab->last_committed_url = loaded_url;
     if (owner_->navigation_sink) owner_->navigation_sink(tab->url, tab->title);
     // Partitioned tabs never contribute to cookie sync.
     if (!tab->partition) owner_->NotifyDefaultStoreLoad();
@@ -205,6 +214,10 @@ void DesktopCefClient::OnLoadStart(CefRefPtr<CefBrowser> browser,CefRefPtr<CefFr
   if(frame && frame->IsMain()) {
     app_link_asked_.erase(browser->GetIdentifier());
     if (auto* tab = owner_->FindTab(browser)) {
+      const std::string start_url = frame->GetURL().ToString();
+      if (!IsCertificateWarningUrl(start_url)) {
+        owner_->ClearTabCertificateWarning(*tab);
+      }
       tab->document_version = NextDocumentVersion();
       tab->inspector = {};
     }
@@ -222,6 +235,12 @@ void DesktopCefClient::OnLoadError(CefRefPtr<CefBrowser> browser,
   if (error_code == ERR_ABORTED) return;
   if (auto* tab = owner_->FindTab(browser)) {
     tab->loading = false;
+    // A certificate warning already replaced this load with Kelpie's interstitial.
+    if (tab->certificate_warning && error_code <= ERR_CERT_COMMON_NAME_INVALID &&
+        error_code >= ERR_CERT_END) {
+      owner_->UpdateActiveState();
+      return;
+    }
     tab->navigation_error = error_text.ToString();
   }
   owner_->UpdateActiveState();
@@ -241,6 +260,11 @@ void DesktopCefClient::OnAddressChange(CefRefPtr<CefBrowser> browser,
   }
   if (auto* tab = owner_->FindTab(browser)) {
     const std::string next = url.ToString();
+    if (IsCertificateWarningUrl(next)) {
+      if (tab->certificate_warning) tab->url = tab->certificate_warning->url;
+      owner_->UpdateActiveState();
+      return;
+    }
     // A new document has no icon until OnFaviconURLChange fires. Keeping the old
     // one would leave the previous site's favicon on the pill; the registry
     // still holds it, keyed by that site's host. The comparison is with the
