@@ -4,8 +4,10 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.Dialog
 import android.net.Uri
+import android.net.http.SslError
 import android.os.Message
 import android.view.ViewGroup
+import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -78,6 +80,19 @@ internal class WebPopupPresenter(
                     view: WebView,
                     request: android.webkit.WebResourceRequest,
                 ): Boolean = externalApps?.intercept(view, request) ?: ExternalAppLinks.isAppLink(request.url)
+
+                override fun onReceivedSslError(
+                    view: WebView,
+                    handler: SslErrorHandler,
+                    error: SslError,
+                ) {
+                    val evaluation = CertificateTrustEvaluator.evaluate(error, partition)
+                    if (evaluation.allowed) {
+                        handler.proceed()
+                    } else {
+                        handler.cancel()
+                    }
+                }
 
                 override fun onPageCommitVisible(
                     view: WebView,
