@@ -239,6 +239,10 @@ The Windows shell places curved tabs in the title bar, a new-tab plus at the top
 
 Every platform keeps a persisted home page URL. Fresh launches load that URL instead of a hard-coded blank tab, and automation can change it remotely with `set-home` / `get-home` or the matching CLI commands `kelpie home set` / `kelpie home get`.
 
+### Untrusted HTTPS certificates
+
+When a site presents a self-signed, expired, or hostname-mismatched TLS certificate (for example a local device on `https://192.168.1.105/`), Kelpie pauses the navigation and displays a per-tab certificate warning naming the URL, host, error reason, subject, issuer, and SHA-256 fingerprint on macOS (WebKit and Chromium), Windows, Linux, iOS, and Android. Choose **Continue Anyway (Unsafe)** to trust that exact leaf certificate for that host and port for the current session (scoped to the tab's storage partition) and reload the page including its subresources and WebSockets, or **Go Back** to cancel. Automation and MCP agents receive `CERTIFICATE_WARNING` from `navigate` / `tab.goto` and can inspect or dismiss the warning via `get-certificate-warning` / `handle-certificate-warning` (`kelpie_get_certificate_warning`, `kelpie_handle_certificate_warning`, CLI `kelpie certificate check|proceed|cancel`).
+
 ## Renderer Switching (macOS)
 
 Switch between Safari (WebKit) and Chrome (Chromium/CEF) rendering engines at runtime. Available via the UI segmented control and the `set-renderer` / `get-renderer` HTTP endpoints. Cookies are migrated automatically when switching to preserve login sessions.

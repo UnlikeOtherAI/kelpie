@@ -650,6 +650,19 @@ kelpie dialog auto --off --device "My iPhone"              # disable
 
 ---
 
+## Certificate Warning Commands
+
+### `kelpie certificate check` / `proceed` / `cancel`
+Inspect or dismiss an active TLS/SSL certificate warning (for self-signed or untrusted HTTPS sites).
+
+```bash
+kelpie certificate check --device "My Mac"
+kelpie certificate proceed --device "My Mac" --tab-id tab-1
+kelpie certificate cancel --device "My Mac" --tab-id tab-1
+```
+
+---
+
 ## Tab Commands
 
 ### `kelpie tabs`
