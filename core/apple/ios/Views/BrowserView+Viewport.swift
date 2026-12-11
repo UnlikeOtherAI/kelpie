@@ -27,6 +27,20 @@ extension BrowserView {
                         .frame(width: geometry.size.width, height: geometry.size.height)
                         .allowsHitTesting(!serverState.isScriptRecording)
                 }
+
+                if let warning = tabStore.activeBrowserTab?.certificateWarning {
+                    CertificateWarningView(
+                        warning: warning,
+                        onContinue: {
+                            _ = tabStore.activeBrowserTab?.proceedPastCertificateWarning()
+                        },
+                        onCancel: {
+                            tabStore.activeBrowserTab?.cancelCertificateWarning()
+                        }
+                    )
+                    .frame(width: geometry.size.width, height: geometry.size.height)
+                    .transition(.opacity)
+                }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .animation(.easeOut(duration: 0.18), value: mobileStageActive)

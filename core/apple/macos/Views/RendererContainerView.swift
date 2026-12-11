@@ -104,7 +104,9 @@ struct RendererContainerView: NSViewRepresentable {
     }
 
     private func updateHover(in container: NSView, coordinator: Coordinator) {
-        let webView = rendererState.activeEngine == .webkit && tabStore.activeTab?.isStartPage != true
+        let webView = rendererState.activeEngine == .webkit &&
+            tabStore.activeTab?.isStartPage != true &&
+            tabStore.activeTab?.certificateWarning == nil
             ? displayedRenderer?.makeView() as? WKWebView : nil
         coordinator.chromeSampler.update(webView: webView, onSample: chromeAppearance.setSample)
         coordinator.hoverTracker.update(
@@ -168,8 +170,9 @@ struct RendererContainerView: NSViewRepresentable {
         #endif
 
         // Show the active view, hide all others.
+        let hidesRenderer = tabStore.activeTab?.isStartPage == true || tabStore.activeTab?.certificateWarning != nil
         for subview in container.subviews {
-            subview.isHidden = subview !== activeView || tabStore.activeTab?.isStartPage == true
+            subview.isHidden = subview !== activeView || hidesRenderer
         }
 
         renderer.didActivate()

@@ -95,6 +95,25 @@ final class WKPopupViewController: UIViewController, WKNavigationDelegate, WKUID
         DownloadStore.shared.track(download, tabId: nil, origin: .page)
     }
 
+    func webView(
+        _ webView: WKWebView,
+        didReceive challenge: URLAuthenticationChallenge,
+        completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
+    ) {
+        switch CertificateTrustEvaluator.evaluate(
+            challenge: challenge,
+            partition: nil,
+            requestedURL: webView.url
+        ) {
+        case .notServerTrust, .trusted:
+            completionHandler(.performDefaultHandling, nil)
+        case .allowedOverride(let credential):
+            completionHandler(.useCredential, credential)
+        case .untrusted:
+            completionHandler(.cancelAuthenticationChallenge, nil)
+        }
+    }
+
     override func loadView() { view = webView }
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {

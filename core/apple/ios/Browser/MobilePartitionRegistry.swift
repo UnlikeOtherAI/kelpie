@@ -128,6 +128,7 @@ final class MobilePartitionRegistry {
         }
         map.remove(id)
         defaults.set(map.encoded(), forKey: key)
+        CertificateTrustStore.shared.clearPartition(id)
         return successResponse(["deleted": id, "existed": true, "tabsClosed": ids.count])
     }
 

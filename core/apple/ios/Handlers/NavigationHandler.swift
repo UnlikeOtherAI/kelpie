@@ -28,6 +28,9 @@ struct NavigationHandler {
         let start = CFAbsoluteTimeGetCurrent()
         guard mayNavigate() else { return errorResponse(code: "JOB_STOPPED", message: "Navigation authority ended") }
         let diagnostics = BrowserDiagnostics.forTarget(webView)
+        let owningTab = context.tabStore?.tabs.first { $0.webView === webView }
+        owningTab?.certificateWarning = nil
+        owningTab?.pendingNavigationURL = url
         diagnostics.navigationError = nil
         context.navigationIssued(webView.load(URLRequest(url: url)))
 
@@ -37,10 +40,16 @@ struct NavigationHandler {
         var didFinish = false
         for _ in 0..<iterations {
             try? await Task.sleep(nanoseconds: 100_000_000) // 100ms
+            if let warning = owningTab?.certificateWarning {
+                return CertificateTrustEvaluator.warningErrorResponse(warning)
+            }
             if !webView.isLoading {
                 didFinish = true
                 break
             }
+        }
+        if let warning = owningTab?.certificateWarning {
+            return CertificateTrustEvaluator.warningErrorResponse(warning)
         }
 
         // The page settled: report success unless a genuine load failure was captured. An error

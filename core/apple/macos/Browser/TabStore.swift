@@ -49,6 +49,7 @@ final class Tab: ObservableObject, Identifiable {
     @Published var isLoading: Bool = false
     @Published var favicon: NSImage?
     @Published var isStartPage: Bool = true
+    @Published var certificateWarning: CertificateWarning?
 
     /// Label shown in the tab bar: the caller-supplied name when there is one,
     /// otherwise the page title.
@@ -70,6 +71,7 @@ final class Tab: ObservableObject, Identifiable {
         self.isStartPage = spec.pageRenderer == nil
         self.chatSession = AIChatSession(tabId: id.uuidString)
         renderer.downloadTabId = id.uuidString
+        renderer.partition = spec.partition
     }
 
     deinit {
@@ -250,11 +252,13 @@ final class TabStore: ObservableObject {
         guard renderer.engineName == engine.rawValue else { return }
         if engine == .chromium, tab.isStartPage { return }
         let rawTitle = renderer.currentTitle
-        let nextURL = renderer.currentURL?.absoluteString ?? ""
-        tab.title = rawTitle.isEmpty ? "Start Page" : rawTitle
+        let warning = renderer.certificateWarning
+        let nextURL = warning?.url ?? renderer.currentURL?.absoluteString ?? ""
+        tab.certificateWarning = warning
+        tab.title = warning != nil ? "Not Secure" : (rawTitle.isEmpty ? "Start Page" : rawTitle)
         tab.currentURL = nextURL
         tab.isLoading = renderer.isLoading
-        if sessionPersistence {
+        if sessionPersistence, warning == nil {
             tab.recordHistoryIfNeeded(url: nextURL, title: rawTitle)
             tab.updateHistoryTitleIfNeeded(url: nextURL, title: rawTitle)
         }

@@ -56,6 +56,10 @@ struct BrowserManagementHandler {
         router.register("handle-dialog") { body in await handleDialog(body) }
         router.register("set-dialog-auto-handler") { body in await setDialogAutoHandler(body) }
 
+        // TLS Certificate Warnings
+        router.register("get-certificate-warning") { body in await getCertificateWarning(body) }
+        router.register("handle-certificate-warning") { body in await handleCertificateWarning(body) }
+
         // Tabs
         router.register("get-tabs") { body in await getTabs(body) }
         router.register("new-tab") { body in await newTab(body) }

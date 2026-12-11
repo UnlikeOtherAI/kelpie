@@ -61,6 +61,9 @@ final class WKWebViewRenderer: NSObject, RendererEngine, WKScriptMessageHandler,
     private(set) var canGoBack: Bool = false
     private(set) var canGoForward: Bool = false
     private(set) var estimatedProgress: Double = 0.0
+    var certificateWarning: CertificateWarning?
+    var partition: String?
+    var pendingNavigationURL: URL?
 
     /// Most recent main-frame load failure, cleared at the start of each new
     /// provisional navigation. Read by `NavigationHandler` to surface
@@ -147,6 +150,9 @@ final class WKWebViewRenderer: NSObject, RendererEngine, WKScriptMessageHandler,
 
     func load(url: URL) {
         lastNavigationError = nil
+        certificateWarning = nil
+        pendingNavigationURL = url
+        onStateChange?()
         ConnectDocument.issued(self, navigation: webView.load(URLRequest(url: url)))
     }
 
@@ -156,10 +162,26 @@ final class WKWebViewRenderer: NSObject, RendererEngine, WKScriptMessageHandler,
         lastNavigationError = nil
     }
 
-    func goBack() { ConnectDocument.issued(self, navigation: webView.goBack()) }
-    func goForward() { ConnectDocument.issued(self, navigation: webView.goForward()) }
-    func reload() { ConnectDocument.issued(self, navigation: webView.reload()) }
-    func hardReload() { webView.reloadFromOrigin() }
+    func goBack() {
+        certificateWarning = nil
+        ConnectDocument.issued(self, navigation: webView.goBack())
+    }
+    func goForward() {
+        certificateWarning = nil
+        ConnectDocument.issued(self, navigation: webView.goForward())
+    }
+    func reload() {
+        if let urlString = certificateWarning?.url, let url = URL(string: urlString) {
+            load(url: url)
+            return
+        }
+        certificateWarning = nil
+        ConnectDocument.issued(self, navigation: webView.reload())
+    }
+    func hardReload() {
+        certificateWarning = nil
+        webView.reloadFromOrigin()
+    }
 
     func evaluateJS(_ script: String) async throws -> Any? {
         try await withWebKitTimeout("JavaScript evaluation") { completion in
@@ -318,6 +340,7 @@ final class WKWebViewRenderer: NSObject, RendererEngine, WKScriptMessageHandler,
         // by a superseded load so a cancelled-then-successful sequence is not fatal.
         NotificationCenter.default.post(name: .kelpieBrowserDocumentChanged, object: downloadTabId)
         self.lastNavigationError = nil
+        self.certificateWarning = nil
         self.documentNavigationStart = Date()
         self.capturedDocumentResponseURL = nil
         BrowserDiagnostics.forTarget(self).documentResponse = nil
@@ -361,6 +384,9 @@ final class WKWebViewRenderer: NSObject, RendererEngine, WKScriptMessageHandler,
     ) {
         switch WebKitWindowPolicy.externalAppDecision(for: navigationAction, in: webView) {
         case .load:
+            if navigationAction.targetFrame?.isMainFrame == true, let url = navigationAction.request.url {
+                pendingNavigationURL = url
+            }
             // `<a download>` asks for a file before any response arrives.
             decisionHandler(navigationAction.shouldPerformDownload ? .download : .allow)
         case .drop:
@@ -395,6 +421,13 @@ final class WKWebViewRenderer: NSObject, RendererEngine, WKScriptMessageHandler,
         }
     }
 
+    func markCertificateWarning(_ warning: CertificateWarning) {
+        certificateWarning = warning
+        lastNavigationError = nil
+        isLoading = false
+        onStateChange?()
+    }
+
     /// Captures a real main-frame load failure, ignoring benign cancellations
     /// that do not represent a navigation error: `NSURLErrorCancelled` (-999)
     /// is fired for a superseded load (e.g. a redirect, an http→https upgrade,
@@ -402,6 +435,7 @@ final class WKWebViewRenderer: NSObject, RendererEngine, WKScriptMessageHandler,
     /// WebKit's frame-load-interrupted (102) is the policy change that turns a
     /// navigation into a download; the tab stays on its document.
     private func recordNavigationFailure(_ error: Error) {
+        if certificateWarning != nil { return }
         let ns = error as NSError
         if ns.code == NSURLErrorCancelled { return }
         if ns.domain == "WebKitErrorDomain", ns.code == Self.frameLoadInterruptedByPolicyChange { return }
