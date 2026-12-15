@@ -103,10 +103,11 @@ enum NetworkRequestFormat {
               let pretty = try? JSONSerialization.data(
                   withJSONObject: object,
                   options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-              ) else {
+              ),
+              let formatted = String(bytes: pretty, encoding: .utf8) else {
             return text
         }
-        return String(decoding: pretty, as: UTF8.self)
+        return formatted
     }
 
     private static func afterScheme(_ url: String) -> Substring? {
