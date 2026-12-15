@@ -5,6 +5,12 @@ The embeddable browser extraction keeps the complete native UI, tabs and behavio
 
 Every user-facing feature is described here. When adding or changing a feature, update this file in the same commit.
 
+## Website downloads
+
+The Download section on kelpie.rocks offers the Ubuntu 24.04 x86-64 Debian
+package (`.deb`) and portable archive (`.tar.gz`) as direct downloads. See
+[Download links](website.md#download-links).
+
 ## Website analytics
 
 Visitors to kelpie.rocks can allow or decline Google Analytics and change

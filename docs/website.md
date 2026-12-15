@@ -48,6 +48,11 @@ Download buttons link to the GitHub releases page. Each one names the file it
 wants in a `data-asset` pattern, and `site/js/site.js` points it at the newest
 published release asset that matches. A new release needs no website change.
 
+The Linux card offers an amd64 Debian package and an Ubuntu 24.04 x86-64
+portable archive. Both have direct release links in the HTML so downloads
+work if the GitHub API is unavailable. The card also links to the package
+repositories and earlier AppImage and RPM builds.
+
 ## Website analytics
 
 Only the production origin `https://kelpie.rocks` loads the analytics module.
