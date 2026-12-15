@@ -108,8 +108,11 @@ LRESULT CALLBACK ComputersProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lp
     return 0;
   }
   if (message == WM_CLOSE || (message == WM_COMMAND && LOWORD(wparam) == IDCANCEL)) {
-    state->done = true; DestroyWindow(hwnd); return 0;
+    DestroyWindow(hwnd); return 0;
   }
+  // The message loop ends with the window, whichever way the window goes: closed
+  // here, or destroyed along with the Settings window that owns it.
+  if (message == WM_DESTROY && state != nullptr) { state->done = true; return 0; }
   return DefWindowProcW(hwnd, message, wparam, lparam);
 }
 

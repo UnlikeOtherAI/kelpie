@@ -387,6 +387,8 @@ LRESULT CALLBACK SettingsProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpa
       Finish(hwnd, state, false);
       return 0;
     case WM_DESTROY:
+      // The message loop ends with the window, whichever way the window goes.
+      state->done = true;
       for (HFONT font : {state->font, state->section_font, state->hint_font}) {
         if (font != nullptr) DeleteObject(font);
       }
