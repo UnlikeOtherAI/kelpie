@@ -148,10 +148,17 @@
   margin-bottom: 18px;
 }
 
-.tile--get .btn,
-.tile--get .store {
+.tile--get > .btn,
+.tile--get .store,
+.tile-downloads {
   align-self: flex-start;
   margin-top: auto;
+}
+
+.tile-downloads {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .tile--get .install {
