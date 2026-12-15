@@ -10,6 +10,7 @@ import { print } from "../output/formatter.js";
 /** Flags `tab new` accepts for per-tab naming and storage isolation. */
 export interface PartitionTabOptions {
   name?: string;
+  engine?: string;
   partition?: string;
   persistent?: boolean;
   ephemeral?: boolean;
@@ -25,6 +26,9 @@ export interface PartitionTabOptions {
 export function partitionFlagError(opts: PartitionTabOptions): string | null {
   const ephemeral = opts.ephemeral === true || opts.nonPersistent === true;
 
+  if (opts.engine !== undefined && opts.engine !== "webkit" && opts.engine !== "chromium") {
+    return "--engine must be 'webkit' or 'chromium'";
+  }
   if (opts.name !== undefined && opts.name.length > MAX_TAB_NAME_LENGTH) {
     return `--name must be at most ${String(MAX_TAB_NAME_LENGTH)} characters`;
   }
@@ -43,6 +47,7 @@ export function partitionFlagError(opts: PartitionTabOptions): string | null {
 /** Leave the lifetime to the device unless the caller chooses one explicitly. */
 export function partitionTabBody(opts: PartitionTabOptions): Record<string, unknown> {
   const body: Record<string, unknown> = {};
+  if (opts.engine !== undefined) body.engine = opts.engine;
   if (opts.name !== undefined) body.name = opts.name;
   if (opts.partition !== undefined) body.partition = opts.partition;
   if (opts.persistent) body.persistent = true;

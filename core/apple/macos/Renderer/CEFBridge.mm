@@ -48,6 +48,14 @@ static const NSTimeInterval kEvalTimeoutSeconds = 30.0;
 - (instancetype)initWithParentView:(NSView *)parentView
                                url:(NSString *)url
                         identifier:(NSString *)identifier {
+    return [self initWithParentView:parentView url:url identifier:identifier initiallyHidden:NO partition:nil];
+}
+
+- (instancetype)initWithParentView:(NSView *)parentView
+                               url:(NSString *)url
+                        identifier:(NSString *)identifier
+                   initiallyHidden:(BOOL)initiallyHidden
+                         partition:(nullable NSString *)partition {
     self = [super init];
     if (self == nil) {
         return nil;
@@ -58,6 +66,7 @@ static const NSTimeInterval kEvalTimeoutSeconds = 30.0;
     _currentURL = url.length > 0 ? [url copy] : @"about:blank";
     _currentTitle = @"";
     _pendingEvalBlocks = [NSMutableDictionary dictionary];
+    _pendingAgentDownloadURLs = [NSMutableSet set];
     _client = CEFBridgeCreateClient(self);
 
     cef_window_info_t windowInfo = {};
@@ -68,23 +77,35 @@ static const NSTimeInterval kEvalTimeoutSeconds = 30.0;
     windowInfo.bounds.y = 0;
     windowInfo.bounds.width = (int)NSWidth(parentBounds);
     windowInfo.bounds.height = (int)NSHeight(parentBounds);
-    windowInfo.hidden = 0;
+    windowInfo.hidden = initiallyHidden ? 1 : 0;
 
     cef_browser_settings_t settings = {};
     settings.size = sizeof(settings);
 
+    // Preserve keyboard focus when creating a background Chromium tab so the
+    // user's active tab or address field is never disturbed.
+    NSWindow *hostWindow = initiallyHidden ? parentView.window : nil;
+    NSResponder *previousResponder = hostWindow.firstResponder;
+
+    cef_request_context_t *requestContext = CEFBridgeCopyPartitionRequestContext(partition);
     cef_string_t initialURL = CEFBridgeStringCreate(_currentURL);
     cef_browser_t *createdBrowser =
-        cef_browser_host_create_browser_sync(&windowInfo, CEFBridgeClientHandle(_client), &initialURL, &settings, nullptr, nullptr);
+        cef_browser_host_create_browser_sync(&windowInfo, CEFBridgeClientHandle(_client), &initialURL, &settings, nullptr, requestContext);
     CEFBridgeStringClear(&initialURL);
+
+    if (initiallyHidden && hostWindow != nil && hostWindow.firstResponder != previousResponder) {
+        [hostWindow makeFirstResponder:previousResponder];
+    }
 
     @synchronized (self) {
         _createdBrowser = createdBrowser;
     }
 
     NSLog(
-        @"[CEFBridge] create_browser_sync returned=%@ parentSubviews=%lu",
+        @"[CEFBridge] create_browser_sync returned=%@ hidden=%d partition=%@ parentSubviews=%lu",
         CEFBridgeDescribeBrowser(createdBrowser),
+        initiallyHidden ? 1 : 0,
+        partition ?: @"<default>",
         (unsigned long)parentView.subviews.count
     );
     CEFBridgeLogBrowserHandles("create_browser_sync", _callbackBrowser, _createdBrowser, [self activeBrowser]);
@@ -189,6 +210,7 @@ static const NSTimeInterval kEvalTimeoutSeconds = 30.0;
 }
 
 - (void)loadURL:(NSString *)url {
+    _lastNavigationError = nil;
     cef_frame_t *frame = [self copyMainFrame];
     if (frame == nullptr || frame->load_url == nullptr) {
         if (frame != nullptr) {
@@ -201,6 +223,30 @@ static const NSTimeInterval kEvalTimeoutSeconds = 30.0;
     frame->load_url(frame, &value);
     CEFBridgeStringClear(&value);
     frame->base.release(&frame->base);
+}
+
+- (void)startDownload:(NSString *)url {
+    if (url.length == 0) { return; }
+    cef_browser_host_t *host = CEFBridgeCopyBrowserHost([self activeBrowser]);
+    if (host == nullptr || host->start_download == nullptr) {
+        if (host != nullptr) { host->base.release(&host->base); }
+        return;
+    }
+    @synchronized (self) {
+        [_pendingAgentDownloadURLs addObject:url];
+    }
+    cef_string_t value = CEFBridgeStringCreate(url);
+    host->start_download(host, &value);
+    CEFBridgeStringClear(&value);
+    host->base.release(&host->base);
+}
+
+- (nullable NSString *)lastNavigationError {
+    @synchronized (self) { return _lastNavigationError; }
+}
+
+- (void)clearNavigationError {
+    @synchronized (self) { _lastNavigationError = nil; }
 }
 
 - (void)goBack {

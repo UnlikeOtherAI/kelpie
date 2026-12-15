@@ -59,6 +59,7 @@ extension Router {
         #if os(iOS)
         return "ios"
         #else
+        if handlerContext?.targetsRegisteredTabs == true { return "macos" }
         return handlerContext?.activeEngineIsChromium == true ? "chromium" : "webkit"
         #endif
     }
@@ -230,7 +231,9 @@ extension Router {
         if let pinnedTabId { params["tabId"] = pinnedTabId }
         #if os(macOS)
         let previousEngine = handlerContext?.browserControlEngineName
-        handlerContext?.browserControlEngineName = handlerContext?.renderer?.engineName
+        if handlerContext?.targetsRegisteredTabs != true {
+            handlerContext?.browserControlEngineName = handlerContext?.renderer?.engineName
+        }
         defer { handlerContext?.browserControlEngineName = previousEngine }
         #endif
         if method == "browser-control-evaluate" {
@@ -247,8 +250,14 @@ extension Router {
                     return errorResponse(code: "TAB_CHANGED", message: "The target renderer changed")
                 }
                 #else
-                let renderer = try context.resolveRenderer(tabId: params["tabId"] as? String)
+                let targetTabId = params["tabId"] as? String
+                let renderer = try context.resolveRenderer(tabId: targetTabId)
                 let result = try await renderer.evaluateBrowserControlJS(expression)
+                if context.targetsRegisteredTabs {
+                    guard (try? context.resolveRenderer(tabId: targetTabId)) === renderer else {
+                        return errorResponse(code: "TAB_CHANGED", message: "The target renderer changed")
+                    }
+                }
                 #endif
                 return successResponse(["result": result ?? NSNull()])
             } catch { return errorResponse(code: "WEBVIEW_ERROR", message: "Fixed browser operation failed") }

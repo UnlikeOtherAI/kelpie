@@ -5,7 +5,7 @@ import Foundation
 /// `domain` keeps the engine's spelling: a leading dot marks a domain cookie and a bare
 /// host is host-only. `sameSite` uses the four wire names; `nil` means the engine reported
 /// a value it cannot name, and such a cookie is never written anywhere.
-struct BrowserCookie: Equatable {
+struct BrowserCookie: Hashable {
     enum SameSite: String, CaseIterable {
         case strict = "Strict"
         case lax = "Lax"

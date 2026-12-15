@@ -186,6 +186,9 @@ final class ServerState: ObservableObject {
             rendererState: rendererState,
             onSwitch: { [weak self] engine in
                 await self?.switchRenderer(to: engine)
+            },
+            onSwitchTab: { [weak self] tab, tabStore, engine in
+                await self?.switchTabEngine(tab, in: tabStore, to: engine)
             }
         ).register(on: router)
     }
@@ -229,57 +232,6 @@ final class ServerState: ObservableObject {
         }
     }
 
-    /// Switches the active renderer, carrying the default cookie store across.
-    func switchRenderer(to engine: RendererState.Engine) async {
-        guard RendererState.Engine.allCases.contains(engine) else { return }
-        guard let rendererState else { return }
-        guard engine != rendererState.activeEngine, !rendererState.isSwitching else { return }
-        if engine == .chromium, !WindowRegistry.shared.openPartitionNames().isEmpty { return }
-
-        rendererState.isSwitching = true
-        defer { rendererState.isSwitching = false }
-
-        // Creating the first Chromium renderer opens its global cookie manager.
-        // Copying before that point would silently miss every WebKit cookie.
-        let incoming = renderer(for: engine)
-        #if !KELPIE_WEBKIT_ONLY
-        guard engine != .chromium || CEFGlobalCookies.isAvailable else {
-            showShellToast("Chromium could not start. Your tabs are still in WebKit.")
-            return
-        }
-        #endif
-
-        // Stop any background activity on the outgoing renderer before async work
-        // so its tasks don't interleave with CEF's main-thread RunLoop source.
-        handlerContext.renderer?.willDeactivate()
-
-        // The incoming engine's store takes over the outgoing one's cookies, then
-        // becomes the live default store; sync rebases onto it without stamping.
-        await handlerContext.cookieSync?.rendererWillSwitch()
-        await handlerContext.defaultCookies.switchEngine(to: engine == .chromium ? .chromium : .webkit)
-        let entries = WindowRegistry.shared.allEntriesIncludingDetached()
-        for entry in entries { entry.tabStore.selectEngine(engine) }
-        handlerContext.renderer = incoming
-        handlerContext.activeEngineIsChromium = (engine == .chromium)
-        await handlerContext.cookieSync?.rendererDidSwitch()
-
-        rendererState.activeEngine = engine
-        if let tab = WindowRegistry.shared.defaultEntry()?.tabStore.activeTab, !tab.isStartPage,
-           let target = handlerContext.renderer {
-            await waitForRendererAttachment(target)
-        }
-
-        if engine == .chromium {
-            Task { @MainActor [weak self] in
-                try? await Task.sleep(nanoseconds: 120_000_000)
-                _ = self?.viewportState.reapplyCurrentConfiguration()
-            }
-        }
-
-        // Update the advertised TXT record with the active engine.
-        startMDNS()
-    }
-
     func setScriptRecording(_ isRecording: Bool) {
         guard self.isScriptRecording != isRecording else { return }
         self.isScriptRecording = isRecording
@@ -304,41 +256,6 @@ final class ServerState: ObservableObject {
 
     func requestScriptAbort() {
         _ = scriptPlaybackState.requestAbort()
-    }
-
-    private func renderer(for engine: RendererState.Engine) -> any RendererEngine {
-        switch engine {
-        case .webkit:
-            if let wkRenderer {
-                return wkRenderer
-            }
-            let renderer = WKWebViewRenderer()
-            renderer.onScriptMessage = { [weak self] name, body in
-                self?.handlerContext.handleScriptMessage(name: name, body: body)
-            }
-            wkRenderer = renderer
-            return renderer
-        case .chromium:
-            #if KELPIE_WEBKIT_ONLY
-            preconditionFailure("Chromium is unavailable in this build")
-            #else
-            let renderer = CEFRenderer()
-            renderer.onScriptMessage = { [weak self] name, body in
-                self?.handlerContext.handleScriptMessage(name: name, body: body)
-            }
-            return renderer
-            #endif
-        }
-    }
-
-    private func waitForRendererAttachment(_ renderer: any RendererEngine) async {
-        let view = renderer.makeView()
-        for _ in 0..<20 {
-            if view.window != nil {
-                return
-            }
-            try? await Task.sleep(nanoseconds: 50_000_000)
-        }
     }
 
     func startMDNS() {

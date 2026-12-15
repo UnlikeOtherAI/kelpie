@@ -6,6 +6,7 @@ export const errorDescriptions: Record<string, string> = {
   INVALID_URL: "The provided URL is missing or malformed.",
   INVALID_SELECTOR: "The provided CSS selector is syntactically invalid.",
   INVALID_PARAM: "A provided parameter value is invalid.",
+  ENGINE_UNAVAILABLE: "The requested browser engine is not available on this platform or build.",
   INVALID_PARAMS: "One or more required parameters are missing or invalid.",
   NO_WEBVIEW: "No active browser renderer is attached yet.",
   NO_URL: "There is no current URL available for this action.",
@@ -29,9 +30,9 @@ export const errorDescriptions: Record<string, string> = {
     "(case-insensitive) or start with \"ephemeral-\".",
   PARTITION_UNSUPPORTED:
     "The platform or rendering engine cannot isolate storage per tab. Read the reason field: " +
-    "\"chromium-engine\" means switch to WebKit with set-renderer and retry, " +
     "\"webview-multi-profile-missing\" means the Android System WebView needs updating to M114+, " +
-    "and \"platform-single-tab\" means the platform has no partition support at all.",
+    "\"platform-single-tab\" means the platform has no partition support at all, and " +
+    "\"chromium-engine\" on older macOS builds means switch to WebKit with set-renderer or update Kelpie.",
   PARTITION_DELETING:
     "The named partition is being torn down. Retry once delete-partition returns; " +
     "the retry binds to a fresh, empty store.",

@@ -7,11 +7,17 @@ final class PartitionLifetimeTests: XCTestCase {
     private let partitionID = "session-\(UUID().uuidString)"
     private let handler = BrowserManagementHandler(context: HandlerContext(), viewportState: ViewportState())
 
-    private func spec(_ body: [String: Any]) throws -> TabSpec {
-        guard case .resolved(let result) = handler.tabSpec(from: body) else {
+    private func spec(_ body: [String: Any]) async throws -> TabSpec {
+        guard case .resolved(let result) = await handler.tabSpec(from: body, targetEngine: .webkit) else {
             throw CocoaError(.coderInvalidValue)
         }
         return result
+    }
+
+    private func assertRejected(_ body: [String: Any]) async {
+        if case .resolved = await handler.tabSpec(from: body, targetEngine: .webkit) {
+            XCTFail("Invalid tab specification accepted")
+        }
     }
 
     private func register(_ store: TabStore) -> String {
@@ -20,11 +26,11 @@ final class PartitionLifetimeTests: XCTestCase {
         return id
     }
 
-    func testOrdinaryTabsStaySharedAfterClose() throws {
-        let first = Tab(spec: try spec([:]))
+    func testOrdinaryTabsStaySharedAfterClose() async throws {
+        let first = Tab(spec: try await spec([:]))
         let store = TabStore(isolatedTab: first)
         defer { store.closeAll() }
-        let next = store.addTab(spec: try spec(["name": "Label"]))
+        let next = store.addTab(spec: try await spec(["name": "Label"]))
         store.closeTab(id: first.id)
         XCTAssertTrue(next.persistent)
         XCTAssertNil(next.partition)
@@ -32,12 +38,12 @@ final class PartitionLifetimeTests: XCTestCase {
     }
 
     func testTemporarySessionLivesUntilFinalTabAcrossWindows() async throws {
-        let first = try spec(["partition": partitionID])
+        let first = try await spec(["partition": partitionID])
         XCTAssertFalse(first.persistent)
         let data = try XCTUnwrap(first.dataStore)
         XCTAssertFalse(data.isPersistent)
         let one = TabStore(isolatedTab: Tab(spec: first))
-        let two = TabStore(isolatedTab: Tab(spec: try spec(["partition": partitionID, "persistent": false])))
+        let two = TabStore(isolatedTab: Tab(spec: try await spec(["partition": partitionID, "persistent": false])))
         let ids = [register(one), register(two)]
         defer {
             one.closeAll()
@@ -61,7 +67,7 @@ final class PartitionLifetimeTests: XCTestCase {
         XCTAssertNil(two.activeTab?.partition)
         XCTAssertNil(PartitionRegistry.shared.rebind(id: partitionID))
         XCTAssertFalse(trust.isAllowed(partition: partitionID, host: "test.invalid", port: 443, fingerprint: "ABC"))
-        let fresh = two.addTab(spec: try spec(["partition": partitionID]))
+        let fresh = two.addTab(spec: try await spec(["partition": partitionID]))
         let reopened = fresh.renderer.webView.configuration.websiteDataStore
         XCTAssertFalse(reopened === data)
         let after = await reopened.httpCookieStore.allCookies()
@@ -71,11 +77,12 @@ final class PartitionLifetimeTests: XCTestCase {
     }
 
     func testSavedProfileSurvivesCloseAndRefusesTemporaryReuse() async throws {
-        let store = TabStore(isolatedTab: Tab(spec: try spec(["partition": partitionID, "persistent": true])))
+        let store = TabStore(isolatedTab: Tab(spec: try await spec(["partition": partitionID, "persistent": true])))
         store.closeAll()
         XCTAssertEqual(PartitionRegistry.shared.rebind(id: partitionID)?.persistent, true)
-        XCTAssertTrue(try spec(["partition": partitionID]).persistent)
-        XCTAssertThrowsError(try spec(["partition": partitionID, "persistent": false]))
+        let saved = try await spec(["partition": partitionID])
+        XCTAssertTrue(saved.persistent)
+        await assertRejected(["partition": partitionID, "persistent": false])
         let result = await handler.deletePartition(["id": partitionID])
         XCTAssertEqual(result["success"] as? Bool, true)
     }
@@ -95,9 +102,9 @@ final class PartitionLifetimeTests: XCTestCase {
     #endif
 
     func testInvalidRequestDoesNotCreateStorage() async {
-        XCTAssertThrowsError(try spec(["partition": 1]))
+        await assertRejected(["partition": 1])
         for invalid in ["true", 1, NSNull()] as [Any] {
-            XCTAssertThrowsError(try spec(["partition": partitionID, "persistent": invalid]))
+            await assertRejected(["partition": partitionID, "persistent": invalid])
         }
         let result = await handler.newTab(["partition": partitionID, "windowId": UUID().uuidString])
         XCTAssertEqual(result["success"] as? Bool, false)

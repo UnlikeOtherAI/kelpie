@@ -20,9 +20,9 @@ storage identities. They do **not** give N parallel command streams — handlers
 still serialise on each platform's main thread, so an orchestrator drives each
 partition in turn.
 
-**Platform support:** macOS on the WebKit engine, and Windows and Linux on the Chromium
+**Platform support:** macOS on both WebKit and Chromium (CEF) engines, Windows and Linux on the Chromium
 (CEF) engine, plus named persistent partitions on iOS 17+ and Android WebViews
-with `MULTI_PROFILE`. macOS on the Chromium engine, older mobile runtimes, and
+with `MULTI_PROFILE`. Older mobile runtimes and
 mobile `persistent:false` requests return `PARTITION_UNSUPPORTED` before a tab is
 created. Ordinary tabs and native UOA/Google login share the default profile.
 
@@ -34,7 +34,6 @@ created. Ordinary tabs and native UOA/Google login share the default profile.
 | `PARTITION_UNSUPPORTED` | 501 | The platform or engine cannot honour partitions. |
 | `PARTITION_DELETING` | 409 | `new-tab` named a partition that is mid-teardown. Retry. |
 | `PARTITION_IN_USE` | 409 | The engine retained the store after its tabs closed. Desktop and Android retire its public id; iOS retains the mapping for retry. See platform details below. |
-| `ENGINE_SWITCH_BLOCKED_BY_PARTITION` | 409 | `set-renderer` to `chromium` was called while partitioned tabs are open. |
 
 `PARTITION_UNSUPPORTED` carries diagnostic context so a caller can recover
 without guessing. A single error code with a `reason` discriminator:
@@ -45,16 +44,13 @@ without guessing. A single error code with a `reason` discriminator:
   "error": {
     "code": "PARTITION_UNSUPPORTED",
     "message": "...",
-    "reason": "chromium-engine",
-    "activeEngine": "chromium",
-    "hint": "switch to webkit via set-renderer"
+    "reason": "webview-multi-profile-missing"
   }
 }
 ```
 
 | `reason` | Platform | Recovery |
 |---|---|---|
-| `chromium-engine` | macOS running CEF | `set-renderer` with `{"engine": "webkit"}`, then retry. |
 | `webview-multi-profile-missing` | Android | Update Android System WebView to M114 or later. |
 
 Mobile errors explain unavailable OS/WebView support or the memory-only request
@@ -77,7 +73,7 @@ Response:
 }
 ```
 
-Omit `partition` to use the shared session. On macOS WebKit, a new name
+Omit `partition` to use the shared session. On macOS, a new name
 defaults to `persistent: false`. Closing the last tab or window using a temporary
 partition releases its store and clears its certificate exceptions. Reusing the
 name starts a clean session. Use `persistent: true` when creating a saved profile.
@@ -124,10 +120,10 @@ set, a `new-tab` naming the same partition fails with `PARTITION_DELETING`
 rather than binding to a store that is about to disappear. Once the delete
 successfully returns, a retry creates a fresh store under a fresh engine handle.
 
-### Windows and Linux (Chromium/CEF)
+### macOS, Windows, and Linux (Chromium/CEF)
 
-Windows and Linux map one partition onto one `CefRequestContext`. A persistent partition
-gets `CefRequestContextSettings.cache_path = <profile>/cache/partition-<id>`;
+macOS Chromium, Windows, and Linux map one partition onto one `CefRequestContext`. A persistent partition
+gets `CefRequestContextSettings.cache_path = <cacheRoot>/partition-<id>`;
 a
 non-persistent one is created with an empty `cache_path`, which is CEF's
 in-memory context — the data never reaches the disk. A tab with no `partition`
@@ -227,15 +223,7 @@ so an agent can read or fill a partition's store, or copy the default store's
 cookies into it, without going through a tab. See [cookies.md](cookies.md).
 Partitions never take part in peer-to-peer cookie sync.
 
-The renderer-switch copy and the block below are macOS-specific. Windows and
-Linux have a single engine, so neither applies there.
-
-For the same reason, `set-renderer` to `chromium` is **rejected** with
-`ENGINE_SWITCH_BLOCKED_BY_PARTITION` while any partitioned tab is open:
-partitioned WebKit stores cannot be losslessly migrated into CEF's single
-browser. Close or delete the partitions first. Switching back to `webkit` is
-always allowed, so a session that restored partitioned tabs under Chromium can
-still reach the engine those tabs need.
+When a partitioned tab changes engine on macOS, its cookies move between the two stores for that partition. Local storage stays with its engine.
 
 ### `switchTab`
 Switch the active tab by UUID.

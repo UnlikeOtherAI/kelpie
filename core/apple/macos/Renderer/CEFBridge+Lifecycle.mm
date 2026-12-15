@@ -57,6 +57,15 @@ static BOOL gCEFInitialized = NO;
 BOOL CEFBridgeIsCEFInitialized(void) {
     return gCEFInitialized;
 }
+
+NSString *_Nullable CEFBridgeCacheRootPath(void) {
+    NSString *identifier = [NSBundle mainBundle].bundleIdentifier ?: @"kelpie-host";
+    BOOL standalone = [identifier isEqualToString:@"com.kelpie.browser.macos"];
+    NSString *cacheBase = standalone ? NSTemporaryDirectory() :
+        [[[NSFileManager defaultManager] URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject.path
+            stringByAppendingPathComponent:identifier];
+    return [cacheBase stringByAppendingPathComponent:@"kelpie-cef-cache"];
+}
 static const void *kCEFHandlingSendEventKey = &kCEFHandlingSendEventKey;
 
 @protocol CrAppProtocol
@@ -134,20 +143,19 @@ static const void *kCEFHandlingSendEventKey = &kCEFHandlingSendEventKey;
     cef_string_t bundlePathCEF = CEFBridgeStringCreate(bundlePath);
     settings.main_bundle_path = bundlePathCEF;
 
-    NSString *identifier = [NSBundle mainBundle].bundleIdentifier ?: @"kelpie-host";
-    BOOL standalone = [identifier isEqualToString:@"com.kelpie.browser.macos"];
-    NSString *cacheBase = standalone ? NSTemporaryDirectory() :
-        [[[NSFileManager defaultManager] URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject.path
-            stringByAppendingPathComponent:identifier];
-    NSString *cachePath = [cacheBase stringByAppendingPathComponent:@"kelpie-cef-cache"];
+    NSString *cachePath = CEFBridgeCacheRootPath();
     [[NSFileManager defaultManager] createDirectoryAtPath:cachePath withIntermediateDirectories:YES attributes:nil error:nil];
+    CEFBridgePurgePartitionTrash(cachePath);
+    cef_string_t rootCachePathCEF = CEFBridgeStringCreate(cachePath);
     cef_string_t cachePathCEF = CEFBridgeStringCreate(cachePath);
+    settings.root_cache_path = rootCachePathCEF;
     settings.cache_path = cachePathCEF;
 
     const int ok = cef_initialize(&mainArgs, &settings, MessagePumpApplication(), nullptr);
     CEFBridgeStringClear(&settings.browser_subprocess_path);
     CEFBridgeStringClear(&settings.framework_dir_path);
     CEFBridgeStringClear(&settings.main_bundle_path);
+    CEFBridgeStringClear(&settings.root_cache_path);
     CEFBridgeStringClear(&settings.cache_path);
     CEFBridgeStringClear(&settings.user_agent);
     gCEFInitialized = ok != 0;

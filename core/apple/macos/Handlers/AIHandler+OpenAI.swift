@@ -52,7 +52,7 @@ extension AIHandler {
     /// keep the existing "tab required" rule so the caller must choose.
     @MainActor
     func pinTab(requested: String?) -> TabPin {
-        if context.activeEngineIsChromium {
+        if context.activeEngineIsChromium && !context.targetsRegisteredTabs {
             guard requested == nil || requested == "chromium" else { return .rejected(errorResponse(code: "TAB_NOT_FOUND", message: "Unknown Chromium tab")) }
             return .pinned("chromium")
         }

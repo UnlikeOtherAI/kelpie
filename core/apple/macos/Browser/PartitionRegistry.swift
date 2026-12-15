@@ -1,3 +1,6 @@
+#if !KELPIE_WEBKIT_ONLY
+@_implementationOnly import KelpieChromium
+#endif
 import AppKit
 import Foundation
 import WebKit
@@ -52,6 +55,10 @@ final class PartitionRegistry {
     private static let mapDefaultsKey = "com.kelpie.partition-map"
 
     private var entries: [String: Entry] = [:]
+    #if !KELPIE_WEBKIT_ONLY
+    /// Live Chromium partitions created during this session (`id -> persistent`).
+    private var chromiumEntries: [String: Bool] = [:]
+    #endif
     private var map: PartitionMap
     /// Engine stores with no map entry, surfaced by `get-partitions` under
     /// `orphan:<uuid>` so an operator can clean them up.
@@ -81,23 +88,26 @@ final class PartitionRegistry {
 
     // MARK: - Resolution
 
-    /// Resolve a partition string to the data store a new tab should use,
-    /// creating the partition the first time it is named.
-    ///
-    /// An omitted lifetime joins a live or saved identity. Only a new name
-    /// defaults to temporary storage. Never silently save a temporary request.
-    func resolve(id: String, persistent: Bool?) throws -> Resolution {
-        if let failure = PartitionValidator.validate(id) {
-            throw ResolveFailure.invalid(failure)
-        }
+    /// Both engines must agree on a name's lifetime, even before a saved
+    /// partition's first tab is opened following a restart.
+    private func lifetime(id: String, requested: Bool?) throws -> Bool {
+        if let failure = PartitionValidator.validate(id) { throw ResolveFailure.invalid(failure) }
         guard !deletingIds.contains(id) else { throw ResolveFailure.deleting }
-        if let existing = rebind(id: id) {
-            if let persistent, persistent != existing.persistent { throw ResolveFailure.lifetimeMismatch }
-            return existing
+        var existing = entries[id]?.persistent ?? map.identifier(for: id).map { _ in true }
+        #if !KELPIE_WEBKIT_ONLY
+        if existing == nil {
+            existing = chromiumEntries[id] ?? (CEFBridge.diskPartitionIdentifiers().contains(id) ? true : nil)
         }
+        #endif
+        if let existing, let requested, existing != requested { throw ResolveFailure.lifetimeMismatch }
+        return existing ?? requested ?? false
+    }
 
+    func resolve(id: String, persistent: Bool?) throws -> Resolution {
+        let saved = try lifetime(id: id, requested: persistent)
+        if let existing = rebind(id: id) { return existing }
         let entry: Entry
-        if persistent == true {
+        if saved {
             let identifier = map.makeIdentifier(for: id)
             persistMap()
             entry = Entry(
@@ -140,6 +150,45 @@ final class PartitionRegistry {
         return Resolution(id: id, dataStore: entry.dataStore, persistent: true)
     }
 
+    #if !KELPIE_WEBKIT_ONLY
+    /// Resolves a storage partition for a macOS Chromium (CEF) tab, initializing
+    /// its isolated `CefRequestContext` before the browser is created.
+    func resolveChromium(id: String, persistent: Bool?) async throws -> (id: String, persistent: Bool) {
+        let desiredPersistent = try lifetime(id: id, requested: persistent)
+        CEFRenderer.ensureCEFInitialized()
+        let (ready, actualPersistent) = await withCheckedContinuation { continuation in
+            CEFBridge.preparePartition(id, persistent: desiredPersistent) { ready, actual in
+                continuation.resume(returning: (ready, actual))
+            }
+        }
+        guard ready else {
+            throw PartitionInUseError(
+                id: id,
+                underlying: NSError(
+                    domain: "com.kelpie.browser.cef",
+                    code: 10,
+                    userInfo: [NSLocalizedDescriptionKey: "Chromium could not initialize storage partition \"\(id)\""]
+                )
+            )
+        }
+        guard !deletingIds.contains(id) else { throw ResolveFailure.deleting }
+        guard actualPersistent == desiredPersistent else { throw ResolveFailure.lifetimeMismatch }
+        chromiumEntries[id] = actualPersistent
+        return (id, actualPersistent)
+    }
+
+    func hasChromiumPartition(id: String) -> Bool {
+        guard !deletingIds.contains(id) else { return false }
+        return chromiumEntries[id] != nil || CEFBridge.diskPartitionIdentifiers().contains(id)
+    }
+
+    func ensureChromiumCookieStore(id: String) async -> Bool {
+        guard hasChromiumPartition(id: id) else { return false }
+        if chromiumEntries[id] != nil, CEFGlobalCookies.isAvailable(partition: id) { return true }
+        return (try? await resolveChromium(id: id, persistent: nil)) != nil
+    }
+    #endif
+
     // MARK: - Listing
 
     /// Every live partition plus any orphaned engine store, ordered by id.
@@ -147,16 +196,27 @@ final class PartitionRegistry {
     /// `sizeBytes` is omitted throughout: `WKWebsiteDataStore` has no cheap
     /// size API, and the contract says to omit rather than guess.
     func listing() -> [[String: Any]] {
-        // Union of live entries and persisted map entries. A partition created
-        // in a previous launch has a store on disk but no entry until something
-        // resolves it; leaving it out would make it both invisible here and
-        // unreachable by delete-partition, so its storage could never be freed.
-        let knownIds = Set(entries.keys).union(map.identifiers.keys)
+        // Union of live entries and persisted map entries across WebKit and Chromium.
+        var knownIds = Set(entries.keys).union(map.identifiers.keys)
+        #if !KELPIE_WEBKIT_ONLY
+        knownIds.formUnion(chromiumEntries.keys)
+        knownIds.formUnion(CEFBridge.diskPartitionIdentifiers())
+        #endif
         var rows: [[String: Any]] = knownIds.sorted().map { id -> [String: Any] in
-            [
+            let persistent: Bool
+            if let entry = entries[id] {
+                persistent = entry.persistent
+            } else {
+                #if !KELPIE_WEBKIT_ONLY
+                persistent = chromiumEntries[id] ?? true
+                #else
+                persistent = true
+                #endif
+            }
+            return [
                 "id": id,
                 "tabCount": tabCount(for: id),
-                "persistent": entries[id]?.persistent ?? true
+                "persistent": persistent
             ]
         }
         rows.append(contentsOf: sortedOrphans().map { identifier -> [String: Any] in
@@ -180,7 +240,16 @@ final class PartitionRegistry {
     /// Run after the closing tab leaves its store. Popups and other windows
     /// can still own the same session. Explicit deletion owns its own cleanup.
     func releaseIfUnused(id: String) {
-        guard entries[id]?.persistent == false, !deletingIds.contains(id), tabCount(for: id) == 0 else { return }
+        guard !deletingIds.contains(id), tabCount(for: id) == 0 else { return }
+        var temporary = entries[id]?.persistent == false
+        #if !KELPIE_WEBKIT_ONLY
+        if chromiumEntries[id] == false {
+            chromiumEntries.removeValue(forKey: id)
+            CEFBridge.releasePartition(id)
+            temporary = true
+        }
+        #endif
+        guard temporary else { return }
         entries.removeValue(forKey: id)
         CertificateTrustStore.shared.clearPartition(id)
     }
@@ -202,6 +271,9 @@ final class PartitionRegistry {
 
     private func isDeletable(id: String) -> Bool {
         if entries[id] != nil || map.identifier(for: id) != nil { return true }
+        #if !KELPIE_WEBKIT_ONLY
+        if chromiumEntries[id] != nil || CEFBridge.diskPartitionIdentifiers().contains(id) { return true }
+        #endif
         guard let identifier = PartitionMap.orphanIdentifier(from: id) else { return false }
         return orphanIdentifiers.contains(identifier)
     }
@@ -240,6 +312,15 @@ final class PartitionRegistry {
         map.remove(id)
         persistMap()
         CertificateTrustStore.shared.clearPartition(id)
+
+        #if !KELPIE_WEBKIT_ONLY
+        let hadChromium = chromiumEntries.removeValue(forKey: id) != nil || CEFBridge.diskPartitionIdentifiers().contains(id)
+        if hadChromium {
+            CEFBridge.releasePartition(id)
+            try? await Task.sleep(nanoseconds: 150_000_000)
+            _ = CEFBridge.removePartitionStorage(id)
+        }
+        #endif
 
         guard let identifier else { return }
         do {

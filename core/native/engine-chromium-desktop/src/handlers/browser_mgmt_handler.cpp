@@ -22,6 +22,13 @@ nlohmann::json BrowserManagementHandler::GetTabs(const nlohmann::json& params) c
 
 nlohmann::json BrowserManagementHandler::NewTab(const nlohmann::json& params) const {
   try {
+    const auto engine = params.find("engine");
+    if (engine != params.end() && !engine->is_null()) {
+      if (!engine->is_string()) return InvalidParams("engine must be webkit or chromium");
+      const std::string value = engine->get<std::string>();
+      if (value != "webkit" && value != "chromium") return InvalidParams("engine must be webkit or chromium");
+      if (value != "chromium") return ErrorResponse("ENGINE_UNAVAILABLE", "This platform only supports the chromium engine");
+    }
     const auto url = params.find("url");
     if (url != params.end() && (!url->is_string() || url->get<std::string>().empty())) return InvalidParams("url must be a non-empty string");
     NewTabRequest request;

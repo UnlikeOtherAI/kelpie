@@ -20,7 +20,7 @@ extension BrowserManagementHandler {
             return errorResponse(code: "INVALID_PARAMS", message: "cookies holds at most \(CookieRequest.maxImportCount) entries")
         }
         let target: HandlerContext.CookieTarget
-        switch resolveCookieTarget(body) {
+        switch await resolveCookieTarget(body) {
         case .target(let resolved): target = resolved
         case .failure(let response): return response
         }
@@ -57,8 +57,9 @@ extension BrowserManagementHandler {
         if let invalid = Self.invalidCookieField(body, strings: ["domain"]) { return invalid }
         let source: HandlerContext.CookieTarget
         let destination: HandlerContext.CookieTarget
-        switch (resolveCookieTarget(body["from"] as? [String: Any] ?? [:]),
-                resolveCookieTarget(body["to"] as? [String: Any] ?? [:])) {
+        let fromTarget = await resolveCookieTarget(body["from"] as? [String: Any] ?? [:])
+        let toTarget = await resolveCookieTarget(body["to"] as? [String: Any] ?? [:])
+        switch (fromTarget, toTarget) {
         case (.failure(let response), _), (_, .failure(let response)):
             return response
         case let (.target(from), .target(to)):
@@ -94,14 +95,14 @@ extension BrowserManagementHandler {
 
     /// Resolves `{tabId?, partition?}` to one store, keeping today's tab lease rules.
     @MainActor
-    func resolveCookieTarget(_ selector: [String: Any]) -> CookieTargetResolution {
+    func resolveCookieTarget(_ selector: [String: Any]) async -> CookieTargetResolution {
         if let invalid = Self.invalidCookieField(selector, strings: ["tabId", "partition"]) { return .failure(invalid) }
         let tabId = selector["tabId"] as? String
         let partition = selector["partition"] as? String
         if tabId != nil && partition != nil {
             return .failure(errorResponse(code: "INVALID_PARAMS", message: "Name a tabId or a partition, not both"))
         }
-        if let partition { return resolvePartitionCookieTarget(partition) }
+        if let partition { return await resolvePartitionCookieTarget(partition) }
         guard let tabId else { return .target(context.defaultCookieTarget) }
         do {
             return .target(context.cookieTarget(for: try context.resolveRenderer(tabId: tabId)))
@@ -110,21 +111,37 @@ extension BrowserManagementHandler {
         }
     }
 
-    /// An existing partition's store. Partitions are WebKit stores, so Chromium refuses them.
+    /// An existing partition's store across WebKit or Chromium.
     @MainActor
-    private func resolvePartitionCookieTarget(_ id: String) -> CookieTargetResolution {
-        if let unsupported = chromiumUnsupportedIfActive() { return .failure(unsupported) }
+    private func resolvePartitionCookieTarget(_ id: String) async -> CookieTargetResolution {
         if let reason = PartitionValidator.validate(id) {
             return .failure(errorResponse(code: "INVALID_PARTITION", message: "Invalid partition \"\(id)\": \(reason.message)"))
         }
-        guard let resolved = PartitionRegistry.shared.rebind(id: id) else {
-            return .failure(errorResponse(
-                code: "PARTITION_NOT_FOUND",
-                message: "No partition \"\(id)\". Open a tab in it with new-tab, or list partitions with get-partitions."
+        #if !KELPIE_WEBKIT_ONLY
+        let openTabs = WindowRegistry.shared.allEntriesIncludingDetached().flatMap(\.tabStore.tabs).filter { $0.partition == id }
+        let prefersChromium = (!openTabs.isEmpty && openTabs.allSatisfy { $0.engine == .chromium })
+            || (openTabs.isEmpty && context.activeEngineIsChromium)
+        if prefersChromium, await PartitionRegistry.shared.ensureChromiumCookieStore(id: id) {
+            return .target(HandlerContext.CookieTarget(
+                jar: .chromiumPartition(id), partition: id, identity: "partition:chromium:\(id)"
             ))
         }
-        return .target(HandlerContext.CookieTarget(
-            jar: .webKit(resolved.dataStore.httpCookieStore), partition: resolved.id, identity: "partition:\(resolved.id)"
+        #endif
+        if let resolved = PartitionRegistry.shared.rebind(id: id) {
+            return .target(HandlerContext.CookieTarget(
+                jar: .webKit(resolved.dataStore.httpCookieStore), partition: resolved.id, identity: "partition:\(resolved.id)"
+            ))
+        }
+        #if !KELPIE_WEBKIT_ONLY
+        if await PartitionRegistry.shared.ensureChromiumCookieStore(id: id) {
+            return .target(HandlerContext.CookieTarget(
+                jar: .chromiumPartition(id), partition: id, identity: "partition:chromium:\(id)"
+            ))
+        }
+        #endif
+        return .failure(errorResponse(
+            code: "PARTITION_NOT_FOUND",
+            message: "No partition \"\(id)\". Open a tab in it with new-tab, or list partitions with get-partitions."
         ))
     }
 }

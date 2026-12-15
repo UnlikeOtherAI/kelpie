@@ -11,6 +11,7 @@ enum CookieJar {
     case webKit(WKHTTPCookieStore)
     #if !KELPIE_WEBKIT_ONLY
     case chromium
+    case chromiumPartition(String)
     #endif
 
     func all() async throws -> [BrowserCookie] {
@@ -20,6 +21,8 @@ enum CookieJar {
         #if !KELPIE_WEBKIT_ONLY
         case .chromium:
             return try await CEFGlobalCookies.all()
+        case .chromiumPartition(let id):
+            return try await CEFGlobalCookies.all(partition: id)
         #endif
         }
     }
@@ -48,6 +51,8 @@ enum CookieJar {
         #if !KELPIE_WEBKIT_ONLY
         case .chromium:
             return await CEFGlobalCookies.set(cookies)
+        case .chromiumPartition(let id):
+            return await CEFGlobalCookies.set(cookies, partition: id)
         #endif
         }
     }
@@ -65,6 +70,8 @@ enum CookieJar {
         #if !KELPIE_WEBKIT_ONLY
         case .chromium:
             return try await CEFGlobalCookies.delete(keys)
+        case .chromiumPartition(let id):
+            return try await CEFGlobalCookies.delete(keys, partition: id)
         #endif
         }
     }
@@ -76,6 +83,8 @@ enum CookieJar {
         #if !KELPIE_WEBKIT_ONLY
         case .chromium:
             try await CEFGlobalCookies.deleteAll()
+        case .chromiumPartition(let id):
+            try await CEFGlobalCookies.deleteAll(partition: id)
         #endif
         }
     }

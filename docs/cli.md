@@ -688,6 +688,7 @@ The JSON response includes `tabId` for the created tab; `tab.id` contains the sa
 
 | Flag | Meaning |
 |---|---|
+| `--engine <webkit\|chromium>` | Rendering engine for the new tab on macOS (defaults to the window's default engine). Other platforms accept only their native engine and return `ENGINE_UNAVAILABLE` otherwise. |
 | `--name <label>` | Display label for the tab, at most 200 characters. Shown in the tab bar instead of the page title and returned by `kelpie tabs`. |
 | `--partition <id>` | Isolate cookies and local storage from the shared session. |
 | `--persistent` | Keep the named partition after its last tab closes. |
@@ -697,14 +698,13 @@ Ordinary tabs share a session. Use the same partition name to share a separate
 login between tabs. Both lifetime flags require `--partition` and are mutually exclusive.
 
 ```bash
-kelpie tab new "https://admin.example.com" --partition saved --persistent
+kelpie tab new "https://admin.example.com" --engine chromium --partition saved --persistent
 kelpie tab new "https://admin.example.com" --partition throwaway --ephemeral
 ```
 
-- On macOS WebKit, a new partition defaults to temporary. Closing its last tab
+- On macOS, a new partition defaults to temporary. Closing its last tab
   across all windows discards its session. Omit the lifetime to join an open or
-  saved profile. A conflicting lifetime returns `INVALID_PARAMS`. macOS Chromium
-  returns `PARTITION_UNSUPPORTED` for isolated tabs. Switch with `kelpie renderer set webkit`.
+  saved profile. A conflicting lifetime returns `INVALID_PARAMS`.
 - On Windows and Linux, new partitions default to persistent. Windows stores
   them under `<profile>/cache/partition-<id>` and restores them on restart.
 - iOS 17+ and Android WebViews with multiple profiles support persistent partitions only.

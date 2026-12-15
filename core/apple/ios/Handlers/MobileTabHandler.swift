@@ -60,6 +60,14 @@ struct MobileTabHandler {
 
     @MainActor
     private func newTab(_ body: [String: Any]) async -> [String: Any] {
+        if let rawEngine = body["engine"] {
+            guard let engine = rawEngine as? String, ["webkit", "chromium"].contains(engine) else {
+                return errorResponse(code: "INVALID_PARAM", message: "engine must be webkit or chromium")
+            }
+            if engine != "webkit" {
+                return errorResponse(code: "ENGINE_UNAVAILABLE", message: "This platform only supports the webkit engine")
+            }
+        }
         guard let tabStore = context.tabStore else {
             return errorResponse(code: "NO_TAB_STORE", message: "Tab store not available")
         }

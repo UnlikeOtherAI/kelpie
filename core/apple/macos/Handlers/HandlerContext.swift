@@ -67,7 +67,9 @@ final class HandlerContext {
     func resolveRenderer(windowId: String?, tabId: String?) throws -> any RendererEngine {
         try Task.checkCancellation()
         if let remoteDocumentGuard, !remoteDocumentGuard() { throw CancellationError() }
-        if let browserControlEngineName, browserControlEngineName != renderer?.engineName { throw HandlerError.rendererHidden }
+        if let browserControlEngineName, !targetsRegisteredTabs, browserControlEngineName != renderer?.engineName {
+            throw HandlerError.rendererHidden
+        }
         if activeEngineIsChromium && !targetsRegisteredTabs {
             guard let renderer else { throw HandlerError.noWebView }
             return renderer
@@ -77,11 +79,11 @@ final class HandlerContext {
             throw HandlerError.windowNotFound(windowId)
         }
 
-        if tabId == nil || (activeEngineIsChromium && tabId == "chromium") {
+        if tabId == nil || (activeEngineIsChromium && !targetsRegisteredTabs && tabId == "chromium") {
             // No tabId: auto-select if the resolved window has exactly one tab,
             // otherwise require explicit targeting.
             let entry = resolveWindow(windowId: windowId, tabId: nil)
-            if let store = entry?.tabStore, store.tabs.count > 1, !activeEngineIsChromium {
+            if let store = entry?.tabStore, store.tabs.count > 1 {
                 let listing = store.tabs.map { tab in
                     "\(tab.id.uuidString)  \(tab.title)  \(tab.currentURL)"
                 }.joined(separator: "\n")

@@ -19,6 +19,7 @@ final class DefaultCookieStore {
     }
 
     private(set) var engine: Engine
+    private let exchange = EngineCookieExchange()
     private var busy = false
     private var waiters: [CheckedContinuation<Void, Never>] = []
 
@@ -66,23 +67,84 @@ final class DefaultCookieStore {
         return try await body(jar)
     }
 
-    /// A renderer switch: every cookie of the outgoing engine is copied into the incoming
-    /// engine's store, which then becomes the live store.
-    @discardableResult
-    func switchEngine(to target: Engine) async -> CookieCopier.Report {
-        await exclusive { source in
-            guard target != engine else { return CookieCopier.Report() }
+    /// Keep Chromium lazy until a tab actually needs it. Both tabs can keep
+    /// changing cookies after that, even while the default engine stays put.
+    func prepareForTab(_ target: RendererState.Engine) async {
+        #if !KELPIE_WEBKIT_ONLY
+        if target == .chromium { CEFRenderer.ensureCEFInitialized() }
+        guard CEFGlobalCookies.isAvailable else { return }
+        await exclusive { _ in await reconcileEngines() }
+        #endif
+    }
+
+    func switchEngine(to target: Engine) async {
+        await exclusive { _ in
+            await reconcileEngines()
             engine = target
-            let report = await CookieCopier.copyAll(from: source, to: jar)
-            if report.sourceUnreadable || !report.failed.isEmpty {
-                NSLog(
-                    "[DefaultCookieStore] renderer switch copied %d cookies, %d refused, source readable: %@",
-                    report.copied,
-                    report.failed.count,
-                    report.sourceUnreadable ? "no" : "yes"
-                )
-            }
-            return report
         }
+    }
+
+    private func reconcileEngines() async {
+        #if !KELPIE_WEBKIT_ONLY
+        do {
+            try await exchange.reconcile(
+                webKit: .webKit(KelpieWebsiteData.store.httpCookieStore),
+                chromium: .chromium,
+                primary: engine
+            )
+        } catch {
+            NSLog("[DefaultCookieStore] Could not reconcile engine cookie stores")
+        }
+        #endif
+    }
+}
+
+/// Compare each engine against its own last read, since they can normalise
+/// attributes differently. Keep only process-local hashes between operations.
+@MainActor
+final class EngineCookieExchange {
+    private typealias Index = [BrowserCookie.Key: BrowserCookie]
+    private typealias Snapshot = [BrowserCookie.Key: Int]
+    private var lastWebKit = Snapshot()
+    private var lastChromium = Snapshot()
+    private var initialized = false
+
+    private func index(_ jar: CookieJar) async throws -> Index {
+        let cookies = try await jar.all().filter { !$0.partitioned && $0.sameSite != nil }
+        return Dictionary(cookies.map { ($0.key, $0) }, uniquingKeysWith: { _, last in last })
+    }
+
+    func reconcile(webKit: CookieJar, chromium: CookieJar, primary: DefaultCookieStore.Engine) async throws {
+        let wk = try await index(webKit)
+        let cef = try await index(chromium)
+        let keys = Set(wk.keys).union(cef.keys)
+        var toWebKit = Set<BrowserCookie.Key>()
+        var toChromium = Set<BrowserCookie.Key>()
+        for key in keys where wk[key] != cef[key] {
+            // On first use, only import from the live default engine. An old
+            // secondary store must never restore an earlier signed-out login.
+            let wkChanged = wk[key]?.hashValue != lastWebKit[key] && (initialized || primary == .webkit)
+            let cefChanged = cef[key]?.hashValue != lastChromium[key] && (initialized || primary == .chromium)
+            if wkChanged && (!cefChanged || primary == .webkit) {
+                toChromium.insert(key)
+            } else if cefChanged {
+                toWebKit.insert(key)
+            }
+        }
+
+        try await apply(toWebKit, from: cef, into: webKit)
+        try await apply(toChromium, from: wk, into: chromium)
+        let afterWK = toWebKit.isEmpty ? wk : try await index(webKit)
+        let afterCEF = toChromium.isEmpty ? cef : try await index(chromium)
+        lastWebKit = afterWK.mapValues(\.hashValue)
+        lastChromium = afterCEF.mapValues(\.hashValue)
+        initialized = true
+    }
+
+    private func apply(_ keys: Set<BrowserCookie.Key>, from source: Index, into jar: CookieJar) async throws {
+        guard !keys.isEmpty else { return }
+        try await jar.delete(Array(keys.filter { source[$0] == nil }))
+        let results = await jar.set(keys.compactMap { source[$0] })
+        if results.contains(false) { NSLog("[DefaultCookieStore] Engine refused one or more cookie updates") }
     }
 }

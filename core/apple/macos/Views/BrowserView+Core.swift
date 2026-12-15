@@ -35,7 +35,7 @@ extension BrowserView {
 
     func connectNewTab(_ tab: Tab) {
         guard let renderer = tabStore.renderer(for: tab) else { return }
-        if tabStore.engine == .webkit {
+        if tab.engine == .webkit {
             serverState.setActiveWebKitRenderer(tab.renderer)
         } else {
             if !serverState.handlerContext.targetsRegisteredTabs { serverState.router.invalidateAllBrowserReferences() }
@@ -52,7 +52,7 @@ extension BrowserView {
             guard let tab, let tabStore, let browserState, let renderer else { return }
             Task { @MainActor in
                 guard tabStore.tabs.contains(where: { $0 === tab }),
-                      tabStore.engine.rawValue == renderer.engineName else { return }
+                      tab.engine.rawValue == renderer.engineName else { return }
                 // Update tab's own stored state (always, for all tabs — tab bar needs these)
                 let wasLoading = tab.isLoading
                 tabStore.rendererStateChanged(tab, from: renderer)
@@ -82,9 +82,13 @@ extension BrowserView {
     func handleNewTabCommand() {
         isChromeCollapsed = false
         guard !serverState.isScriptRecording, !rendererState.isSwitching else { return }
-        let tab = tabStore.addTab()
-        connectNewTab(tab)
-        addressFocusRequested = true
+        Task { @MainActor in
+            await serverState.handlerContext.defaultCookies.prepareForTab(tabStore.engine)
+            guard !rendererState.isSwitching, !tabStore.tabs.isEmpty else { return }
+            let tab = tabStore.addTab()
+            connectNewTab(tab)
+            addressFocusRequested = true
+        }
     }
 
     /// Cmd+W handler. Routed per-window by `BrowserCommandRouter`. Closes the
@@ -165,7 +169,7 @@ extension BrowserView {
     }
 
     func notifyRendererViewportChangeIfNeeded() {
-        guard rendererState.activeEngine == .chromium else { return }
+        guard tabStore.activeEngine == .chromium else { return }
         guard viewportState.showsViewportStageChrome else { return }
         tabStore.activeRenderer?.viewportDidChange()
     }
@@ -174,7 +178,7 @@ extension BrowserView {
     var rendererSurface: some View {
         ViewportStageView(
             viewportState: viewportState,
-            stageScale: rendererState.activeEngine == .chromium ? 1.0 : viewportState.scale,
+            stageScale: tabStore.activeEngine == .chromium ? 1.0 : viewportState.scale,
             contentUnderlap: chromeUnderlap,
             showsStageChrome: !serverState.isScriptRecording && viewportState.showsViewportStageChrome
         ) {

@@ -24,7 +24,8 @@
 NS_ASSUME_NONNULL_BEGIN
 
 typedef struct BridgeClient BridgeClient;
-cef_download_handler_t *CEFBridgeDownloadHandler(cef_client_t *client);
+cef_download_handler_t *CEFBridgeCreateDownloadHandler(CEFBridge * _Nullable owner);
+void CEFBridgeNullifyDownloadHandler(cef_download_handler_t *handler);
 
 cef_main_args_t CEFBridgeMainArgs(void);
 cef_string_t CEFBridgeStringCreate(NSString *value);
@@ -34,6 +35,14 @@ NSString *CEFBridgeJSONStringForValue(id _Nullable value);
 cef_basetime_t CEFBridgeBaseTimeFromDate(NSDate * _Nullable value);
 /// YES once cef_initialize succeeded; CEF globals are unusable before that.
 BOOL CEFBridgeIsCEFInitialized(void);
+/// Resolved CEF cache root directory (`root_cache_path`), or nil before initialization.
+NSString *_Nullable CEFBridgeCacheRootPath(void);
+/// Purges any deferred `.kelpie-partition-trash` directory under `cacheRoot`.
+void CEFBridgePurgePartitionTrash(NSString *cacheRoot);
+/// Returns a retained `cef_request_context_t` for `partitionId`, or nullptr for the global store.
+cef_request_context_t *_Nullable CEFBridgeCopyPartitionRequestContext(NSString *_Nullable partitionId);
+/// Returns a retained `cef_cookie_manager_t` for `partitionId` (or the global manager when nil).
+cef_cookie_manager_t *_Nullable CEFBridgeCopyPartitionCookieManager(NSString *_Nullable partitionId);
 /// Tests only: the cookie bridge uses `manager` instead of CEF's global manager; NULL restores it.
 void CEFBridgeUseCookieManagerForTesting(cef_cookie_manager_t *_Nullable manager);
 
@@ -84,6 +93,9 @@ void CEFBridgeInvalidateCookieObserver(cef_browser_t *browser);
 - (void)cefBridgeUpdateMainFrameHTTPStatusCode:(NSInteger)statusCode;
 - (void)cefBridgeUpdateCurrentTitle:(NSString *)title;
 - (void)cefBridgeUpdateLoadingProgress:(double)progress;
+- (void)cefBridgeDidFailLoadWithErrorCode:(NSInteger)errorCode
+                                errorText:(NSString *)errorText
+                                failedURL:(NSString *)failedURL;
 - (void)cefBridgeResetAppLinkAllowance;
 - (void)cefBridgeRequestAppLink:(NSURL *)url
                       requester:(nullable NSString *)requester

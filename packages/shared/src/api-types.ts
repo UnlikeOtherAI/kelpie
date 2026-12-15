@@ -772,7 +772,7 @@ export interface NewTabRequest {
    */
   partition?: string;
   /**
-   * New macOS WebKit partitions default to memory-only until their last tab
+   * New macOS partitions default to memory-only until their last tab
    * closes. Saved names reopen their store. Other platforms default to true.
    */
   persistent?: boolean;

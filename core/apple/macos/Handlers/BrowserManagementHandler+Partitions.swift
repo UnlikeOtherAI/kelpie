@@ -11,13 +11,11 @@ extension BrowserManagementHandler {
 
     @MainActor
     func getPartitions() async -> [String: Any] {
-        if let unsupported = chromiumUnsupportedIfActive() { return unsupported }
-        return successResponse(["partitions": PartitionRegistry.shared.listing()])
+        successResponse(["partitions": PartitionRegistry.shared.listing()])
     }
 
     @MainActor
     func deletePartition(_ body: [String: Any]) async -> [String: Any] {
-        if let unsupported = chromiumUnsupportedIfActive() { return unsupported }
         guard let id = body["id"] as? String else {
             return errorResponse(code: "MISSING_PARAM", message: "id (partition string) required")
         }
@@ -77,40 +75,6 @@ extension BrowserManagementHandler {
     }
 
     // MARK: - Errors
-
-    /// `PARTITION_UNSUPPORTED` when Chromium is the active engine, else `nil`.
-    @MainActor
-    func chromiumUnsupportedIfActive() -> [String: Any]? {
-        guard context.activeEngineIsChromium else { return nil }
-        return Self.partitionUnsupportedError(
-            reason: "chromium-engine",
-            activeEngine: "chromium",
-            message: "Storage partitions are not available in Chromium (CEF) mode. " +
-                "CEF has no per-tab data store; partitions require WebKit.",
-            hint: "switch to webkit via set-renderer"
-        )
-    }
-
-    /// The `PARTITION_UNSUPPORTED` envelope. A single error code with a
-    /// machine-actionable `reason` discriminator, so a caller branches on one
-    /// field instead of on message text.
-    static func partitionUnsupportedError(
-        reason: String,
-        activeEngine: String?,
-        message: String,
-        hint: String
-    ) -> [String: Any] {
-        var error: [String: Any] = [
-            "code": "PARTITION_UNSUPPORTED",
-            "message": message,
-            "reason": reason,
-            "hint": hint
-        ]
-        if let activeEngine {
-            error["activeEngine"] = activeEngine
-        }
-        return ["success": false, "error": error]
-    }
 
     /// Maps a registry resolution failure onto its wire error.
     static func partitionResolveError(_ failure: PartitionRegistry.ResolveFailure, id: String) -> [String: Any] {

@@ -1,11 +1,13 @@
 import Foundation
 
 /// Handles set-renderer and get-renderer endpoints.
-/// Triggers cookie migration and engine swap.
+/// Triggers cookie migration and engine swap (per-tab when `tabId` is supplied,
+/// or window-wide when omitted).
 struct RendererHandler {
     let context: HandlerContext
     let rendererState: RendererState
     let onSwitch: (RendererState.Engine) async -> Void
+    var onSwitchTab: ((Tab, TabStore, RendererState.Engine) async -> Void)?
 
     func register(on router: Router) {
         router.register("set-renderer") { body in await setRenderer(body) }
@@ -23,13 +25,36 @@ struct RendererHandler {
         guard RendererState.Engine.allCases.contains(engine) else {
             return errorResponse(code: "ENGINE_UNAVAILABLE", message: "This build does not include the requested engine")
         }
-        if engine == rendererState.activeEngine {
-            return successResponse(["engine": engine.rawValue, "changed": false])
-        }
         guard !rendererState.isSwitching else {
             return errorResponse(code: "ENGINE_SWITCH_IN_PROGRESS", message: "Wait for the engine switch to complete.")
         }
-        if engine == .chromium, let blocked = partitionedTabsBlockSwitch() { return blocked }
+
+        if let tabIdStr = HandlerContext.tabId(from: body) {
+            let requestedWindowId = HandlerContext.windowId(from: body)
+            guard let uuid = UUID(uuidString: tabIdStr),
+                  let entry = WindowRegistry.shared.resolveEntry(windowId: requestedWindowId, tabId: tabIdStr),
+                  let tab = entry.tabStore.tabs.first(where: { $0.id == uuid }) else {
+                return errorResponse(code: "TAB_NOT_FOUND", message: "No tab with id \"\(tabIdStr)\"")
+            }
+            if tab.engine == engine {
+                return successResponse(["engine": engine.rawValue, "tabId": tab.id.uuidString, "changed": false])
+            }
+            if let onSwitchTab {
+                await onSwitchTab(tab, entry.tabStore, engine)
+            } else {
+                entry.tabStore.setEngine(engine, for: tab)
+            }
+            guard tab.engine == engine else {
+                return errorResponse(code: "ENGINE_UNAVAILABLE", message: "The requested engine could not start.")
+            }
+            return successResponse(["engine": engine.rawValue, "tabId": tab.id.uuidString, "changed": true])
+        }
+
+        let hasTabsOnOtherEngine = WindowRegistry.shared.allEntriesIncludingDetached()
+            .contains { entry in entry.tabStore.tabs.contains { $0.engine != engine } }
+        if engine == rendererState.activeEngine && !hasTabsOnOtherEngine {
+            return successResponse(["engine": engine.rawValue, "changed": false])
+        }
 
         await onSwitch(engine)
         guard rendererState.activeEngine == engine else {
@@ -37,30 +62,6 @@ struct RendererHandler {
         }
 
         return successResponse(["engine": engine.rawValue, "changed": true])
-    }
-
-    /// Refuses a switch to Chromium while any partitioned tab is open.
-    ///
-    /// Switching engines migrates cookies through a single shared jar. A
-    /// partitioned tab has a data store of its own that CEF has no equivalent
-    /// for, so the migration would either silently drop those sessions or merge
-    /// them into one — both of which destroy the isolation the caller asked
-    /// for. Refusing is the only honest option.
-    ///
-    /// Only the Chromium direction is blocked. Blocking both would trap a
-    /// launch that restored partitioned tabs with Chromium already selected:
-    /// the user could never get back to the engine those tabs need.
-    @MainActor
-    private func partitionedTabsBlockSwitch() -> [String: Any]? {
-        let partitioned = WindowRegistry.shared.openPartitionNames()
-        guard !partitioned.isEmpty else { return nil }
-        let names = partitioned.sorted().joined(separator: ", ")
-        return errorResponse(
-            code: "ENGINE_SWITCH_BLOCKED_BY_PARTITION",
-            message: "Cannot switch to the Chromium engine while partitioned tabs are open (\(names)). " +
-                "Partitioned storage cannot be migrated between engines. " +
-                "Close those tabs or call delete-partition first."
-        )
     }
 
     @MainActor

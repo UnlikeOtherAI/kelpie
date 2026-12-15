@@ -22,7 +22,14 @@ extension HandlerContext {
     var activeRendererIsPartitioned: Bool {
         guard let renderer else { return false }
         return WindowRegistry.shared.allEntriesIncludingDetached().contains { entry in
-            entry.tabStore.tabs.contains { $0.partition != nil && $0.renderer === renderer }
+            entry.tabStore.tabs.contains { tab in
+                guard tab.partition != nil else { return false }
+                if tab.renderer === renderer { return true }
+                #if !KELPIE_WEBKIT_ONLY
+                if tab.chromiumRenderer === renderer { return true }
+                #endif
+                return false
+            }
         }
     }
 
@@ -30,10 +37,26 @@ extension HandlerContext {
         CookieTarget(jar: defaultCookies.jar, partition: nil, identity: CookieTarget.defaultIdentity)
     }
 
-    /// The store a resolved renderer uses. Chromium has only the default store.
+    /// The store a resolved renderer uses: WebKit default/partition or Chromium default/partition.
     func cookieTarget(for renderer: any RendererEngine) -> CookieTarget {
-        guard let webKit = renderer as? WKWebViewRenderer,
-              webKit.websiteDataStore !== KelpieWebsiteData.store else { return defaultCookieTarget }
+        #if !KELPIE_WEBKIT_ONLY
+        if let chromium = renderer as? CEFRenderer {
+            if let partition = chromium.partition {
+                return CookieTarget(
+                    jar: .chromiumPartition(partition),
+                    partition: partition,
+                    identity: "partition:chromium:\(partition)"
+                )
+            }
+            let identity = defaultCookies.engine == .chromium ? CookieTarget.defaultIdentity : "default:chromium"
+            return CookieTarget(jar: .chromium, partition: nil, identity: identity)
+        }
+        #endif
+        guard let webKit = renderer as? WKWebViewRenderer else { return defaultCookieTarget }
+        if webKit.websiteDataStore === KelpieWebsiteData.store {
+            let identity = defaultCookies.engine == .webkit ? CookieTarget.defaultIdentity : "default:webkit"
+            return CookieTarget(jar: .webKit(KelpieWebsiteData.store.httpCookieStore), partition: nil, identity: identity)
+        }
         let partition = WindowRegistry.shared.allEntriesIncludingDetached()
             .lazy.flatMap(\.tabStore.tabs).first { $0.renderer === webKit }?.partition
         let identity = partition.map { "partition:\($0)" } ?? "store:\(ObjectIdentifier(webKit.websiteDataStore).hashValue)"
