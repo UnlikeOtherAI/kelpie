@@ -45,6 +45,8 @@ class LinkListPanel final : public PanelWindow {
   void ApplyTheme() override;
   bool HandlePanelMessage(UINT message, WPARAM wparam, LPARAM lparam, LRESULT* result) override;
   void Populate();
+  // Draws `empty_message` in place of the table while nothing is listed.
+  void PaintEmpty() const;
   void OpenSelected();
 
   Config config_;

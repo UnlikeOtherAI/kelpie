@@ -20,7 +20,9 @@ constexpr wchar_t kHistory = L'\uE81C';       // History       — clock.arrow.c
 // Requests going out and responses coming back. An antenna would read as the
 // Nessie connection status that the account menu already reports.
 constexpr wchar_t kNetwork = L'\uE8CB';       // Sort (up/down) — network traffic
-constexpr wchar_t kSettings = L'\uE712';      // More          — ellipsis
+// A gear, not the ellipsis macOS uses: there the button opens a menu of further
+// controls, here every one of those has its own button and this one opens Settings.
+constexpr wchar_t kSettings = L'\uE713';      // Setting       — gearshape
 constexpr wchar_t kPerson = L'\uEA8C';        // ContactSolid  — person.crop.circle.fill
 constexpr wchar_t kNewTab = L'\uE710';        // Add           — plus
 constexpr wchar_t kClose = L'\uE711';         // Cancel        — xmark
