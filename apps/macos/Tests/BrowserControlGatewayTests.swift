@@ -215,6 +215,23 @@ final class BrowserControlGatewayTests: XCTestCase {
     }
 
     #if os(macOS)
+    func testSetRendererAcknowledgesOnlyTheRequestedEngineChange() async {
+        for requested in ["chromium", "webkit"] {
+            let context = HandlerContext()
+            let router = Router()
+            router.handlerContext = context
+            router.register("set-renderer") { _ in
+                context.activeEngineIsChromium = true
+                return successResponse(["engine": "chromium", "changed": true])
+            }
+            let gateway = router.makeBrowserGateway(allowActions: true, pinnedTabId: nil, agent: false)
+            let result = await gateway.callTool(name: "kelpie_extension", arguments: [
+                "name": "kelpie_set_renderer", "arguments": ["engine": requested]
+            ])
+            XCTAssertEqual(result["isError"] as? Bool, requested != "chromium")
+        }
+    }
+
     func testLocalVisionReceivesOneImageWithoutBase64Text() {
         let bytes = Data([137, 80, 78, 71, 1, 2, 3])
         let encoded = bytes.base64EncodedString()
