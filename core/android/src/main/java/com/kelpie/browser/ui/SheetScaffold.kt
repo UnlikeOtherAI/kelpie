@@ -11,7 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -23,6 +23,8 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -45,19 +47,37 @@ internal fun KelpieSheet(
     fullHeight: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val statusBar = WindowInsets.statusBars.getTop(LocalDensity.current)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        // The sheet itself stops below the status bar; the dimming behind it does not,
-        // so no bright strip is left above a dimmed page.
-        modifier = Modifier.statusBarsPadding(),
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = fullHeight),
+        // No insets on the sheet's window: the dimming covers the status bar too, so no
+        // bright strip is left above a dimmed page.
         windowInsets = WindowInsets(0, 0, 0, 0),
     ) {
         // A full-height panel keeps its height while its list is filtered or cleared,
         // so the header and the filter field do not move under the finger.
-        Column((if (fullHeight) Modifier.fillMaxHeight() else Modifier).navigationBarsPadding(), content = content)
+        Column(
+            Modifier
+                .shorterBy(statusBar)
+                .then(if (fullHeight) Modifier.fillMaxHeight() else Modifier)
+                .navigationBarsPadding(),
+            content = content,
+        )
     }
 }
+
+/**
+ * Takes [pixels] off the tallest this content may be. The sheet anchors its bottom edge
+ * to the display, so a content limit is what keeps its top edge below the status bar.
+ * Padding the sheet instead pushes its bottom edge off the display by the same amount.
+ */
+private fun Modifier.shorterBy(pixels: Int): Modifier =
+    layout { measurable, constraints ->
+        val tallest = (constraints.maxHeight - pixels).coerceAtLeast(0)
+        val placeable = measurable.measure(constraints.copy(minHeight = minOf(constraints.minHeight, tallest), maxHeight = tallest))
+        layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+    }
 
 /** One header for every panel: the title, the panel's own actions, then Done. */
 @Composable
