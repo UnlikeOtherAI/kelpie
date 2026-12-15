@@ -138,6 +138,17 @@ void TestCApiOperations() {
   const json selected_entry = json::parse(selected);
   kelpie_free_string(selected);
   assert(selected_entry["category"] == "HTML");
+  assert(selected_entry["initiator"] == "browser");
+
+  // A request a script made keeps its source through the bridge.
+  assert(kelpie_network_traffic_store_append_json(
+             store, R"({"method":"GET","url":"https://ffi.test/data","initiator":"js"})") == 1);
+  assert(kelpie_network_traffic_store_select(store, 2) == 1);
+  char* script_selected = kelpie_network_traffic_store_get_selected_json(store);
+  assert(script_selected != nullptr);
+  const json script_entry = json::parse(script_selected);
+  kelpie_free_string(script_selected);
+  assert(script_entry["initiator"] == "js");
 
   kelpie_network_traffic_store_destroy(store);
 }

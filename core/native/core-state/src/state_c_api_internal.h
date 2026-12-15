@@ -91,6 +91,9 @@ inline std::optional<TrafficEntry> ParseTrafficEntry(const char* json_text) {
                                      store_support::CurrentIso8601Utc()),
       store_support::IntOrDefault(parsed, {"duration"}),
       store_support::Int64OrDefault(parsed, {"size"}),
+      // Without this a script request is stored as a page request and the
+      // inspector's Source filter has nothing to tell apart.
+      store_support::StringOrDefault(parsed, {"initiator"}, "browser"),
   };
 }
 
