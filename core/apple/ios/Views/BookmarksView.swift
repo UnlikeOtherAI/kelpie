@@ -53,8 +53,9 @@ struct BookmarksView: View {
             .navigationTitle("Favourites")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) { Button("Done", action: onDismiss).accessibilityIdentifier("browser.bookmarks.done") }
-                ToolbarItem(placement: .topBarTrailing) {
+                // Done sits where every other panel has it; the panel's own action takes the other side.
+                ToolbarItem(placement: .confirmationAction) { Button("Done", action: onDismiss).accessibilityIdentifier("browser.bookmarks.done") }
+                ToolbarItem(placement: .topBarLeading) {
                     Menu {
                         Button("New Folder") { editing = BookmarkStore.Bookmark(title: "New Folder", kind: .folder) }
                         Button("Add Current Page") { store.add(title: currentTitle, url: currentURL) }

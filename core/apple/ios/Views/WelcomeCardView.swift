@@ -30,6 +30,7 @@ struct WelcomeCardView: View {
                     .font(.body)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
 
                 Divider()
 
@@ -37,10 +38,13 @@ struct WelcomeCardView: View {
                     Label("Getting Started", systemImage: "sparkles")
                         .font(.headline)
 
+                    // Both paragraphs take the height their words need; on a phone the card
+                    // otherwise cut this one short with an ellipsis.
                     Text("Navigate to any page, then ask your LLM to describe what's on screen. Great for visual debugging, testing flows, or hands-free browsing.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
 
                 dontShowAgainRow

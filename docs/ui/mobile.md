@@ -12,8 +12,10 @@
 ## Browser Screen (Main)
 
 The iOS and Android shells use a persistent top tab strip on tablets and a
-collapsing bottom address toolbar on phones and tablets. The phone tab overview
-has two columns and opens through Tabs in More or an upward address drag. Tabs
+collapsing bottom address toolbar on phones and tablets. The tab overview opens
+through Tabs in More, and on phones through an upward address drag too. A phone
+shows two tall cards across. A tablet shows as many cards as fit, each at least
+220 points/dp wide and 4:3, the shape of the page it pictures. Tabs
 can be selected, closed with their close button, or dismissed horizontally.
 Previews stay in memory, with a maximum of 12; restored pages use a title/domain
 placeholder until viewed.
@@ -232,9 +234,9 @@ open as panels over the browser. iOS and Android give them the same parts in
 the same places.
 
 - Every panel has a title. The panel's own action (Clear in History and the
-  network inspector) and Done sit in the header: on iOS Clear is leading and
-  Done trailing in the navigation bar; on Android the title is leading and
-  Clear, then Done, trailing in one row.
+  network inspector, add in Favourites) and Done sit in the header: on iOS the
+  action is leading and Done trailing in the navigation bar; on Android the
+  title is leading and the action, then Done, trailing in one row.
 - Content shares one horizontal gutter with the header: 20 dp on Android, the
   system list inset on iOS.
 - On Android a panel's surface reaches the bottom edge of the display behind
