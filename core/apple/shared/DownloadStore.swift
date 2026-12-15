@@ -217,8 +217,9 @@ final class DownloadStore: NSObject, ObservableObject, WKDownloadDelegate {
         if let matched { return matched }
         let record = Record(id: UUID().uuidString, url: url, tabId: tabId, origin: .agent, startedAt: Date())
         records.append(record)
+        finish(record.id, failure: "Download did not start within 3 seconds")
         trimFinished()
-        return record
+        return self.record(id: record.id) ?? record
     }
 
     func updateChromium(id: String, received: Int64, total: Int64, complete: Bool, interrupted: Bool) {

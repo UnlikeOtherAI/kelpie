@@ -24,7 +24,7 @@ struct TabSpec {
 @MainActor
 final class Tab: ObservableObject, Identifiable {
     let id = UUID()
-    let renderer: WKWebViewRenderer
+    var renderer: WKWebViewRenderer
     let chatSession: AIChatSession
     #if !KELPIE_WEBKIT_ONLY
     var chromiumRenderer: CEFRenderer?

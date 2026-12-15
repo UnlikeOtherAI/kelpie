@@ -1,4 +1,5 @@
 import AppKit
+import WebKit
 import XCTest
 @testable import KelpieBrowser
 
@@ -138,5 +139,15 @@ final class PerTabEngineTests: XCTestCase {
         XCTAssertEqual(loaded.count, 1)
         XCTAssertEqual(loaded[0].engine, "webkit")
         #endif
+    }
+
+    func testReplaceWebKitRendererBindsPartitionDataStore() {
+        let tab = Tab(spec: TabSpec(engine: .webkit, partition: "iso-switch", persistent: false))
+        let isolated = WKWebsiteDataStore.nonPersistent()
+        XCTAssertTrue(tab.renderer.websiteDataStore !== isolated)
+        tab.replaceWebKitRenderer(with: isolated)
+        XCTAssertTrue(tab.renderer.websiteDataStore === isolated)
+        XCTAssertEqual(tab.renderer.partition, "iso-switch")
+        XCTAssertEqual(tab.renderer.downloadTabId, tab.id.uuidString)
     }
 }
