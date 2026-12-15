@@ -29,6 +29,14 @@ struct NetworkInspectorView: View {
         store.entries.enumerated().filter { filter.matches($0.element) }
     }
 
+    /// The list's own selection, so a click or the arrow keys pick the request shown beside it.
+    private var selection: Binding<UUID?> {
+        Binding(
+            get: { store.selectedEntry?.id },
+            set: { id in store.selectedIndex = store.entries.firstIndex { $0.id == id } }
+        )
+    }
+
     private var header: some View {
         VStack(spacing: 12) {
             HStack(spacing: 12) {
@@ -71,21 +79,11 @@ struct NetworkInspectorView: View {
         if filteredEntries.isEmpty {
             NetworkRequestEmptyState(hasRequests: !store.entries.isEmpty)
         } else {
-            List(filteredEntries, id: \.element.id) { item in
-                Button {
-                    store.selectedIndex = item.offset
-                } label: {
-                    NetworkRequestRow(entry: item.element)
-                        .padding(.horizontal, 8)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .listRowInsets(EdgeInsets(top: 2, leading: 4, bottom: 2, trailing: 4))
-                .listRowBackground(
-                    RoundedRectangle(cornerRadius: 8)
-                        .fill(item.offset == store.selectedIndex ? Color.accentColor.opacity(0.18) : Color.clear)
-                )
+            List(filteredEntries, id: \.element.id, selection: selection) { item in
+                NetworkRequestRow(entry: item.element)
+                    .padding(.horizontal, 8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .listRowInsets(EdgeInsets(top: 2, leading: 4, bottom: 2, trailing: 4))
             }
             .listStyle(.inset)
             .accessibilityIdentifier("browser.network.list")

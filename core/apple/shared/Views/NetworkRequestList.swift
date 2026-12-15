@@ -85,12 +85,15 @@ struct NetworkRequestFilterMenus: View {
 /// One request in the list: what was asked for, where, and what came back.
 struct NetworkRequestRow: View {
     let entry: NetworkTrafficStore.TrafficEntry
+    /// A selected Mac row is filled with the accent colour, where the method and status colours
+    /// would not read; they give way to the row's own text colour there.
+    @Environment(\.backgroundProminence) private var prominence
 
     var body: some View {
         HStack(spacing: 12) {
             Text(entry.method)
                 .font(.caption.weight(.bold))
-                .foregroundColor(NetworkRequestPalette.method(entry.method))
+                .foregroundColor(prominence == .increased ? .primary : NetworkRequestPalette.method(entry.method))
                 .lineLimit(1)
                 .frame(width: 52, alignment: .leading)
             VStack(alignment: .leading, spacing: 2) {
@@ -108,7 +111,7 @@ struct NetworkRequestRow: View {
             VStack(alignment: .trailing, spacing: 2) {
                 Text(entry.statusCode > 0 ? String(entry.statusCode) : NetworkRequestFormat.missing)
                     .font(.subheadline.weight(.bold))
-                    .foregroundColor(NetworkRequestPalette.status(entry.statusCode))
+                    .foregroundColor(prominence == .increased ? .primary : NetworkRequestPalette.status(entry.statusCode))
                 Text(cost)
                     .font(.caption)
                     .foregroundColor(.secondary)
