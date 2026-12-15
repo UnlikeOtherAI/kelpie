@@ -36,7 +36,7 @@
 - Tabs remain pinned. Downward vertical wheel/trackpad scrolling inside the page hides navigation and favourites; the first upward scroll reveals them. Horizontal scrolling, popup scrolling and other windows do not affect this state. Navigation, Home, reload and tab selection also reveal the rows.
 - Chromium keeps a single live tab title and close-window action, while WebKit supports the tab strip and new-tab control. The mockup website and avatar are not application content.
 - The toolbar bookmarks, history, network, and settings buttons open native macOS sheets instead of leaving those actions as placeholders.
-- The macOS bookmarks, history, and network sheets use explicit full-row hit targets. The network sheet is 1000 by 640 points: a title row with Clear and Done, an address filter with Method, Type and Source menus and a summary, then a 400-point request list beside the selected request. Settings and Paired Clients carry a title above their content.
+- The macOS bookmarks, history, and network sheets use explicit full-row hit targets. The network sheet is 1000 by 640 points: a title row with Clear and Done, an address filter with Method, Type and Source menus and a summary, then a 400-point request list beside the selected request. A click or the arrow keys select a request. Settings and Paired Clients carry a title above their content.
 - iOS and Android show the same request list and request detail (see [Network Inspector](../functionality.md#network-inspector)); the page document is recorded in the inspector, and the filters are compact menus rather than a strip of category chips.
 - `Settings…` (Command-comma) in the app menu opens the Settings sheet. File has one New Window item.
 
