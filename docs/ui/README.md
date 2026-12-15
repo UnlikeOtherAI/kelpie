@@ -148,7 +148,7 @@ that disappears when empty. Native GTK controls retain keyboard and IME input.
 Tabs support favicons, names, close controls, overflow, isolated storage markers,
 Ctrl+T/W/Tab/Shift+Tab and Ctrl+Shift+N. New tabs focus the address field. Right-click the plus for both creation
 options. When the strip fills, the list button shows tab titles and isolation
-status. Reload switches to Stop during a load. Ctrl+D saves the page.
+status. Reload switches to Stop during a load. The whole button stays clickable as the icon changes. Ctrl+D saves the page.
 
 Settings includes Home, Isolate every new tab, user agent, trusted computers
 and [Local AI](../api/local-gguf.md#linux-chromium). Ctrl+H opens History

@@ -133,7 +133,7 @@ target_compile_definitions(kelpie-linux
     KELPIE_LINUX_HAS_GTK=${KELPIE_LINUX_HAS_GTK}
     KELPIE_LINUX_HAS_FONTCONFIG=${KELPIE_LINUX_HAS_FONTCONFIG}
     KELPIE_LINUX_HAS_CEF=${KELPIE_LINUX_HAS_CEF}
-    KELPIE_LINUX_VERSION="0.2.25"
+    KELPIE_LINUX_VERSION="0.2.26"
 )
 
 if(KELPIE_LINUX_HAS_CEF)
@@ -207,6 +207,14 @@ add_subdirectory("${KELPIE_NATIVE_ROOT}/desktop-sync" "${CMAKE_BINARY_DIR}/deskt
 target_link_libraries(kelpie-linux PRIVATE kelpie_desktop_account kelpie_desktop_connect kelpie_desktop_sync)
 target_sources(kelpie-linux PRIVATE src/profile_session.cpp)
 if(BUILD_TESTING)
+  if(KELPIE_LINUX_HAS_GTK)
+    add_executable(linux_chrome_icon_test tests/chrome_icon_test.cpp src/chrome_icons.cpp)
+    target_include_directories(linux_chrome_icon_test PRIVATE src)
+    target_compile_definitions(linux_chrome_icon_test PRIVATE KELPIE_LINUX_HAS_GTK=1)
+    target_link_libraries(linux_chrome_icon_test PRIVATE PkgConfig::GTK3)
+    add_test(NAME linux_chrome_icon_test COMMAND linux_chrome_icon_test)
+    set_tests_properties(linux_chrome_icon_test PROPERTIES SKIP_RETURN_CODE 77)
+  endif()
   add_executable(linux_standalone_instance_test tests/standalone_instance_test.cpp)
   target_include_directories(linux_standalone_instance_test PRIVATE src)
   target_compile_options(linux_standalone_instance_test PRIVATE -UNDEBUG)
