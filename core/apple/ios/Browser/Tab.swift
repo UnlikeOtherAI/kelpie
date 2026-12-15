@@ -52,6 +52,9 @@ final class BrowserTab: ObservableObject, Identifiable {
         !url.isEmpty && url != "about:blank"
     }
 
+    /// Width over height of the tallest preview, and of the tallest card that shows one.
+    static let tallestPreview: CGFloat = 0.7
+
     /// A bounded thumbnail captured only while this tab is on screen.
     func capturePreview() {
         guard webView.window != nil, webView.bounds.width > 0, !isStartPage else { return }
@@ -61,7 +64,7 @@ final class BrowserTab: ObservableObject, Identifiable {
         let configuration = WKSnapshotConfiguration()
         configuration.snapshotWidth = 260
         configuration.rect = CGRect(origin: .zero, size: CGSize(
-            width: webView.bounds.width, height: min(webView.bounds.height, webView.bounds.width / 0.7)
+            width: webView.bounds.width, height: min(webView.bounds.height, webView.bounds.width / Self.tallestPreview)
         ))
         webView.takeSnapshot(with: configuration) { [weak self] image, _ in
             guard let self, self.previewRequest == request, self.webView.url == url else { return }

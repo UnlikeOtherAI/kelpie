@@ -14,8 +14,10 @@
 The iOS and Android shells use a persistent top tab strip on tablets and a
 collapsing bottom address toolbar on phones and tablets. The tab overview opens
 through Tabs in More, and on phones through an upward address drag too. A phone
-shows two tall cards across. A tablet shows as many cards as fit, each at least
-220 points/dp wide and 4:3, the shape of the page it pictures. Tabs
+shows two cards across. A tablet shows as many as fit, each at least 220
+points/dp wide. A card's picture has the shape of the page area it was taken
+from, between 0.7 and 2 times as wide as it is tall, so a wide page is not cut
+down to a tall card. Tabs
 can be selected, closed with their close button, or dismissed horizontally.
 Previews stay in memory, with a maximum of 12; restored pages use a title/domain
 placeholder until viewed.

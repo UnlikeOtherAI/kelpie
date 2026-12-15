@@ -47,6 +47,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.kelpie.browser.browser.BrowserTab
+import com.kelpie.browser.browser.TALLEST_PREVIEW
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -59,11 +60,14 @@ internal fun BrowserTabOverview(
     onAdd: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    // Every card's picture has the shape of the page area the pictures were taken from, so a wide
+    // page is not cut down to a tall card. A phone held upright keeps the tallest shape.
+    val page = tabs.firstOrNull { it.id == activeId }?.webView
+    val pictureRatio = if (page != null && page.height > 0) (page.width.toFloat() / page.height).coerceIn(TALLEST_PREVIEW, 2f) else TALLEST_PREVIEW
     Column(Modifier.fillMaxWidth().fillMaxHeight(0.95f)) {
         SheetHeader(if (tabs.size == 1) "1 Tab" else "${tabs.size} Tabs", onDone = onDismiss)
         BoxWithConstraints(Modifier.weight(1f)) {
-            // A phone shows two tall cards across. A wide screen shows as many cards as fit at about
-            // that size, shaped like the wide page they picture.
+            // A phone shows two cards across. A wide screen shows as many as fit at about that size.
             val wide = maxWidth >= WideOverviewWidth
             LazyVerticalGrid(
                 columns = if (wide) GridCells.Adaptive(220.dp) else GridCells.Fixed(2),
@@ -73,7 +77,7 @@ internal fun BrowserTabOverview(
                 verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
                 items(tabs, key = { it.id }) { tab ->
-                    TabPreview(tab, if (wide) 4f / 3f else 0.7f, tab.id == activeId, { onSelect(tab.id) }, { onClose(tab.id) })
+                    TabPreview(tab, pictureRatio, tab.id == activeId, { onSelect(tab.id) }, { onClose(tab.id) })
                 }
             }
         }

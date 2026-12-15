@@ -587,8 +587,9 @@ top tab strip with a left-side plus button, neutral grey inactive tabs, and a
 page-coloured selected tab. Every tab can close, including the final tab, which
 creates a replacement. The tab overview opens through More, and on phones through
 an upward address drag too, with in-memory previews, close buttons and horizontal
-swipe dismissal. It has two columns on a phone; a tablet fits as many 4:3 cards
-as its width allows. More also retains bookmarks, history, sharing, external-browser
+swipe dismissal. It has two columns on a phone; a tablet fits as many cards as
+its width allows. Each card pictures its page in the page area's own shape.
+More also retains bookmarks, history, sharing, external-browser
 page sign-in, AI, inspectors, tablet viewport presets, settings and welcome help.
 Android's URL field retains inline history completion and reload/stop.
 Android preserves live tabs during resizing and orientation changes. Its network
@@ -785,7 +786,7 @@ transition as Mac; inactive tabs and the strip remain neutral grey.
 iPhone opens a two-column tab overview by dragging upward on the bottom address
 bar, or selecting Tabs in More. Tap a preview to switch; swipe a card sideways
 or use its close button to close it. Closing the last tab creates a start tab.
-On iPad, Tabs in More opens the same overview with as many 4:3 cards across as fit.
+On iPad, Tabs in More opens the same overview with as many cards across as fit.
 
 The native bottom toolbar provides Back, Forward, address/reload and More.
 Wide tablets show Share, Bookmarks, the account control and the 3D inspector cube directly. On phones and narrow tablet windows, More holds the account control and a labeled `3D inspector` row directly above `Network inspector`. More also holds Bookmarks, History, AI, viewport presets and Settings. Narrow phones put Share in More. Scrolling down shrinks the toolbar to a small domain capsule;
