@@ -62,6 +62,7 @@ final class HistoryStore: ObservableObject {
     }
 
     func clear() {
+        AddressSync.shared.clear()
         kelpie_history_store_clear(handle)
         clearGeneration += 1
         persistAndRefresh()

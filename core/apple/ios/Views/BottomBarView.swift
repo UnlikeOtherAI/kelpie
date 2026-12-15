@@ -31,11 +31,10 @@ struct BottomBarView<MoreContent: View>: View {
     @Binding var isEditing: Bool
     @ViewBuilder let moreContent: ((() -> Void)?) -> MoreContent
 
-    @State private var urlText = ""
     @ObservedObject private var account = UOAAccount.shared
     @AppStorage("enable3DInspector", store: KelpieStorage.defaults)
     private var is3DInspectorEnabled = FeatureFlags.is3DInspectorEnabled
-    @FocusState private var addressFocused: Bool
+    @State private var addressFocused = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var show3DInspector: Bool { is3DInspectorEnabled || is3DInspectorActive }
@@ -79,14 +78,9 @@ struct BottomBarView<MoreContent: View>: View {
         } message: {
             Text(account.error ?? "")
         }
-        .onAppear { urlText = browserState.currentURL }
-        .onChange(of: browserState.currentURL) { value in
-            if !addressFocused { urlText = value }
-        }
         .onChange(of: addressFocused) { focused in
             isEditing = focused
             if focused {
-                urlText = browserState.currentURL
                 isCollapsed = false
             }
         }
@@ -106,7 +100,6 @@ struct BottomBarView<MoreContent: View>: View {
             if addressFocused {
                 Button("Cancel") {
                     addressFocused = false
-                    urlText = browserState.currentURL
                 }
                 .frame(width: 64, height: 44)
             } else {
@@ -180,28 +173,17 @@ struct BottomBarView<MoreContent: View>: View {
                     .frame(width: compact ? 0 : 12)
                     .opacity(compact ? 0 : 1)
             }
-            TextField("Search or enter address", text: $urlText)
-                .font(.system(size: 14))
-                .foregroundStyle(addressFocused ? Color.primary : .clear)
-                .overlay {
-                    Text(browserDomain(browserState.currentURL))
-                        .font(.system(size: 14))
-                        .lineLimit(1)
-                        .opacity(addressFocused || browserState.currentURL.isEmpty ? 0 : 1)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                }
-                .scaleEffect(compact ? 12.0 / 14.0 : 1)
-                .multilineTextAlignment(addressFocused ? .leading : .center)
-                .allowsHitTesting(!compact)
-                .accessibilityHidden(compact)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .keyboardType(.URL)
-                .submitLabel(.go)
-                .focused($addressFocused)
-                .accessibilityIdentifier("browser.url.field")
-                .onSubmit(navigate)
+            MobileAddressField(
+                currentURL: browserState.currentURL,
+                placeholder: "Search or enter address",
+                fontSize: 14,
+                displaysDomain: true,
+                isFocused: $addressFocused,
+                onNavigate: onNavigate
+            )
+            .scaleEffect(compact ? 12.0 / 14.0 : 1)
+            .allowsHitTesting(!compact)
+            .accessibilityHidden(compact)
             if !addressFocused {
                 Button(action: onReload) {
                     Image(systemName: browserState.isLoading ? "xmark" : "arrow.clockwise")
@@ -228,11 +210,14 @@ struct BottomBarView<MoreContent: View>: View {
         }
         .overlay {
             if compact {
-                Button { isCollapsed = false } label: {
+                Button {
+                    isCollapsed = false
+                    addressFocused = true
+                } label: {
                     Color.clear.frame(height: 44).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Expand address bar, \(browserDomain(browserState.currentURL))")
+                .accessibilityLabel("Edit address, \(browserDomain(browserState.currentURL))")
                 .accessibilityIdentifier("browser.bottom-bar.collapsed")
                 .transition(.identity)
             }
@@ -243,12 +228,6 @@ struct BottomBarView<MoreContent: View>: View {
             })
         }
         .accessibilityAction(named: "Show tabs", onShowTabs)
-    }
-
-    private func navigate() {
-        guard let value = AddressInput.resolve(urlText) else { return }
-        addressFocused = false
-        onNavigate(value)
     }
 }
 

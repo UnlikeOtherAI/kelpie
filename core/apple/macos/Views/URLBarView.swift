@@ -36,6 +36,7 @@ struct URLBarView: View {
     @State var showTools = false
     @State private var showHistory = false
     @ObservedObject private var downloads = DownloadStore.shared
+    @ObservedObject private var addressSync = AddressSync.shared
     @State private var showDownloads = false
     @State private var urlText = ""
     @State private var isAddressFieldFocused = false
@@ -148,6 +149,7 @@ struct URLBarView: View {
         .onChange(of: browserState.currentURL) { _, _ in if !isAddressFieldFocused || urlText.isEmpty { syncAddress() } }
         .onChange(of: isStartPage) { _, _ in syncAddress() }
         .onChange(of: addressFocusRequested) { _, requested in if requested { syncAddress() } }
+        .onChange(of: isAddressFieldFocused) { _, focused in if focused { addressSync.requestSync() } }
     }
 
     private func syncAddress() { urlText = isStartPage ? "" : browserState.currentURL }
@@ -210,7 +212,7 @@ struct URLBarView: View {
                 .foregroundStyle(isSecurePage ? Color.green : Color(nsColor: appearance.palette.foreground.color.withAlphaComponent(0.7)))
 
             ZStack(alignment: .leading) {
-                if let suffix = inlineCompletionSuffix {
+                if let suffix = completion?.suffix {
                     HStack(spacing: 0) {
                         Text(verbatim: urlText)
                             .hidden()
@@ -259,66 +261,15 @@ struct URLBarView: View {
     }
 
     private func navigate() {
-        guard let url = AddressInput.resolve(resolvedNavigationText()) else { return }
+        guard let url = completion?.url ?? AddressInput.resolve(urlText) else { return }
+        addressSync.record(input: urlText.trimmingCharacters(in: .whitespacesAndNewlines), resolved: url)
         isAddressFieldFocused = false
         onNavigate(url)
     }
 
-    private var inlineCompletionSuffix: String? {
-        let trimmedInput = urlText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard isAddressFieldFocused,
-              let display = inlineCompletionDisplay(for: trimmedInput),
-              display.count > trimmedInput.count
-        else {
-            return nil
-        }
-        return String(display.dropFirst(trimmedInput.count))
-    }
-
-    private func resolvedNavigationText() -> String {
-        let trimmedInput = urlText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedInput.isEmpty else { return trimmedInput }
-        return HistoryStore.shared.bestURLCompletion(for: trimmedInput) ?? trimmedInput
-    }
-
-    private func inlineCompletionDisplay(for input: String) -> String? {
-        guard !input.isEmpty,
-              let fullCompletion = HistoryStore.shared.bestURLCompletion(for: input)
-        else {
-            return nil
-        }
-
-        return completionDisplayCandidates(for: fullCompletion, input: input)
-            .first { candidate in
-                candidate.count > input.count &&
-                    candidate.lowercased().hasPrefix(input.lowercased())
-            }
-    }
-
-    private func completionDisplayCandidates(for fullCompletion: String, input: String) -> [String] {
-        if startsWithScheme(input) {
-            return [fullCompletion]
-        }
-
-        let withoutScheme = stripScheme(from: fullCompletion)
-        let withoutWww = stripLeadingWww(from: withoutScheme)
-        return [withoutWww, withoutScheme, fullCompletion].reduce(into: [String]()) { result, candidate in
-            guard !result.contains(candidate) else { return }
-            result.append(candidate)
-        }
-    }
-
-    private func startsWithScheme(_ value: String) -> Bool {
-        let lowered = value.lowercased()
-        return lowered.hasPrefix("http://") || lowered.hasPrefix("https://")
-    }
-
-    private func stripScheme(from value: String) -> String {
-        guard let range = value.range(of: "://") else { return value }
-        return String(value[range.upperBound...])
-    }
-
-    private func stripLeadingWww(from value: String) -> String {
-        value.lowercased().hasPrefix("www.") ? String(value.dropFirst(4)) : value
+    private var completion: AddressCompletion? {
+        guard isAddressFieldFocused, urlText != browserState.currentURL else { return nil }
+        return AddressCompletion(input: urlText, url: HistoryStore.shared.bestURLCompletion(for: urlText))
+            ?? addressSync.suggestions.completion(for: urlText)
     }
 }
