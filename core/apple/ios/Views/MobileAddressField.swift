@@ -14,14 +14,14 @@ struct MobileAddressField: View {
     @State private var text = ""
     @State private var canComplete = false
 
-    private var completion: AddressCompletion? {
-        guard isFocused, canComplete, text != currentURL else { return nil }
-        return AddressCompletion(input: text, url: history.bestURLCompletion(for: text))
-            ?? addressSync.suggestions.completion(for: text)
+    private func completion(for input: String, eligible: Bool) -> AddressCompletion? {
+        guard eligible, input != currentURL else { return nil }
+        return AddressCompletion(input: input, url: history.bestURLCompletion(for: input))
+            ?? addressSync.suggestions.completion(for: input)
     }
 
     var body: some View {
-        let suggestion = completion
+        let suggestion = completion(for: text, eligible: isFocused && canComplete)
         ZStack(alignment: .leading) {
             if let suggestion {
                 let prefix = Text(verbatim: text).foregroundColor(.clear)
@@ -39,9 +39,10 @@ struct MobileAddressField: View {
                 placeholder: placeholder,
                 fontSize: fontSize,
                 displaysDomain: displaysDomain,
-                onSubmit: {
-                    guard let url = suggestion?.url ?? AddressInput.resolve(text) else { return }
-                    addressSync.record(input: text.trimmingCharacters(in: .whitespacesAndNewlines), resolved: url)
+                onSubmit: { input, eligible in
+                    let accepted = completion(for: input, eligible: eligible)
+                    guard let url = accepted?.url ?? AddressInput.resolve(input) else { return }
+                    addressSync.record(input: input.trimmingCharacters(in: .whitespacesAndNewlines), resolved: url)
                     isFocused = false
                     onNavigate(url)
                 }
@@ -78,7 +79,7 @@ private struct AddressEditor: UIViewRepresentable {
     let placeholder: String
     let fontSize: CGFloat
     let displaysDomain: Bool
-    let onSubmit: () -> Void
+    let onSubmit: (String, Bool) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -137,22 +138,22 @@ private struct AddressEditor: UIViewRepresentable {
 
         func textFieldDidChangeSelection(_ field: UITextField) {
             guard field.isFirstResponder, parent.isFocused else { return }
-            updateCompletionEligibility(field)
+            parent.canComplete = canComplete(field)
         }
 
         @objc func editingChanged(_ field: UITextField) {
             parent.text = field.text ?? ""
-            updateCompletionEligibility(field)
+            parent.canComplete = canComplete(field)
         }
 
-        private func updateCompletionEligibility(_ field: UITextField) {
-            let selection = field.selectedTextRange
-            let atEnd = selection.map { field.compare($0.end, to: field.endOfDocument) == .orderedSame } ?? false
-            parent.canComplete = field.markedTextRange == nil && selection?.isEmpty == true && atEnd
+        private func canComplete(_ field: UITextField) -> Bool {
+            guard field.markedTextRange == nil, let selection = field.selectedTextRange else { return false }
+            return selection.isEmpty && field.compare(selection.end, to: field.endOfDocument) == .orderedSame
         }
 
         func textFieldShouldReturn(_ field: UITextField) -> Bool {
-            parent.onSubmit()
+            // Return can arrive before SwiftUI has rendered the latest edit.
+            parent.onSubmit(field.text ?? "", canComplete(field))
             return false
         }
     }

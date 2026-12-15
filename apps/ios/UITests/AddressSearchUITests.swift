@@ -27,24 +27,33 @@ final class AddressSearchUITests: XCTestCase {
     }
 
     @MainActor
-    func testAddressBarCompletesPreviouslyVisitedAddress() {
+    func testAddressBarCompletesPreviouslyEnteredAddress() {
         continueAfterFailure = false
         let app = XCUIApplication()
-        let url = "https://www.example.com/"
-        let history = """
-        [{"id":"58D3B7CA-5774-4306-B8D4-5B178F082B17","url":"\(url)",
-          "title":"Example Domain","timestamp":"2026-01-01T00:00:00Z"}]
-        """
+        let url = "https://example.com/"
         app.launchArguments = [
             "-hideWelcomeCard", "YES", "-sessionTabsV2", "<>", "-sessionTabURLs", "()",
-            "-homeURL", "about:blank", "-kelpie_history", history
+            "-homeURL", "about:blank", "-kelpie_history", "[]"
         ]
         app.launch()
         let field = app.textFields["browser.url.field"]
         XCTAssertTrue(field.waitForExistence(timeout: 15))
         field.tap()
+        field.typeText(url + "\n")
+        assertAddress(url, field)
+        field.tap()
+        field.typeText("about:blank\n")
+        assertAddress("about:blank", field)
+        field.tap()
         field.typeText("examp\n")
-        expectation(for: NSPredicate(format: "value == %@", url), evaluatedWith: field)
-        waitForExpectations(timeout: 20)
+        assertAddress(url, field)
+    }
+
+    @MainActor
+    private func assertAddress(_ url: String, _ field: XCUIElement, line: UInt = #line) {
+        let arrived = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", url), object: field)
+        if XCTWaiter.wait(for: [arrived], timeout: 20) != .completed {
+            XCTAssertEqual(field.value as? String, url, line: line)
+        }
     }
 }
