@@ -257,3 +257,16 @@ the same places.
 ## Favourites
 
 The bookmarks entry opens Favourites as a full-screen tree on narrow windows and a left drawer at 600 points/dp or wider. iOS and Android mirror the same actions and hierarchy. Expand folders, drag the handle to reorder/nest (row edges insert before/after; the middle of a folder nests), or use Move to choose a folder and sibling position. Top Level is an explicit root drop target. Edit changes the name and page URL. New Folder and Add Current Page are available globally and inside folders. Remove confirms folder contents; Undo Remove restores the removed subtree. Sync errors remain on this surface. A phone closes the screen when opening a page; a tablet leaves the drawer open.
+
+## Screen tour
+
+`apps/ios/UITests/ScreenTourUITests.swift` opens every screen and panel on the
+simulator it runs on and attaches a numbered screenshot of each to the test
+result: the page, the collapsed bar, address editing, More, the tab overview,
+Favourites, History, the network inspector and one request, AI, the welcome
+card, every Settings page and Paired Clients, then dark mode, landscape on a
+phone and the start page. Run `KelpieUITests/ScreenTourUITests` on an iPhone
+and an iPad simulator to review the layout of the whole app, and export the
+pictures with `xcrun xcresulttool export attachments`. The tour loads its own
+page unless `TEST_RUNNER_KELPIE_TOUR_URL` names another. Android has no
+equivalent yet.
