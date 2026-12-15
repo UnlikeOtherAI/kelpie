@@ -84,6 +84,7 @@ let kelpieTests = Target.target(
         .glob("Tests/**/*.swift"),
         .glob("../macos/Tests/UOAAccountTests.swift"),
         .glob("../macos/Tests/NetworkTrafficStoreTests.swift"),
+        .glob("../macos/Tests/NetworkRequestFormatTests.swift"),
         .glob("../macos/Tests/FavouritesTreeTests.swift"),
         .glob("../macos/Tests/UOASessionTests.swift"),
         .glob("../macos/Tests/HostSessionTests.swift"),
