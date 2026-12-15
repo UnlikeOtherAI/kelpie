@@ -2,12 +2,35 @@
 #include "downloads_popover.h"
 
 #include <string_view>
+#include "kelpie/address_input.h"
 #include "linux_app.h"
 #include "ui_theme.h"
 #if KELPIE_LINUX_HAS_GTK
 #include <gtk/gtk.h>
 #endif
 namespace kelpie::linuxapp {
+#if KELPIE_LINUX_HAS_GTK
+namespace {
+enum { kDisplayAddress, kCanonicalAddress, kCompletionColumnCount };
+
+void AppendCompletion(GtkListStore* store, const std::string& display, const std::string& url) {
+  GtkTreeIter row;
+  gtk_list_store_insert_with_values(store, &row, -1,
+                                    kDisplayAddress, display.c_str(),
+                                    kCanonicalAddress, url.c_str(), -1);
+}
+
+void AppendUrlCompletions(GtkListStore* store, const std::string& url) {
+  AppendCompletion(store, url, url);
+  if (!url.starts_with("https://") && !url.starts_with("http://")) return;
+  const auto address = url.substr(url.find("://") + 3);
+  if (ResolveAddressInput(address) != "https://" + address) return;
+  AppendCompletion(store, address, url);
+  if (address.starts_with("www.")) AppendCompletion(store, address.substr(4), url);
+}
+}  // namespace
+#endif
+
 UrlBar::UrlBar(LinuxApp& app):app_(app) {
 #if KELPIE_LINUX_HAS_GTK
   root_=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,8);
@@ -89,6 +112,11 @@ UrlBar::UrlBar(LinuxApp& app):app_(app) {
   g_signal_connect_swapped(reload_button_,"clicked",G_CALLBACK(+[](LinuxApp* a){a->Reload();}),&app_);
   g_signal_connect_swapped(home,"clicked",G_CALLBACK(+[](LinuxApp* a){a->Navigate(a->HomeUrl());}),&app_);
   g_signal_connect_swapped(star,"clicked",G_CALLBACK(+[](LinuxApp* a){a->AddBookmark(a->CurrentTitle(),a->CurrentUrl());}),&app_);
+  g_signal_connect(entry_, "button-press-event", G_CALLBACK(+[](GtkWidget* entry, GdkEventButton* event, gpointer raw) -> gboolean {
+    if (event->type != GDK_BUTTON_PRESS || event->button != GDK_BUTTON_PRIMARY || gtk_widget_has_focus(entry)) return FALSE;
+    static_cast<UrlBar*>(raw)->Focus();
+    return TRUE;
+  }), this);
   g_signal_connect(entry_,"focus-in-event",G_CALLBACK(+[](GtkWidget*,GdkEventFocus*,gpointer raw)->gboolean {
     static_cast<UrlBar*>(raw)->editing_=true; return FALSE;
   }),this);
@@ -96,11 +124,39 @@ UrlBar::UrlBar(LinuxApp& app):app_(app) {
     auto* self=static_cast<UrlBar*>(raw); self->editing_=false; self->Sync(); return FALSE;
   }),this);
   g_signal_connect(entry_,"activate",G_CALLBACK(+[](GtkEntry* entry,gpointer raw) {
-    auto* self=static_cast<UrlBar*>(raw); self->editing_=false; self->app_.Navigate(gtk_entry_get_text(entry));
+    auto* self = static_cast<UrlBar*>(raw);
+    std::string address = gtk_entry_get_text(entry);
+    self->editing_ = false;
+    if (address != self->app_.CurrentUrl()) {
+      auto* model = GTK_TREE_MODEL(self->completion_);
+      GtkTreeIter row;
+      for (gboolean valid = gtk_tree_model_get_iter_first(model, &row); valid; valid = gtk_tree_model_iter_next(model, &row)) {
+        gchar* display = nullptr;
+        gtk_tree_model_get(model, &row, kDisplayAddress, &display, -1);
+        const bool matches = address == display;
+        g_free(display);
+        if (!matches) continue;
+        gchar* url = nullptr;
+        gtk_tree_model_get(model, &row, kCanonicalAddress, &url, -1);
+        address = url;
+        g_free(url);
+        break;
+      }
+    }
+    self->app_.Navigate(address);
   }),this);
-  completion_=gtk_list_store_new(1,G_TYPE_STRING);
+  completion_=gtk_list_store_new(kCompletionColumnCount,G_TYPE_STRING,G_TYPE_STRING);
   auto* completion=gtk_entry_completion_new(); gtk_entry_completion_set_model(completion,GTK_TREE_MODEL(completion_));
-  gtk_entry_completion_set_text_column(completion,0); gtk_entry_completion_set_inline_completion(completion,TRUE);
+  gtk_entry_completion_set_text_column(completion,kDisplayAddress); gtk_entry_completion_set_inline_completion(completion,TRUE);
+  g_signal_connect(completion, "match-selected", G_CALLBACK(+[](GtkEntryCompletion* source, GtkTreeModel* model, GtkTreeIter* row, gpointer) -> gboolean {
+    gchar* url = nullptr;
+    gtk_tree_model_get(model, row, kCanonicalAddress, &url, -1);
+    auto* entry = GTK_ENTRY(gtk_entry_completion_get_entry(source));
+    gtk_entry_set_text(entry, url);
+    gtk_editable_set_position(GTK_EDITABLE(entry), -1);
+    g_free(url);
+    return TRUE;
+  }), nullptr);
   gtk_entry_set_completion(GTK_ENTRY(entry_),completion); g_object_unref(completion); g_object_unref(completion_);
 #endif
 }
@@ -146,7 +202,7 @@ void UrlBar::Sync() {
     auto history=nlohmann::json::parse(app_.HistoryJson(),nullptr,false);
     if(history.is_array()) for(const auto& item:history) {
       auto address=item.value("url",""); if(address.empty())continue;
-      GtkTreeIter iter; gtk_list_store_append(completion_,&iter); gtk_list_store_set(completion_,&iter,0,address.c_str(),-1);
+      AppendUrlCompletions(completion_, address);
     }
   }
   const auto account=app_.AccountState();

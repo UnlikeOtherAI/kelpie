@@ -471,7 +471,26 @@ Purpose-built methods that return semantic data instead of raw HTML:
 
 When those semantic methods are not enough, Kelpie also provides an annotated screenshot workflow: the app returns a screenshot plus numbered interactive elements, and the LLM can act on those indices with `click-annotation` or `fill-annotation` instead of guessing raw coordinates.
 
-## Address-bar search
+## Address-bar autocomplete and search
+
+The first tap or click into a populated address bar selects the whole URL so
+you can replace it immediately. Once you are editing, tap again to move the
+cursor. As you type, Kelpie suggests matching addresses from this browser's
+history. You can start with the hostname, including for URLs stored with
+`https://` or `www.`.
+
+Open **History → Sync addresses** to bring typed address suggestions to your other devices. On
+iPhone, iPad and Mac, choose the same writable folder in your iCloud Drive. Kelpie creates
+`Kelpie Apple Addresses.json` in that folder. On Android, create `Kelpie Android Addresses.json`
+in Google Drive on your first device and open the same file on your other Android devices.
+Kelpie refreshes the file when you use the address bar or open History.
+
+The files belong to you and use your own storage account. Apple and Android use independent
+files. Kelpie shares submitted HTTP and HTTPS addresses, omitting usernames, passwords,
+query strings and fragments. Search terms and addresses visited by clicking a link stay in
+local history. **Clear** removes suggestions from the linked file on the next successful
+sync. **Disconnect address sync** removes that device's access and leaves the file in your Drive.
+Windows and Linux use local history for suggestions.
 
 On Windows, macOS, Linux, iOS and Android, entering a word such as `GitHub` or a
 phrase opens a Google search. Search queries preserve Unicode and punctuation.
