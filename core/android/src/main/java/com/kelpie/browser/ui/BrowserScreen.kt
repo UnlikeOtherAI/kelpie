@@ -6,17 +6,18 @@ import android.webkit.WebView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.foundation.layout.windowInsetsBottomHeight
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -29,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalView
@@ -50,7 +52,6 @@ import com.kelpie.browser.network.PairApprovalCoordinator
 import com.kelpie.browser.network.Router
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BrowserScreen(
     deviceInfo: DeviceInfo,
@@ -58,11 +59,11 @@ fun BrowserScreen(
     handlerContext: HandlerContext,
     scriptPlaybackState: ScriptPlaybackState,
     activity: Activity,
-    isServerRunning: Boolean,
-    isMDNSAdvertising: Boolean,
+    isServerRunning: () -> Boolean,
+    isMDNSAdvertising: () -> Boolean,
     pairingCoordinator: PairApprovalCoordinator,
 ) {
-    var showPairedClients by remember { mutableStateOf(false) }
+    val panels = remember { BrowserPanelState() }
     val browserState = remember { BrowserState() }
     val context = LocalContext.current
     val tabStore = remember { TabStore(context, handlerContext, browserState) }
@@ -74,12 +75,6 @@ fun BrowserScreen(
     val canGoForward by browserState.canGoForward.collectAsState()
     val progress by browserState.progress.collectAsState()
     val pageTitle by browserState.pageTitle.collectAsState()
-    var showSettings by remember { mutableStateOf(false) }
-    var showBookmarks by remember { mutableStateOf(false) }
-    var showDownloads by remember { mutableStateOf(false) }
-    var showHistory by remember { mutableStateOf(false) }
-    var showNetworkInspector by remember { mutableStateOf(false) }
-    var showAI by remember { mutableStateOf(false) }
     val composeView = LocalView.current
     val isTablet = remember(context) { context.isTabletDevice() }
     val coroutineScope = rememberCoroutineScope()
@@ -93,7 +88,6 @@ fun BrowserScreen(
     val isScriptRecording by scriptPlaybackState.isRecording.collectAsState()
     var inspectorMode by remember { mutableStateOf("rotate") }
     val keyboardObserver = remember(composeView.rootView) { KeyboardObserver(composeView.rootView) }
-    var showTabOverview by remember { mutableStateOf(false) }
     val sampler =
         remember(activity) {
             com.kelpie.browser.browser
@@ -101,9 +95,12 @@ fun BrowserScreen(
         }
     val activeTab = tabs.firstOrNull { it.id == activeTabId }
     val pageColor = Color(activeTab?.chromeColor ?: -1)
-    LaunchedEffect(activeTabId, currentUrl, isLoading) {
+    val welcomeVisible = !isScriptRecording && showWelcome && (forceShowWelcome || shouldShowWelcome(context))
+    // The colour is read from the window, so the welcome card's dimming would tint it.
+    // Sampling waits for the card to go and runs again once it has.
+    LaunchedEffect(activeTabId, currentUrl, isLoading, welcomeVisible) {
         sampler.cancel()
-        if (!isLoading) activeTab?.let(sampler::request)
+        if (!isLoading && !welcomeVisible) activeTab?.let(sampler::request)
     }
     DisposableEffect(sampler) { onDispose { sampler.cancel() } }
     var bottomBarCollapsed by remember { mutableStateOf(false) }
@@ -112,8 +109,16 @@ fun BrowserScreen(
 
     fun showTabs() {
         tabStore.captureActivePreview()
-        showTabOverview = true
+        panels.tabOverview = true
         bottomBarCollapsed = false
+    }
+
+    // Every navigation a person starts, from the address field or from a panel.
+    fun navigate(url: String) {
+        NessieConnection.personInteracted()
+        tabStore.activeTab?.certificateWarning = null
+        tabStore.activeTab?.pendingNavigationUrl = url
+        webView?.loadUrl(url)
     }
 
     DisposableEffect(keyboardObserver) {
@@ -180,7 +185,20 @@ fun BrowserScreen(
         runCatching { handlerContext.evaluateJS(Snapshot3DBridge.RESET_VIEW_SCRIPT) }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    val toolbarColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f)
+    SystemBarIcons(activity, statusBarArea = pageColor, navigationBarArea = toolbarColor.compositeOver(pageColor))
+    // The page colour continues behind the status bar; the toolbar surface continues
+    // behind the navigation bar, so neither system bar sits on a bare window background.
+    Box(modifier = Modifier.fillMaxSize().background(pageColor)) {
+        if (!isScriptRecording) {
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .windowInsetsBottomHeight(WindowInsets.navigationBars)
+                    .background(toolbarColor),
+            )
+        }
         Column(
             modifier =
                 Modifier
@@ -226,13 +244,7 @@ fun BrowserScreen(
                     canGoBack = canGoBack,
                     canGoForward = canGoForward,
                     isCollapsed = bottomBarCollapsed,
-                    onNavigate = { url ->
-                        NessieConnection.personInteracted()
-                        tabStore.activeTab?.isStartPage = false
-                        tabStore.activeTab?.certificateWarning = null
-                        tabStore.activeTab?.pendingNavigationUrl = url
-                        webView?.loadUrl(url)
-                    },
+                    onNavigate = ::navigate,
                     onBack = {
                         NessieConnection.personInteracted()
                         webView?.goBack()
@@ -253,8 +265,8 @@ fun BrowserScreen(
                             webView?.reload()
                         }
                     },
-                    onBookmarks = { showBookmarks = true },
-                    onDownloads = { showDownloads = true },
+                    onBookmarks = { panels.bookmarks = true },
+                    onDownloads = { panels.downloads = true },
                     onShare = { sharePage(context, currentUrl) },
                     onShowTabs = ::showTabs,
                     onExpand = { bottomBarCollapsed = false },
@@ -272,11 +284,11 @@ fun BrowserScreen(
                                 forceShowWelcome = true
                                 showWelcome = true
                             },
-                            onSettings = { showSettings = true },
-                            onBookmarks = { showBookmarks = true },
-                            onHistory = { showHistory = true },
-                            onNetworkInspector = { showNetworkInspector = true },
-                            onAI = { showAI = true },
+                            onSettings = { panels.settings = true },
+                            onBookmarks = { panels.bookmarks = true },
+                            onHistory = { panels.history = true },
+                            onNetworkInspector = { panels.networkInspector = true },
+                            onAI = { panels.ai = true },
                             onSnapshot3D = onSnapshot3D,
                             is3DInspectorActive = isIn3DInspector,
                             showMobileViewportToggle = isTablet,
@@ -295,7 +307,7 @@ fun BrowserScreen(
             }
         }
 
-        if (!isScriptRecording && showWelcome && (forceShowWelcome || shouldShowWelcome(context))) {
+        if (welcomeVisible) {
             WelcomeCard(
                 onDismiss = {
                     showWelcome = false
@@ -357,142 +369,35 @@ fun BrowserScreen(
 
     LaunchedEffect(isScriptRecording) {
         if (isScriptRecording) {
-            showTabOverview = false
-            showSettings = false
-            showBookmarks = false
-            showHistory = false
-            showNetworkInspector = false
-            showAI = false
+            panels.closeAll()
             pendingWelcomeFromHelp = false
             forceShowWelcome = false
             showWelcome = false
         }
     }
 
-    if (showTabOverview && !isScriptRecording) {
-        ModalBottomSheet(onDismissRequest = { showTabOverview = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-            BrowserTabOverview(tabs, activeTabId, {
-                tabStore.selectTab(it)
-                showTabOverview = false
-            }, tabStore::closeTab, {
-                tabStore.addTab()
-                showTabOverview = false
-            }, { showTabOverview = false })
-        }
+    if (!isScriptRecording) {
+        BrowserPanels(
+            panels = panels,
+            tabStore = tabStore,
+            tabs = tabs,
+            activeTabId = activeTabId,
+            deviceInfo = deviceInfo,
+            status = LocalControlStatus(isServerRunning, isMDNSAdvertising),
+            pairingCoordinator = pairingCoordinator,
+            pageTitle = pageTitle,
+            currentUrl = currentUrl,
+            onNavigate = ::navigate,
+            onShowWelcome = { pendingWelcomeFromHelp = true },
+        )
     }
+    PanelRequests(handlerContext, panels)
 
-    if (showSettings) {
-        ModalBottomSheet(
-            onDismissRequest = { showSettings = false },
-            sheetState = rememberModalBottomSheetState(),
-        ) {
-            SettingsScreen(
-                deviceInfo = deviceInfo,
-                isServerRunning = isServerRunning,
-                isMDNSAdvertising = isMDNSAdvertising,
-                onShowWelcome = {
-                    showSettings = false
-                    pendingWelcomeFromHelp = true
-                },
-                onNavigate = { url ->
-                    showSettings = false
-                    webView?.loadUrl(url)
-                },
-                onShowPairedClients = {
-                    showSettings = false
-                    showPairedClients = true
-                },
-            )
-        }
-    }
-
-    if (showPairedClients) {
-        ModalBottomSheet(
-            onDismissRequest = { showPairedClients = false },
-            sheetState = rememberModalBottomSheetState(),
-        ) {
-            PairedClientsScreen(
-                coordinator = pairingCoordinator,
-                onBack = { showPairedClients = false },
-            )
-        }
-    }
-
-    PairingDialog(coordinator = pairingCoordinator)
-
-    LaunchedEffect(showSettings, pendingWelcomeFromHelp) {
-        if (!showSettings && pendingWelcomeFromHelp) {
+    LaunchedEffect(panels.settings, pendingWelcomeFromHelp) {
+        if (!panels.settings && pendingWelcomeFromHelp) {
             pendingWelcomeFromHelp = false
             forceShowWelcome = true
             showWelcome = true
-        }
-    }
-
-    if (showBookmarks) {
-        BookmarksSheet(
-            currentTitle = pageTitle,
-            currentUrl = currentUrl,
-            onNavigate = { url ->
-                NessieConnection.personInteracted()
-                webView?.loadUrl(url)
-            },
-            onDismiss = { showBookmarks = false },
-        )
-    }
-
-    if (showDownloads) DownloadsDialog { showDownloads = false }
-    if (showHistory) {
-        ModalBottomSheet(
-            onDismissRequest = { showHistory = false },
-            sheetState = rememberModalBottomSheetState(),
-        ) {
-            HistorySheet(
-                onNavigate = { url ->
-                    NessieConnection.personInteracted()
-                    webView?.loadUrl(url)
-                },
-                onDismiss = { showHistory = false },
-            )
-        }
-    }
-
-    if (showNetworkInspector) {
-        ModalBottomSheet(
-            onDismissRequest = { showNetworkInspector = false },
-            sheetState = rememberModalBottomSheetState(),
-        ) {
-            NetworkInspectorSheet(onDismiss = { showNetworkInspector = false })
-        }
-    }
-
-    if (showAI) {
-        ModalBottomSheet(
-            onDismissRequest = { showAI = false },
-            sheetState = rememberModalBottomSheetState(),
-        ) {
-            AIStatusSheet(onDismiss = { showAI = false })
-        }
-    }
-
-    // Observe programmatic panel requests from the HTTP API
-    val activePanel by handlerContext.activePanel.collectAsState()
-    LaunchedEffect(activePanel) {
-        val panel = activePanel ?: return@LaunchedEffect
-        handlerContext.clearPanel()
-        // Dismiss any open sheet first
-        showSettings = false
-        showBookmarks = false
-        showHistory = false
-        showNetworkInspector = false
-        showAI = false
-        // Brief delay for Compose to process dismissals
-        kotlinx.coroutines.delay(400)
-        when (panel) {
-            "history" -> showHistory = true
-            "bookmarks" -> showBookmarks = true
-            "network-inspector" -> showNetworkInspector = true
-            "settings" -> showSettings = true
-            "ai" -> showAI = true
         }
     }
 }

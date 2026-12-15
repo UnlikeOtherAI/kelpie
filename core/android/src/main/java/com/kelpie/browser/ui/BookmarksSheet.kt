@@ -135,10 +135,8 @@ private fun FavouritesTreeContent(
             }
         BookmarkStore.mutate(mutation)
     }
-    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onDismiss, modifier = Modifier.testTag("browser.bookmarks.done")) { Text("Done") }
-            Text("Favourites", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+    Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+        SheetHeader("Favourites", onDone = onDismiss, modifier = Modifier.padding(top = 8.dp), doneTag = "browser.bookmarks.done") {
             var addMenu by remember { mutableStateOf(false) }
             Box {
                 IconButton(onClick = { addMenu = true }) { Icon(Icons.Default.Add, "Add favourite or folder") }
@@ -158,115 +156,118 @@ private fun FavouritesTreeContent(
                 }
             }
         }
-        Text(
-            "Top Level",
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .padding(10.dp)
-                    .onGloballyPositioned { bounds["root"] = it.boundsInRoot() }
-                    .testTag("browser.bookmarks.root"),
-        )
-        LazyColumn(state = list, modifier = Modifier.weight(1f).onGloballyPositioned { listBounds = it.boundsInRoot() }) {
-            if (nodes.isEmpty()) item { Text("No favourites yet. Add a page or create a folder.", modifier = Modifier.padding(16.dp)) }
-            items(rows, key = { it.first.id }) { (node, depth) ->
-                DisposableEffect(node.id) { onDispose { bounds.remove(node.id) } }
-                var menu by remember { mutableStateOf(false) }
-                var handleOrigin by remember { mutableStateOf(Offset.Zero) }
-                val target = dragged != null && bounds[node.id]?.contains(point) == true
-                Row(
+        // The header keeps the panel gutter; the tree below keeps its own narrower one.
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Text(
+                "Top Level",
+                modifier =
                     Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 56.dp)
-                        .background(if (target) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface)
-                        .onGloballyPositioned { bounds[node.id] = it.boundsInRoot() }
-                        .padding(start = (minOf(depth, 8) * 16).dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .padding(10.dp)
+                        .onGloballyPositioned { bounds["root"] = it.boundsInRoot() }
+                        .testTag("browser.bookmarks.root"),
+            )
+            LazyColumn(state = list, modifier = Modifier.weight(1f).onGloballyPositioned { listBounds = it.boundsInRoot() }) {
+                if (nodes.isEmpty()) item { Text("No favourites yet. Add a page or create a folder.", modifier = Modifier.padding(16.dp)) }
+                items(rows, key = { it.first.id }) { (node, depth) ->
+                    DisposableEffect(node.id) { onDispose { bounds.remove(node.id) } }
+                    var menu by remember { mutableStateOf(false) }
+                    var handleOrigin by remember { mutableStateOf(Offset.Zero) }
+                    val target = dragged != null && bounds[node.id]?.contains(point) == true
                     Row(
                         Modifier
-                            .weight(1f)
-                            .clickable {
-                                if (node.isFolder) {
-                                    expanded = if (node.id in expanded) expanded - node.id else expanded + node.id
-                                } else {
-                                    onNavigate(node.url)
-                                    if (closeOnNavigate) onDismiss()
-                                }
-                            }.padding(vertical = 10.dp)
-                            .testTag("browser.bookmarks.row.${node.id}"),
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp)
+                            .background(if (target) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface)
+                            .onGloballyPositioned { bounds[node.id] = it.boundsInRoot() }
+                            .padding(start = (minOf(depth, 8) * 16).dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(
-                            if (node.id in expanded) Icons.Default.ExpandMore else Icons.Default.ChevronRight,
-                            null,
-                            Modifier.size(20.dp).alpha(if (node.isFolder) 1f else 0f),
-                        )
-                        Icon(if (node.isFolder) Icons.Default.Folder else Icons.Default.Bookmark, null, Modifier.padding(end = 8.dp).size(20.dp))
-                        Column {
-                            Text(node.title, maxLines = 1)
-                            if (!node.isFolder) Text(node.url, maxLines = 1, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(
+                            Modifier
+                                .weight(1f)
+                                .clickable {
+                                    if (node.isFolder) {
+                                        expanded = if (node.id in expanded) expanded - node.id else expanded + node.id
+                                    } else {
+                                        onNavigate(node.url)
+                                        if (closeOnNavigate) onDismiss()
+                                    }
+                                }.padding(vertical = 10.dp)
+                                .testTag("browser.bookmarks.row.${node.id}"),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                if (node.id in expanded) Icons.Default.ExpandMore else Icons.Default.ChevronRight,
+                                null,
+                                Modifier.size(20.dp).alpha(if (node.isFolder) 1f else 0f),
+                            )
+                            Icon(if (node.isFolder) Icons.Default.Folder else Icons.Default.Bookmark, null, Modifier.padding(end = 8.dp).size(20.dp))
+                            Column {
+                                Text(node.title, maxLines = 1)
+                                if (!node.isFolder) Text(node.url, maxLines = 1, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
-                    }
-                    Box {
-                        IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreHoriz, "Actions for ${node.title}") }
-                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                            DropdownMenuItem(text = { Text("Edit") }, onClick = {
-                                menu = false
-                                editing = node
-                            })
-                            DropdownMenuItem(text = { Text("Move…") }, onClick = {
-                                menu = false
-                                moving = node
-                            })
-                            if (node.isFolder) {
-                                DropdownMenuItem(text = { Text("New Folder Inside") }, onClick = {
+                        Box {
+                            IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreHoriz, "Actions for ${node.title}") }
+                            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                DropdownMenuItem(text = { Text("Edit") }, onClick = {
                                     menu = false
-                                    editing = Bookmark(title = "New Folder", kind = "folder", parentId = node.id)
+                                    editing = node
                                 })
-                                DropdownMenuItem(text = { Text("Add Current Page Here") }, enabled = canAddPage, onClick = {
+                                DropdownMenuItem(text = { Text("Move…") }, onClick = {
                                     menu = false
-                                    BookmarkStore.add(currentTitle, currentUrl, node.id)
+                                    moving = node
+                                })
+                                if (node.isFolder) {
+                                    DropdownMenuItem(text = { Text("New Folder Inside") }, onClick = {
+                                        menu = false
+                                        editing = Bookmark(title = "New Folder", kind = "folder", parentId = node.id)
+                                    })
+                                    DropdownMenuItem(text = { Text("Add Current Page Here") }, enabled = canAddPage, onClick = {
+                                        menu = false
+                                        BookmarkStore.add(currentTitle, currentUrl, node.id)
+                                    })
+                                }
+                                DropdownMenuItem(text = { Text("Remove") }, onClick = {
+                                    menu = false
+                                    removing = node
                                 })
                             }
-                            DropdownMenuItem(text = { Text("Remove") }, onClick = {
-                                menu = false
-                                removing = node
-                            })
                         }
+                        Icon(
+                            Icons.Default.DragHandle,
+                            "Drag ${node.title}",
+                            Modifier
+                                .size(40.dp)
+                                .padding(8.dp)
+                                .onGloballyPositioned { handleOrigin = it.boundsInRoot().topLeft }
+                                .pointerInput(node.id, generation) {
+                                    detectDragGesturesAfterLongPress(onDragStart = { start ->
+                                        dragged = node.id
+                                        sourceGeneration = BookmarkStore.generation
+                                        point = handleOrigin + start
+                                    }, onDragCancel = { dragged = null }, onDragEnd = { finishDrag() }) { change, delta ->
+                                        change.consume()
+                                        point += delta
+                                        val scroll =
+                                            when {
+                                                point.y < listBounds.top + 48 -> -16f
+                                                point.y > listBounds.bottom - 48 -> 16f
+                                                else -> 0f
+                                            }
+                                        if (scroll != 0f) scope.launch { list.scrollBy(scroll) }
+                                    }
+                                },
+                        )
                     }
-                    Icon(
-                        Icons.Default.DragHandle,
-                        "Drag ${node.title}",
-                        Modifier
-                            .size(40.dp)
-                            .padding(8.dp)
-                            .onGloballyPositioned { handleOrigin = it.boundsInRoot().topLeft }
-                            .pointerInput(node.id, generation) {
-                                detectDragGesturesAfterLongPress(onDragStart = { start ->
-                                    dragged = node.id
-                                    sourceGeneration = BookmarkStore.generation
-                                    point = handleOrigin + start
-                                }, onDragCancel = { dragged = null }, onDragEnd = { finishDrag() }) { change, delta ->
-                                    change.consume()
-                                    point += delta
-                                    val scroll =
-                                        when {
-                                            point.y < listBounds.top + 48 -> -16f
-                                            point.y > listBounds.bottom - 48 -> 16f
-                                            else -> 0f
-                                        }
-                                    if (scroll != 0f) scope.launch { list.scrollBy(scroll) }
-                                }
-                            },
-                    )
                 }
             }
+            syncError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            if (syncing) Text("Saving favourites…", style = MaterialTheme.typography.bodySmall)
+            if (canUndo) TextButton(onClick = { scope.launch { runCatching { BookmarkStore.undoLastRemoval() } } }, modifier = Modifier.testTag("browser.bookmarks.undo")) { Text("Undo Remove") }
         }
-        syncError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-        if (syncing) Text("Saving favourites…", style = MaterialTheme.typography.bodySmall)
-        if (canUndo) TextButton(onClick = { scope.launch { runCatching { BookmarkStore.undoLastRemoval() } } }, modifier = Modifier.testTag("browser.bookmarks.undo")) { Text("Undo Remove") }
     }
     editing?.let { node -> FavouriteEditDialog(node) { editing = null } }
     moving?.let { node -> FavouriteMoveDialog(node, nodes) { moving = null } }

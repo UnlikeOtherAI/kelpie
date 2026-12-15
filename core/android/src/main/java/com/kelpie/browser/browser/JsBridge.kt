@@ -78,8 +78,8 @@ class JsBridge(
                     contentType = obj.optString("contentType", ""),
                     requestHeaders = reqHeaders,
                     responseHeaders = respHeaders,
-                    requestBody = obj.opt("requestBody")?.toString(),
-                    responseBody = obj.opt("responseBody")?.toString(),
+                    requestBody = obj.textOrNull("requestBody"),
+                    responseBody = obj.textOrNull("responseBody"),
                     duration = obj.optInt("duration", 0),
                     size = obj.optInt("size", 0),
                     initiator = "js",
@@ -88,6 +88,9 @@ class JsBridge(
         } catch (_: Exception) {
         }
     }
+
+    /** A JSON null is a body that was never sent, not the text "null". */
+    private fun JSONObject.textOrNull(name: String): String? = if (isNull(name)) null else opt(name)?.toString()
 
     companion object {
         /**

@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -60,11 +59,7 @@ internal fun BrowserTabOverview(
     onDismiss: () -> Unit,
 ) {
     Column(Modifier.fillMaxWidth().fillMaxHeight(0.95f)) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(if (tabs.size == 1) "1 Tab" else "${tabs.size} Tabs", style = MaterialTheme.typography.titleLarge)
-            Spacer(Modifier.weight(1f))
-            TextButton(onClick = onDismiss) { Text("Done") }
-        }
+        SheetHeader(if (tabs.size == 1) "1 Tab" else "${tabs.size} Tabs", onDone = onDismiss)
         LazyVerticalGrid(
             columns = GridCells.Fixed(2),
             modifier = Modifier.weight(1f),

@@ -9,6 +9,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -20,7 +21,11 @@ fun ConnectControls(compact: Boolean = false) {
     val connection by NessieConnection.state.collectAsState()
     val account by UOAAccount.state.collectAsState()
     if (compact && !connection.running && !connection.paused) return
-    Row(Modifier.fillMaxWidth().padding(8.dp).testTag("nessie.controls")) {
+    // Settings supplies its own gutter; beside a page the row stands alone and pads itself.
+    Row(
+        Modifier.fillMaxWidth().padding(if (compact) 8.dp else 0.dp).testTag("nessie.controls"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Text(if (connection.running) "Nessie is using this tab" else connection.status, Modifier.weight(1f))
         Spacer(Modifier.padding(4.dp))
         if (account.profile != null) {
