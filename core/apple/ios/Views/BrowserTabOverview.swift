@@ -3,6 +3,14 @@ import SwiftUI
 struct BrowserTabOverview: View {
     @ObservedObject var tabStore: TabStore
     let onDismiss: () -> Void
+    @Environment(\.horizontalSizeClass) private var widthClass
+
+    /// A phone shows two tall cards across. A wide screen shows as many cards as fit at about that
+    /// size, shaped like the wide page they picture, rather than two that outgrow the screen.
+    private var wide: Bool { widthClass == .regular }
+    private var columns: [GridItem] {
+        wide ? [GridItem(.adaptive(minimum: 220, maximum: 320), spacing: 20)] : [GridItem(.flexible()), GridItem(.flexible())]
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -13,10 +21,11 @@ struct BrowserTabOverview: View {
             }
             .padding(.horizontal, 20)
             ScrollView {
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 20) {
+                LazyVGrid(columns: columns, alignment: .leading, spacing: 20) {
                     ForEach(tabStore.tabs) { tab in
                         BrowserTabPreview(
                             tab: tab,
+                            shape: wide ? 4.0 / 3.0 : 0.7,
                             selected: tab.id == tabStore.activeBrowserTabID,
                             onSelect: { tabStore.selectBrowserTab(id: tab.id); onDismiss() },
                             onClose: { tabStore.closeBrowserTab(id: tab.id) }
@@ -41,6 +50,8 @@ struct BrowserTabOverview: View {
 
 private struct BrowserTabPreview: View {
     @ObservedObject var tab: BrowserTab
+    /// Width over height of the page picture.
+    let shape: CGFloat
     let selected: Bool
     let onSelect: () -> Void
     let onClose: () -> Void
@@ -80,7 +91,7 @@ private struct BrowserTabPreview: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                 }
-                .aspectRatio(0.7, contentMode: .fit)
+                .aspectRatio(shape, contentMode: .fit)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
