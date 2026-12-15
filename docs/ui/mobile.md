@@ -206,6 +206,8 @@ On iPad specifically:
 ## Theme
 
 - iOS uses native light/dark materials and page-adaptive iPad tabs.
+- A switch between light and dark changes the colours in place on both platforms: the page, the
+  open panel and anything being typed stay as they were.
 - System font throughout
 - Minimal color: mostly neutral with green/red status indicators
 - No branding in the browser chrome — the app icon and name handle branding
