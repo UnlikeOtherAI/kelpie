@@ -3,6 +3,7 @@
 #include <string>
 
 #include "display_format.h"
+#include "network_detail.h"
 #include "network_rows.h"
 
 namespace {
@@ -73,6 +74,49 @@ void TestParsingAndBuckets() {
   assert(ParseNetworkRows("{}").empty());
 }
 
+bool Contains(const std::wstring& text, const wchar_t* part) { return text.find(part) != std::wstring::npos; }
+
+void TestDetail() {
+  const std::string store = R"([
+    {"id":"1","method":"GET","url":"https://example.com/","status_code":200,"content_type":"text/html","initiator":"browser","size":1200,"duration":40,"start_time":"2026-11-09T10:05:30Z"},
+    {"id":"2","method":"POST","url":"https://api.example.com/search?q=kelpie+horse&lang=en#top","status_code":404,
+     "content_type":"application/json","initiator":"js","size":300,"duration":1240,"start_time":"2026-11-09T10:05:31Z",
+     "request_headers":{"Content-Type":"application/json","Accept":"*/*"},
+     "response_headers":{"server":"fixture"},
+     "request_body":"{\"title\":\"kelpie\"}","response_body":"not found"},
+    {"id":"3","method":"GET","url":"https://example.com/gone","status_code":0,"failure":"net::ERR_FAILED","status_text":""}
+  ])";
+  const std::wstring detail = kelpie::windows::FormatNetworkDetail(store, "2");
+  // Method and status, then the whole address.
+  assert(detail.rfind(L"POST  404 Not Found\r\nhttps://api.example.com/search?q=kelpie+horse&lang=en#top\r\n", 0) == 0);
+  assert(Contains(detail, L"\r\nGeneral\r\n    Type:  application/json\r\n    Size:  300 B\r\n    Time:  1.24 s\r\n"));
+  assert(Contains(detail, L"    Source:  Script (fetch or XHR)\r\n"));
+  // Query pairs are decoded and keep the order of the address.
+  assert(Contains(detail, L"\r\nQuery parameters\r\n    q:  kelpie horse\r\n    lang:  en\r\n"));
+  // Header names are lower-cased and sorted; the count is in the title.
+  assert(Contains(detail, L"\r\nRequest headers (2)\r\n    accept:  */*\r\n    content-type:  application/json\r\n"));
+  assert(Contains(detail, L"\r\nResponse headers (1)\r\n    server:  fixture\r\n"));
+  // A JSON body is indented; any other body is shown as recorded.
+  assert(Contains(detail, L"\r\nRequest body\r\n{\r\n  \"title\": \"kelpie\"\r\n}\r\n"));
+  assert(Contains(detail, L"\r\nResponse body\r\nnot found\r\n"));
+  assert(detail.find(L"\n\n") == std::wstring::npos);
+
+  const std::wstring document = kelpie::windows::FormatNetworkDetail(store, "1");
+  assert(document.rfind(L"GET  200 OK\r\n", 0) == 0);
+  assert(Contains(document, L"    Source:  Page\r\n"));
+  assert(Contains(document, L"\r\nRequest headers\r\n    None recorded.\r\n"));
+  assert(!Contains(document, L"Query parameters") && !Contains(document, L"Request body"));
+
+  // A request with no response says why, and missing values read as a dash.
+  const std::wstring failed = kelpie::windows::FormatNetworkDetail(store, "3");
+  assert(failed.rfind(L"GET  (failed) net::ERR_FAILED\r\n", 0) == 0);
+  assert(Contains(failed, L"    Size:  \u2014\r\n"));
+
+  assert(kelpie::windows::FormatNetworkDetail(store, "missing").empty());
+  assert(kelpie::windows::FormatNetworkDetail(store, "").empty());
+  assert(kelpie::windows::FormatNetworkDetail("not json", "1").empty());
+}
+
 }  // namespace
 
 int main() {
@@ -80,6 +124,7 @@ int main() {
   TestSizesAndTimes();
   TestLocalTime();
   TestParsingAndBuckets();
+  TestDetail();
   std::puts("network rows: ok");
   return 0;
 }

@@ -3,6 +3,20 @@ import SwiftUI
 struct BrowserTabOverview: View {
     @ObservedObject var tabStore: TabStore
     let onDismiss: () -> Void
+    @Environment(\.horizontalSizeClass) private var widthClass
+
+    /// A phone shows two cards across. A wide screen shows as many as fit at about that size,
+    /// rather than two that outgrow the screen.
+    private var columns: [GridItem] {
+        widthClass == .regular ? [GridItem(.adaptive(minimum: 220, maximum: 320), spacing: 20)] : [GridItem(.flexible()), GridItem(.flexible())]
+    }
+
+    /// Width over height of every card's picture: the shape of the page area the pictures were
+    /// taken from, so a wide page is not cut down to a tall card. A phone held upright keeps the tallest.
+    private var pictureRatio: CGFloat {
+        guard let page = tabStore.activeBrowserTab?.webView.bounds.size, page.height > 0 else { return BrowserTab.tallestPreview }
+        return min(max(page.width / page.height, BrowserTab.tallestPreview), 2)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -13,10 +27,11 @@ struct BrowserTabOverview: View {
             }
             .padding(.horizontal, 20)
             ScrollView {
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 20) {
+                LazyVGrid(columns: columns, alignment: .leading, spacing: 20) {
                     ForEach(tabStore.tabs) { tab in
                         BrowserTabPreview(
                             tab: tab,
+                            pictureRatio: pictureRatio,
                             selected: tab.id == tabStore.activeBrowserTabID,
                             onSelect: { tabStore.selectBrowserTab(id: tab.id); onDismiss() },
                             onClose: { tabStore.closeBrowserTab(id: tab.id) }
@@ -41,6 +56,8 @@ struct BrowserTabOverview: View {
 
 private struct BrowserTabPreview: View {
     @ObservedObject var tab: BrowserTab
+    /// Width over height of the page picture.
+    let pictureRatio: CGFloat
     let selected: Bool
     let onSelect: () -> Void
     let onClose: () -> Void
@@ -80,7 +97,7 @@ private struct BrowserTabPreview: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                 }
-                .aspectRatio(0.7, contentMode: .fit)
+                .aspectRatio(pictureRatio, contentMode: .fit)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)

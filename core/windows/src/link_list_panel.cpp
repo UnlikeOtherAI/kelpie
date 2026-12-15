@@ -59,6 +59,8 @@ void LinkListPanel::ApplyTheme() {
 
 void LinkListPanel::Layout(const RECT& client) {
   if (list_ == nullptr) return;
+  // The empty message is centred, so a new size moves it.
+  if (rows_.empty()) InvalidateRect(hwnd_, nullptr, TRUE);
   SetWindowPos(list_, nullptr, 0, 0, client.right, client.bottom, SWP_NOZORDER);
   // The flexible column takes what the fixed ones leave, so a wider window
   // shows more of each address instead of an empty band on the right.
@@ -96,7 +98,38 @@ void LinkListPanel::UpdateFromJson(const std::string& json) {
 void LinkListPanel::Populate() {
   if (list_ == nullptr) return;
   ListView_SetItemCountEx(list_, static_cast<int>(rows_.size()), 0);
+  // An empty table is hidden: its column rules would run through the message
+  // that says why nothing is listed.
+  const bool had_focus = GetFocus() == hwnd_;
+  ShowWindow(list_, rows_.empty() ? SW_HIDE : SW_SHOW);
+  if (!rows_.empty() && had_focus) SetFocus(list_);
   InvalidateRect(list_, nullptr, TRUE);
+  InvalidateRect(hwnd_, nullptr, TRUE);
+}
+
+void LinkListPanel::PaintEmpty() const {
+  PAINTSTRUCT paint{};
+  const HDC dc = BeginPaint(hwnd_, &paint);
+  RECT client{};
+  GetClientRect(hwnd_, &client);
+  const auto colors = ui::Colors();
+  ui::FillSolid(dc, client, colors.surface);
+  const HGDIOBJ previous_font = SelectObject(dc, font_);
+  const int previous_mode = SetBkMode(dc, TRANSPARENT);
+  const COLORREF previous_color = SetTextColor(dc, colors.muted_text);
+  // The message wraps inside a margin and sits in the middle of the panel.
+  const LONG margin = ui::Dip(hwnd_, 32);
+  const LONG right = std::max<LONG>(client.right - margin, margin);
+  const UINT format = DT_CENTER | DT_WORDBREAK | DT_NOPREFIX;
+  RECT measured{margin, 0, right, 0};
+  DrawTextW(dc, config_.empty_message, -1, &measured, format | DT_CALCRECT);
+  const LONG top = std::max<LONG>((client.bottom - measured.bottom) / 2, 0);
+  RECT text{margin, top, right, top + measured.bottom};
+  DrawTextW(dc, config_.empty_message, -1, &text, format);
+  SetTextColor(dc, previous_color);
+  SetBkMode(dc, previous_mode);
+  SelectObject(dc, previous_font);
+  EndPaint(hwnd_, &paint);
 }
 
 void LinkListPanel::OpenSelected() {
@@ -112,6 +145,11 @@ bool LinkListPanel::HandlePanelMessage(UINT message, WPARAM wparam, LPARAM lpara
   if (message == WM_COMMAND && LOWORD(wparam) == IDOK) {
     // Enter in the list reaches the panel as IDOK through IsDialogMessage.
     OpenSelected();
+    *result = 0;
+    return true;
+  }
+  if (message == WM_PAINT && rows_.empty()) {
+    PaintEmpty();
     *result = 0;
     return true;
   }
@@ -132,9 +170,6 @@ bool LinkListPanel::HandlePanelMessage(UINT message, WPARAM wparam, LPARAM lpara
     case LVN_ITEMACTIVATE:
       OpenSelected();
       *result = 0;
-      return true;
-    case LVN_GETEMPTYMARKUP:
-      *result = ui::AnswerEmptyMarkup(lparam, config_.empty_message) ? TRUE : FALSE;
       return true;
     default:
       return false;

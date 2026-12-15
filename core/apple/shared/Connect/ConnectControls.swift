@@ -10,7 +10,8 @@ struct ConnectControls: View {
         if !compact || connection.running || connection.paused {
             HStack {
                 Text(connection.running ? "Nessie is using this tab" : connection.status)
-                    .font(.caption)
+                    .font(compact ? .caption : .body)
+                    .foregroundColor(compact ? .primary : .secondary)
                     .lineLimit(1)
                 Spacer()
                 if account.profile == nil {
@@ -27,7 +28,7 @@ struct ConnectControls: View {
                     if connection.running { control("Stop Nessie", icon: "stop.fill", id: "nessie.stop", action: connection.stop) }
                 }
             }
-            .padding(8)
+            .padding(compact ? 8 : 0)
             .accessibilityIdentifier("nessie.controls")
         }
     }

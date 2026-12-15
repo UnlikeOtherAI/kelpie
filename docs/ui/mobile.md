@@ -12,8 +12,12 @@
 ## Browser Screen (Main)
 
 The iOS and Android shells use a persistent top tab strip on tablets and a
-collapsing bottom address toolbar on phones and tablets. The phone tab overview
-has two columns and opens through Tabs in More or an upward address drag. Tabs
+collapsing bottom address toolbar on phones and tablets. The tab overview opens
+through Tabs in More, and on phones through an upward address drag too. A phone
+shows two cards across. A tablet shows as many as fit, each at least 220
+points/dp wide. A card's picture has the shape of the page area it was taken
+from, between 0.7 and 2 times as wide as it is tall, so a wide page is not cut
+down to a tall card. Tabs
 can be selected, closed with their close button, or dismissed horizontally.
 Previews stay in memory, with a maximum of 12; restored pages use a title/domain
 placeholder until viewed.
@@ -206,6 +210,8 @@ On iPad specifically:
 ## Theme
 
 - iOS uses native light/dark materials and page-adaptive iPad tabs.
+- A switch between light and dark changes the colours in place on both platforms: the page, the
+  open panel and anything being typed stay as they were.
 - System font throughout
 - Minimal color: mostly neutral with green/red status indicators
 - No branding in the browser chrome — the app icon and name handle branding
@@ -223,6 +229,44 @@ undocked keyboards leave it at the bottom of the browser window. Without a docke
 keyboard the toolbar sinks into the home-indicator safe area, keeping 11 points
 clear above the screen edge, and page content clearance shrinks by the same amount.
 
+## Panels
+
+History, the network inspector, Settings, Paired Clients, AI and the More menu
+open as panels over the browser. iOS and Android give them the same parts in
+the same places.
+
+- Every panel has a title. The panel's own action (Clear in History and the
+  network inspector, add in Favourites) and Done sit in the header: on iOS the
+  action is leading and Done trailing in the navigation bar; on Android the
+  title is leading and the action, then Done, trailing in one row.
+- Content shares one horizontal gutter with the header: 20 dp on Android, the
+  system list inset on iOS.
+- On Android a panel's surface reaches the bottom edge of the display behind
+  the navigation bar while its content stays above it, and the dimming behind a
+  panel covers the status bar. History, the network inspector, Settings and
+  Paired Clients open at full height and keep that height while their list is
+  filtered or cleared.
+- The Android status bar area takes the page colour and the navigation bar area
+  takes the toolbar colour, each with icons that stay readable on it.
+- History lists the newest visit first with its title, address and visit time,
+  and keeps address sync at the bottom edge.
+- The network inspector lists requests and pushes the selected request onto
+  its own navigation, with Back to the list (see
+  [Network Inspector](../functionality.md#network-inspector)).
+
 ## Favourites
 
 The bookmarks entry opens Favourites as a full-screen tree on narrow windows and a left drawer at 600 points/dp or wider. iOS and Android mirror the same actions and hierarchy. Expand folders, drag the handle to reorder/nest (row edges insert before/after; the middle of a folder nests), or use Move to choose a folder and sibling position. Top Level is an explicit root drop target. Edit changes the name and page URL. New Folder and Add Current Page are available globally and inside folders. Remove confirms folder contents; Undo Remove restores the removed subtree. Sync errors remain on this surface. A phone closes the screen when opening a page; a tablet leaves the drawer open.
+
+## Screen tour
+
+`apps/ios/UITests/ScreenTourUITests.swift` opens every screen and panel on the
+simulator it runs on and attaches a numbered screenshot of each to the test
+result: the page, the collapsed bar, address editing, More, the tab overview,
+Favourites, History, the network inspector and one request, AI, the welcome
+card, every Settings page and Paired Clients, then dark mode, landscape on a
+phone and the start page. Run `KelpieUITests/ScreenTourUITests` on an iPhone
+and an iPad simulator to review the layout of the whole app, and export the
+pictures with `xcrun xcresulttool export attachments`. The tour loads its own
+page unless `TEST_RUNNER_KELPIE_TOUR_URL` names another. Android has no
+equivalent yet.

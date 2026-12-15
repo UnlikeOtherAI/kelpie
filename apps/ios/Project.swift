@@ -21,8 +21,8 @@ let kelpieApp = Target.target(
     ],
     settings: .settings(
         base: KelpieBrowserBuild.ios(core: "$(PROJECT_DIR)/../../core", additional: [
-            "MARKETING_VERSION": "0.2.20",
-            "CURRENT_PROJECT_VERSION": "42",
+            "MARKETING_VERSION": "0.2.21",
+            "CURRENT_PROJECT_VERSION": "43",
             "ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME": "",
             "TARGETED_DEVICE_FAMILY": "1,2",
             "DEVELOPMENT_TEAM": "23B7GTLBN7"
@@ -84,6 +84,7 @@ let kelpieTests = Target.target(
         .glob("Tests/**/*.swift"),
         .glob("../macos/Tests/UOAAccountTests.swift"),
         .glob("../macos/Tests/NetworkTrafficStoreTests.swift"),
+        .glob("../macos/Tests/NetworkRequestFormatTests.swift"),
         .glob("../macos/Tests/FavouritesTreeTests.swift"),
         .glob("../macos/Tests/UOASessionTests.swift"),
         .glob("../macos/Tests/HostSessionTests.swift"),

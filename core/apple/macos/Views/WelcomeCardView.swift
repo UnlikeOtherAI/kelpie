@@ -24,7 +24,7 @@ struct WelcomeCardView: View {
                 Text("Kelpie")
                     .font(.title.bold())
 
-                Text("A browser built for LLMs. Fully controllable from the command line -- just point your model at any task and let it work.")
+                Text("A browser built for LLMs. Fully controllable from the command line — just point your model at any task and let it work.")
                     .font(.body)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)

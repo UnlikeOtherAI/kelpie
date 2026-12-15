@@ -7,12 +7,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -29,7 +26,6 @@ import com.kelpie.browser.network.PairApprovalCoordinator
  *
  * Computer permissions, legacy grants, temporary sessions and recent denials.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PairedClientsScreen(
     coordinator: PairApprovalCoordinator,
@@ -43,15 +39,9 @@ fun PairedClientsScreen(
     val sessions = remember(refreshTick, prompt) { coordinator.store.listSessions() }
     val denied = remember(refreshTick, prompt) { coordinator.store.listDeniedSources() }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Paired Clients") },
-                actions = { TextButton(onClick = onBack) { Text("Done") } },
-            )
-        },
-    ) { padding ->
-        LazyColumn(modifier = Modifier.padding(padding).padding(horizontal = 16.dp)) {
+    Column {
+        SheetHeader("Paired Clients", onDone = onBack)
+        LazyColumn(modifier = Modifier.padding(horizontal = SheetGutter)) {
             item { sectionHeader("Trusted computers") }
             if (computers.isEmpty()) {
                 item { emptyRow("No remote computers approved. Localhost is always allowed.") }
@@ -114,16 +104,17 @@ fun PairedClientsScreen(
 
 @Composable
 private fun sectionHeader(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.titleMedium,
-        modifier = Modifier.padding(top = 16.dp, bottom = 4.dp),
-    )
+    SheetSectionTitle(text)
 }
 
 @Composable
 private fun emptyRow(text: String) {
-    Text(text, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 8.dp))
+    Text(
+        text,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(vertical = 8.dp),
+    )
 }
 
 @Composable

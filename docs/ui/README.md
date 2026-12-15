@@ -36,8 +36,9 @@
 - Tabs remain pinned. Downward vertical wheel/trackpad scrolling inside the page hides navigation and favourites; the first upward scroll reveals them. Horizontal scrolling, popup scrolling and other windows do not affect this state. Navigation, Home, reload and tab selection also reveal the rows.
 - Chromium keeps a single live tab title and close-window action, while WebKit supports the tab strip and new-tab control. The mockup website and avatar are not application content.
 - The toolbar bookmarks, history, network, and settings buttons open native macOS sheets instead of leaving those actions as placeholders.
-- The macOS bookmarks, history, and network sheets use explicit full-row hit targets, and the network sheet uses a single method dropdown above the request list instead of a dense chip row.
-- iOS and Android mirror the same network-inspector simplification: the page document is recorded in the inspector, and the in-app filter is a compact method dropdown rather than a crowded strip of category chips.
+- The macOS bookmarks, history, and network sheets use explicit full-row hit targets. The network sheet is 1000 by 640 points: a title row with Clear and Done, an address filter with Method, Type and Source menus and a summary, then a 400-point request list beside the selected request. A click or the arrow keys select a request. Settings and Paired Clients carry a title above their content.
+- iOS and Android show the same request list and request detail (see [Network Inspector](../functionality.md#network-inspector)); the page document is recorded in the inspector, and the filters are compact menus rather than a strip of category chips.
+- `Settings…` (Command-comma) in the app menu opens the Settings sheet. File has one New Window item.
 
 The Downloads control appears in the toolbar when a transfer starts. Select a completed filename to open it, or use its magnifying glass to show it in the desktop file manager. Mobile rows have a share icon. Clear removes finished rows and hides the toolbar control once the list is empty.
 
@@ -55,7 +56,7 @@ The Downloads control appears in the toolbar when a transfer starts. Select a co
   controls, a 44-DIP pill address field with a secure-transport lock and
   Add favorite star, followed by bookmarks (the star-and-list Favorites glyph),
   network inspector (up and down transfer arrows), history, account, the 3D inspector cube and the
-  three-dot settings control. Home uses the persisted home URL. The star stores
+  gear settings control. Home uses the persisted home URL. The star stores
   the current page once, locally when signed out or in UOA when signed in.
 - The account control is a 30-DIP circle with a hairline ring, like the macOS
   one: the UOA avatar when signed in, otherwise a person cut from a filled
@@ -93,15 +94,20 @@ The Downloads control appears in the toolbar when a transfer starts. Select a co
   favourite off the favourites bar removes it with a cloud puff. Settings retains **Isolate every new tab**,
   off by default. Panels, settings, native toasts, agent control and Chromium's
   sandbox continue to use the existing Windows runtime.
-- Settings (the three-dot control), Local AI, Bookmarks, History and Network
-  open centred over the browser window, on its monitor and at its DPI, and are
-  kept inside that monitor's work area. Settings has a white body with
-  Browsing (start page, isolation) and read-only launch options (control port,
-  profile folder), and a footer with Local AI, Cancel and Save.
+- Settings (the gear control), Local AI, Trusted computers, Bookmarks, History
+  and Network open centred over the browser window, on its monitor and at its
+  DPI, and are kept inside that monitor's work area. Settings has a white body
+  with Browsing (start page, isolation), the user agent choice and read-only
+  launch options (control port, profile folder), and a footer with Local AI,
+  Trusted computers, Cancel and Save. The custom user agent field appears only
+  while Custom is chosen.
+- A start page reads Start Page on its tab and in the window title, and its
+  address field shows the prompt, not `kelpie://start`.
 - Bookmarks, History and Network are resizable windows with a minimum size.
   Closing one hides it, so its toolbar button opens it again; Escape closes it
   and Tab moves between its controls. Opening a bookmark or history entry
-  (double-click or Enter) navigates and closes the panel. Empty lists say why.
+  (double-click or Enter) navigates and closes the panel. An empty Bookmarks or
+  History panel shows a centred sentence in place of the table.
 - Network follows Chrome DevTools: Clear, a filter by address or method, and
   type buttons (All, Fetch/XHR, Doc, CSS, JS, Font, Img, Other) above a striped
   table of Name, Method, Status, Type, Initiator, Size and Time. Failed and
@@ -109,7 +115,11 @@ The Downloads control appears in the toolbar when a transfer starts. Select a co
   line counts shown and total requests and bytes transferred. While open it
   re-reads the log every second, keeps the selected request selected, and
   follows new requests when scrolled to the end. Clear empties the log as
-  `clear-network-log` does.
+  `clear-network-log` does. Selecting a request opens a pane beside the table
+  with the request in full as selectable text (see
+  [Network Inspector](../functionality.md#network-inspector)); the table keeps
+  its Name column meanwhile, and Escape or the pane's close button returns to
+  the full table.
 
 Windows remembers window size, position and maximized state in the profile.
 Maximization preserves access to auto-hide taskbars.

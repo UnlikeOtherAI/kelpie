@@ -143,7 +143,9 @@ set(WINDOWS_APP_SOURCES
   src/link_list_panel.cpp
   src/display_format.cpp
   src/network_rows.cpp
+  src/network_detail.cpp
   src/network_inspector.cpp
+  src/network_inspector_paint.cpp
   src/profile_session.cpp
   src/session_snapshot.cpp
   src/tab_tooltips.cpp
@@ -174,6 +176,7 @@ set(WINDOWS_APP_HEADERS
   src/link_list_panel.h
   src/display_format.h
   src/network_rows.h
+  src/network_detail.h
   src/network_inspector.h
   src/profile_session.h
   src/session_snapshot.h
@@ -459,14 +462,17 @@ if(BUILD_TESTING)
     src/link_list_panel.cpp
     src/display_format.cpp
     src/network_rows.cpp
+    src/network_detail.cpp
     src/network_inspector.cpp
+    src/network_inspector_paint.cpp
   )
   target_compile_definitions(windows_shell_preview_test PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE)
   target_include_directories(windows_shell_preview_test PRIVATE src resources)
   # win32_browser_view.h includes kelpie/renderer_interface.h, which the
-  # automation core owns; without it this target cannot compile.
+  # automation core owns, and the shell reads kelpie/internal_scheme.h from the
+  # state core; without them this target cannot compile.
   target_link_libraries(windows_shell_preview_test PRIVATE nlohmann_json::nlohmann_json
-    kelpie_core_automation user32 gdi32 gdiplus uxtheme dwmapi comctl32 shell32 ole32 msimg32)
+    kelpie_core_automation kelpie_core_state user32 gdi32 gdiplus uxtheme dwmapi comctl32 shell32 ole32 msimg32)
   if(MSVC)
     # tests/test_manifest.rc supplies the manifest; the linker would otherwise
     # add its own and the two collide as a duplicate resource.
@@ -489,7 +495,7 @@ if(BUILD_TESTING)
   add_test(NAME kelpie_windows_theme_test COMMAND kelpie_windows_theme_test)
 
   add_executable(kelpie_windows_network_rows_test
-    tests/network_rows_test.cpp src/network_rows.cpp src/display_format.cpp)
+    tests/network_rows_test.cpp src/network_rows.cpp src/network_detail.cpp src/display_format.cpp)
   target_include_directories(kelpie_windows_network_rows_test PRIVATE src)
   target_link_libraries(kelpie_windows_network_rows_test PRIVATE nlohmann_json::nlohmann_json user32 kernel32)
   target_compile_options(kelpie_windows_network_rows_test PRIVATE /UNDEBUG)

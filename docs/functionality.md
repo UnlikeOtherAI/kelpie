@@ -341,9 +341,9 @@ partition does not clear that log.
 
 A built-in network traffic viewer accessible from the floating menu. Captures all HTTP/HTTPS requests and responses flowing through the loaded website.
 
-**List view:** every request shows its HTTP method (GET, POST, PUT, DELETE, OPTIONS, etc.), URL, status code, content type, category, duration, and size. The app records the top-level page document alongside fetch/XHR traffic, so a normal page load always appears in the inspector. Three filter dropdowns: **Method** (All Methods, GET, POST, PUT, DELETE), **Type** (All Types, HTML, JSON, JS, CSS, Image, Font, XML, Other), and **Source** (All Sources, Browser, JS (fetch/XHR)). The Source filter distinguishes browser-initiated requests (page loads, subresources) from JavaScript-initiated requests (fetch, XHR). URL search is also available. All three platforms (iOS, Android, macOS) have identical filter sets.
+**List view:** each request is listed by name — the last part of its path with its query, or the host for a bare origin — with its method, host, type, status, time and size. Sizes use decimal units (`1.6 kB`) and times switch from milliseconds to seconds at one second; a value the page never reported shows `—`. The app records the top-level page document alongside fetch/XHR traffic, so a normal page load always appears. iOS, Android and macOS filter by address text and by three menus: **Method** (All Methods, GET, POST, PUT, PATCH, DELETE), **Type** (All Types, HTML, JSON, JS, CSS, Image, Font, XML, Other) and **Source** (All Sources, Page, Script). Source separates requests the page load made from those a script made with fetch or XHR. A summary line counts the requests shown, the total, and the bytes transferred. Windows filters by address or method and by type buttons, as described in [docs/ui](ui/README.md).
 
-**Detail view:** drill into any request to see the full picture — request method, URL, headers, query parameters, and body. Response status, headers, and body (formatted for JSON). Timing: start time, duration, bytes transferred. On Android and Chromium-backed macOS views, top-level document rows may have partial metadata where the native web view does not expose a full response.
+**Detail view:** selecting a request shows it in full, in the same order on every platform: method and status, the address, General (type, size, time, start time, source), query parameters, request headers, request body, response headers and response body. Headers are sorted by name and JSON bodies are indented. The address and each body have a Copy control; a body longer than 20,000 characters is cut for display and copied whole. iOS and Android push the request onto the inspector's navigation, macOS shows it beside the list, and Windows opens a pane beside the table as selectable text. On Android and Chromium-backed macOS views, top-level document rows may have partial metadata where the native web view does not expose a full response.
 
 **LLM integration:** the LLM can list and filter captured traffic, navigate to a specific request by index or URL pattern, and read its full details. When the user is viewing a specific request in the inspector, the LLM knows exactly which one and can debug it — inspecting headers, payloads, and response data.
 
@@ -388,6 +388,8 @@ API: `bookmarks-list`, `bookmarks-add`, `bookmarks-remove`, `bookmarks-clear`.
 ## History
 
 Chronological log of every URL navigated to. Auto-recorded from real navigation changes inside each tab or browser surface instead of from tab selection state, so switching tabs does not create false history writes and revisiting a URL moves it back to the top cleanly. Viewable from the floating menu, clearable by the user or via API. Stores up to 500 entries, persisted across restarts. If a navigation is recorded before the page title settles, the latest history entry self-updates once the final title arrives, so rows do not stay blank or half-populated.
+
+Each row shows the page title, its address and when it was visited: the time for a visit today, the date and time for an earlier one. Clear sits with the panel's other actions and is unavailable while there is nothing to clear.
 
 API: `history-list` (with limit), `history-clear`.
 
@@ -583,9 +585,11 @@ collapses to a 34-point/dp domain lane during deliberate finger scrolling.
 Programmatic scrolling leaves its geometry unchanged. Tablets keep a persistent
 top tab strip with a left-side plus button, neutral grey inactive tabs, and a
 page-coloured selected tab. Every tab can close, including the final tab, which
-creates a replacement. Phones expose a two-column tab overview through More or
-an upward address drag, with in-memory previews, close buttons and horizontal
-swipe dismissal. More also retains bookmarks, history, sharing, external-browser
+creates a replacement. The tab overview opens through More, and on phones through
+an upward address drag too, with in-memory previews, close buttons and horizontal
+swipe dismissal. It has two columns on a phone; a tablet fits as many cards as
+its width allows. Each card pictures its page in the page area's own shape.
+More also retains bookmarks, history, sharing, external-browser
 page sign-in, AI, inspectors, tablet viewport presets, settings and welcome help.
 Android's URL field retains inline history completion and reload/stop.
 Android preserves live tabs during resizing and orientation changes. Its network
@@ -718,6 +722,8 @@ On Android, the settings sheet mirrors the same core device and network status, 
 
 On macOS, the settings sheet adds renderer status plus a native AI section: active model picker, Ollama endpoint field, reachability test, and local-model status summary, alongside the same network/app information and the `Experimental` 3D DOM inspector toggle.
 
+The macOS app menu has `Settings…` with Command-comma, which opens the same sheet as the toolbar. An embedding host keeps Command-comma for its own settings. Settings names platforms and engines as products (`macOS`, `WebKit`), and the sheets name themselves in a title above their content.
+
 On iPad, the same help actions are also exposed directly from the app menu, immediately under the app `Settings` item, so keyboard-and-menu users do not need to open the settings sheet first. The iPad app also adds a `View` menu that lists the currently available staged phone, tablet, and laptop viewport presets plus `Full Width`, and those menu items are sourced from the same native preset catalog used by the floating menu and MCP APIs.
 
 ## Dialogs
@@ -780,6 +786,7 @@ transition as Mac; inactive tabs and the strip remain neutral grey.
 iPhone opens a two-column tab overview by dragging upward on the bottom address
 bar, or selecting Tabs in More. Tap a preview to switch; swipe a card sideways
 or use its close button to close it. Closing the last tab creates a start tab.
+On iPad, Tabs in More opens the same overview with as many cards across as fit.
 
 The native bottom toolbar provides Back, Forward, address/reload and More.
 Wide tablets show Share, Bookmarks, the account control and the 3D inspector cube directly. On phones and narrow tablet windows, More holds the account control and a labeled `3D inspector` row directly above `Network inspector`. More also holds Bookmarks, History, AI, viewport presets and Settings. Narrow phones put Share in More. Scrolling down shrinks the toolbar to a small domain capsule;

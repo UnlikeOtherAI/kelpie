@@ -17,7 +17,8 @@ struct SettingsView: View {
     private var huggingFaceToken: String { aiState.huggingFaceToken }
 
     var body: some View {
-        VStack {
+        VStack(spacing: 0) {
+            SheetTitle("Settings")
             Form {
                 Section("Nessie") { ConnectControls() }
                 UserAgentSettingsSection()
@@ -25,13 +26,13 @@ struct SettingsView: View {
                     row("Name", serverState.deviceInfo.name)
                     row("Model", serverState.deviceInfo.model)
                     row("ID", serverState.deviceInfo.id)
-                    row("Platform", serverState.deviceInfo.platform)
+                    row("Platform", PlatformName.display(serverState.deviceInfo.platform))
                     row("Resolution", "\(serverState.deviceInfo.width) x \(serverState.deviceInfo.height)")
                 }
 
                 Section("Renderer") {
                     row("Active Engine", rendererState.activeEngine.displayName)
-                    row("Available", RendererState.Engine.allCases.map(\.rawValue).joined(separator: ", "))
+                    row("Available", RendererState.Engine.allCases.map(\.displayName).joined(separator: ", "))
                 }
 
                 if aiState.isAvailable {
@@ -57,23 +58,7 @@ struct SettingsView: View {
 
                         row("Device", aiState.deviceCapabilities.summaryLine)
 
-                        HStack {
-                            Text("Ollama")
-                                .foregroundColor(.secondary)
-                            Spacer()
-                            TextField("http://localhost:11434", text: $aiState.ollamaEndpoint)
-                                .textFieldStyle(.roundedBorder)
-                                .frame(width: 210)
-                            Button("Test") {
-                                Task { await aiState.testOllama() }
-                            }
-                            .controlSize(.small)
-                            Circle()
-                                .fill(aiState.ollamaReachable ? Color.green : Color.secondary.opacity(0.5))
-                                .frame(width: 8, height: 8)
-                            Text(aiState.ollamaReachable ? "Online" : "Offline")
-                                .foregroundColor(.secondary)
-                        }
+                        ollamaRows
 
                         Text("Models run locally. No data leaves your device.")
                             .font(.caption)
@@ -222,6 +207,29 @@ struct SettingsView: View {
                 }
             }
         )
+    }
+
+    /// The status sits beside the name and the address gets a row of its own:
+    /// one row cannot hold a name, an address field, a button and a status.
+    @ViewBuilder private var ollamaRows: some View {
+        HStack {
+            Text("Ollama").foregroundColor(.secondary)
+            Spacer()
+            Circle()
+                .fill(aiState.ollamaReachable ? Color.green : Color.secondary.opacity(0.5))
+                .frame(width: 8, height: 8)
+            Text(aiState.ollamaReachable ? "Online" : "Offline")
+        }
+        HStack {
+            TextField("Ollama address", text: $aiState.ollamaEndpoint, prompt: Text("http://localhost:11434"))
+                .textFieldStyle(.roundedBorder)
+                .labelsHidden()
+                .accessibilityIdentifier("settings.ollama.address")
+            Button("Test") {
+                Task { await aiState.testOllama() }
+            }
+            .accessibilityIdentifier("settings.ollama.test")
+        }
     }
 
     private func row(_ label: String, _ value: String) -> some View {

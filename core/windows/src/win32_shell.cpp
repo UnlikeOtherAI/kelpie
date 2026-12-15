@@ -12,6 +12,7 @@
 #include <nlohmann/json.hpp>
 
 #include "../resources/resource.h"
+#include "kelpie/internal_scheme.h"
 #include "theme/theme.h"
 #include "windows_utf.h"
 
@@ -69,12 +70,16 @@ void Win32Shell::UpdateBrowserState(const BrowserState& state) {
       state.title != browser_state_.title || state.is_loading != browser_state_.is_loading ||
       state.can_go_back != browser_state_.can_go_back || state.can_go_forward != browser_state_.can_go_forward;
   if (!state_changed && !tab_changed) return;
+  const bool start_page = kelpie::IsStartPageUrl(state.url);
   if (state_changed || tab_changed) {
-    url_bar_.SetUrl(utf::Utf8ToWide(state.url).value_or(L""), tab_changed);
+    // The start page has no address to read or share: the field shows its prompt.
+    url_bar_.SetUrl(start_page ? L"" : utf::Utf8ToWide(state.url).value_or(L""), tab_changed);
   }
   if (state_changed) {
     url_bar_.SetNavigationState(state.can_go_back, state.can_go_forward, state.is_loading);
-    if (!state.title.empty()) SetWindowTextW(hwnd_, (utf::Utf8ToWideDisplay(state.title) + L" - Kelpie").c_str());
+    // The window is titled as the tab is: the start page by its name, a page by its title.
+    const std::wstring title = utf::Utf8ToWideDisplay(start_page ? kStartPageTitle : state.title);
+    if (!title.empty()) SetWindowTextW(hwnd_, (title + L" - Kelpie").c_str());
   }
   browser_state_ = state;
   has_browser_state_ = true;

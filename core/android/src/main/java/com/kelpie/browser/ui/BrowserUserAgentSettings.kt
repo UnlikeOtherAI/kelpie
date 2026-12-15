@@ -6,7 +6,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -36,7 +35,7 @@ internal fun BrowserUserAgentSettings() {
     val valid = BrowserUserAgent.isValid(value) && (choice != UserAgentChoice.CUSTOM || value.isNotEmpty())
 
     Box {
-        TextButton(onClick = { expanded = true }) { Text("User agent: ${choice.label}") }
+        SheetAction("User agent: ${choice.label}") { expanded = true }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             UserAgentChoice.entries.forEach { option ->
                 DropdownMenuItem(
@@ -64,12 +63,13 @@ internal fun BrowserUserAgentSettings() {
         }
     }
 
-    TextButton(
-        onClick = {
-            BrowserUserAgent.save(value)
-            saved = value
-        },
-        enabled = valid && value != saved,
-    ) { Text("Save user agent") }
-    Text("Applies to this browser profile after restarting Kelpie.", style = MaterialTheme.typography.bodySmall)
+    SheetAction("Save user agent", enabled = valid && value != saved) {
+        BrowserUserAgent.save(value)
+        saved = value
+    }
+    Text(
+        "Applies to this browser profile after restarting Kelpie.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }

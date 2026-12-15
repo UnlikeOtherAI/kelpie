@@ -109,7 +109,6 @@ object NetworkTrafficStore {
                     responseBody = entry.responseBody?.takeIf { it.isNotEmpty() },
                     duration = entry.duration.coerceAtLeast(0),
                     size = entry.size.coerceAtLeast(0),
-                    initiator = "browser",
                 )
             _entries.value = (_entries.value + normalized).takeLast(NativeCore.networkTrafficStoreCount(nativeHandle))
             synchronizeSelection()

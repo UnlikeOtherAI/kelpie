@@ -47,6 +47,14 @@ final class BrowserTab: ObservableObject, Identifiable {
         certificateWarning = nil
     }
 
+    /// Whether a loaded address replaces the start page. A blank document does not.
+    nonisolated static func endsStartPage(_ url: String) -> Bool {
+        !url.isEmpty && url != "about:blank"
+    }
+
+    /// Width over height of the tallest preview, and of the tallest card that shows one.
+    static let tallestPreview: CGFloat = 0.7
+
     /// A bounded thumbnail captured only while this tab is on screen.
     func capturePreview() {
         guard webView.window != nil, webView.bounds.width > 0, !isStartPage else { return }
@@ -56,7 +64,7 @@ final class BrowserTab: ObservableObject, Identifiable {
         let configuration = WKSnapshotConfiguration()
         configuration.snapshotWidth = 260
         configuration.rect = CGRect(origin: .zero, size: CGSize(
-            width: webView.bounds.width, height: min(webView.bounds.height, webView.bounds.width / 0.7)
+            width: webView.bounds.width, height: min(webView.bounds.height, webView.bounds.width / Self.tallestPreview)
         ))
         webView.takeSnapshot(with: configuration) { [weak self] image, _ in
             guard let self, self.previewRequest == request, self.webView.url == url else { return }
@@ -87,6 +95,9 @@ final class BrowserTab: ObservableObject, Identifiable {
                 guard let self, let nextURL = wv.url?.absoluteString else { return }
                 if self.currentURL != nextURL { self.preview = nil; self.previewRequest = UUID() }
                 self.currentURL = nextURL
+                // Every route to a document ends the start page: the address bar,
+                // a favourite, history, a link and the control API alike.
+                if Self.endsStartPage(nextURL) { self.isStartPage = false }
                 self.recordHistoryIfNeeded(url: nextURL)
             }
         })

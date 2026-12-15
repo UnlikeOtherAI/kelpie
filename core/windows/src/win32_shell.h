@@ -28,6 +28,9 @@
 
 namespace kelpie::windows {
 
+// What the start page is called on its tab and in the window title, as on every other platform.
+inline constexpr char kStartPageTitle[] = "Start Page";
+
 // The macOS tab bar clamps pill widths to this range before spreading them.
 inline constexpr int kTabMinWidthDip = 80;
 inline constexpr int kTabMaxWidthDip = 220;

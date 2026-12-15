@@ -76,7 +76,7 @@ internal fun OpenAIEndpointsSection() {
     ) = scope.runAction(label, onBusy = { busy = it }, onMessage = { message = it }, block = block)
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("OpenAI-compatible endpoints", style = MaterialTheme.typography.titleMedium)
+        SheetSectionTitle("OpenAI-compatible endpoints")
         Text(OPENAI_LOOPBACK_HELP, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (endpoints.isEmpty()) {
             Text("No endpoints saved.", style = MaterialTheme.typography.bodyMedium)
@@ -113,7 +113,7 @@ internal fun OpenAIEndpointsSection() {
         }
         busy?.let { Text("$it…", style = MaterialTheme.typography.bodySmall) }
         message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-        TextButton(onClick = { editor = EditorTarget.New }) { Text("Add endpoint") }
+        SheetAction("Add endpoint") { editor = EditorTarget.New }
     }
 
     editor?.let { target ->

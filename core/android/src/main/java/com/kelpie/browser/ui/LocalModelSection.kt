@@ -3,8 +3,8 @@ package com.kelpie.browser.ui
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -66,14 +66,14 @@ internal fun LocalModelSection() {
             }
         }
     Column {
-        Text("On-device model")
-        Text(message)
-        TextButton(enabled = !busy, onClick = { importer.launch(arrayOf("*/*")) }) { Text("Import GGUF model") }
+        SheetSectionTitle("On-device model")
+        Text(message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        SheetAction("Import GGUF model", enabled = !busy) { importer.launch(arrayOf("*/*")) }
         path?.takeIf { File(it).isFile }?.let { selected ->
-            TextButton(enabled = !busy, onClick = { load(selected) }) { Text("Use imported model") }
+            SheetAction("Use imported model", enabled = !busy) { load(selected) }
         }
         if (AIState.backend == "native") {
-            TextButton(enabled = !busy, onClick = {
+            SheetAction("Unload on-device model", enabled = !busy) {
                 busy = true
                 scope.launch {
                     LocalInference.execute("unload")
@@ -82,8 +82,8 @@ internal fun LocalModelSection() {
                     message = "On-device model unloaded"
                     busy = false
                 }
-            }) { Text("Unload on-device model") }
+            }
         }
-        if (loading) TextButton(onClick = { LocalInference.cancel() }) { Text("Cancel") }
+        if (loading) SheetAction("Cancel") { LocalInference.cancel() }
     }
 }

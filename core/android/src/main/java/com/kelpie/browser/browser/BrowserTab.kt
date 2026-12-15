@@ -13,8 +13,10 @@ class BrowserTab(
     val webView: WebView,
     val partition: String? = null,
     val name: String? = null,
-    var isStartPage: Boolean = true,
+    isStartPage: Boolean = true,
 ) {
+    /** True only while the tab shows the start page; any document load ends it. */
+    var isStartPage: Boolean by mutableStateOf(isStartPage)
     var currentUrl: String by mutableStateOf("")
     internal val diagnostics = BrowserDiagnostics()
 

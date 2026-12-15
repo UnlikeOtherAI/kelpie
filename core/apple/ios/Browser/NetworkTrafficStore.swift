@@ -99,8 +99,7 @@ final class NetworkTrafficStore: ObservableObject {
             startTime: Self.iso8601Formatter.date(from: Self.iso8601Formatter.string(from: entry.startTime)) ?? entry.startTime,
             duration: max(0, Int(Int32(truncatingIfNeeded: entry.duration))),
             size: max(0, entry.size),
-            // The existing append_json bridge defaults this field to browser.
-            initiator: "browser"
+            initiator: entry.initiator
         )
         entries.append(normalized)
         let removed = entries.count - Int(kelpie_network_traffic_store_count(storeHandle))

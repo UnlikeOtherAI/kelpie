@@ -8,6 +8,11 @@ import android.view.PixelCopy
 import android.view.Window
 import android.webkit.WebView
 
+private const val PREVIEW_WIDTH_DP = 260
+
+/** Width over height of the tallest preview, and of the tallest card that shows one. */
+internal const val TALLEST_PREVIEW = 0.7f
+
 /** Bounded captures of the visible hardware surface; never reads page scripts. */
 class ChromeSampler(
     private val window: Window,
@@ -51,14 +56,18 @@ class ChromeSampler(
     ) {
         if (!view.isAttachedToWindow || view.width <= 0 || view.height <= 0) return result(null)
         val rect = Rect()
-        if (!view.getGlobalVisibleRect(rect)) return result(null)
+        if (!view.getGlobalVisibleRect(rect) || rect.isEmpty) return result(null)
         // PixelCopy expects coordinates relative to the Window, not the screen.
         val location = IntArray(2)
         window.decorView.getLocationOnScreen(location)
         rect.offset(-location[0], -location[1])
-        if (topOnly) rect.bottom = rect.top + minOf(12, rect.height())
-        val width = if (topOnly) 64 else 240
-        val height = if (topOnly) 4 else (width * rect.height() / rect.width()).coerceIn(1, 480)
+        // A preview is as wide as an overview card on this display, so it stays sharp there, and
+        // no taller than the tallest card, which would crop the rest away.
+        val limit = if (topOnly) 12 else (rect.width() / TALLEST_PREVIEW).toInt()
+        rect.bottom = rect.top + minOf(limit, rect.height())
+        val card = (PREVIEW_WIDTH_DP * view.resources.displayMetrics.density).toInt()
+        val width = if (topOnly) 64 else minOf(card, rect.width())
+        val height = if (topOnly) 4 else (width * rect.height() / rect.width()).coerceAtLeast(1)
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         try {
             PixelCopy.request(window, rect, bitmap, { status ->

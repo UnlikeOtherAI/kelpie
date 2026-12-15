@@ -14,6 +14,7 @@ struct BrowserCommandActions {
     let newTab: () -> Void
     let closeTab: () -> Void
     let addBookmark: () -> Void
+    var showSettings: () -> Void = {}
 }
 
 @MainActor
@@ -55,6 +56,10 @@ final class BrowserCommandRouter {
 
     func closeTab() {
         activeActions?.closeTab()
+    }
+
+    func showSettings() {
+        activeActions?.showSettings()
     }
 }
 

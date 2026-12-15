@@ -31,6 +31,8 @@ constexpr DWORD kExStyle = WS_EX_DLGMODALFRAME | WS_EX_CONTROLPARENT;
 constexpr SIZE kClientDip{520, 500};
 constexpr int kFooterDip = 64;
 constexpr std::size_t kControlCount = 19;
+// Height of the custom user agent row, from the field's top to the hint's top.
+constexpr LONG kCustomUserAgentRowDip = 35;
 // The start page EDIT sits inside this painted, rounded field.
 constexpr RECT kUrlFieldDip{172, 54, -24, 86};
 
@@ -126,11 +128,22 @@ void ApplyFonts(HWND dialog, SettingsDialogState* state) {
   }
 }
 
+bool CustomUserAgentChosen(HWND dialog) {
+  return SendDlgItemMessageW(dialog, kUserAgentSelectId, CB_GETCURSEL, 0, 0) == static_cast<LRESULT>(kCustomUserAgent);
+}
+
 void LayoutControls(HWND dialog, const SettingsDialogState& state) {
   const std::wstring port = std::to_wstring(state.values.port);
   const auto controls = Controls(state.values, port);
+  // The custom user agent field has a row only while Custom is chosen. Without
+  // it, everything placed below that row moves up to close the gap.
+  const LONG lift = CustomUserAgentChosen(dialog) ? 0 : kCustomUserAgentRowDip;
+  bool below_custom_row = false;
   for (std::size_t index = 0; index < kControlCount; ++index) {
-    RECT bounds = Place(dialog, controls[index].dip);
+    RECT dip = controls[index].dip;
+    if (below_custom_row && dip.top >= 0) OffsetRect(&dip, 0, -lift);
+    below_custom_row = below_custom_row || controls[index].id == kCustomUserAgentId;
+    RECT bounds = Place(dialog, dip);
     if (controls[index].id == IDC_SETTINGS_STARTUP_URL) {
       InflateRect(&bounds, -ui::Dip(dialog, 10), -ui::Dip(dialog, 7));
     }
@@ -233,9 +246,11 @@ LRESULT CALLBACK HoverProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam
   return DefSubclassProc(hwnd, message, wparam, lparam);
 }
 
-void UpdateUserAgentControls(HWND dialog) {
-  const auto choice = SendDlgItemMessageW(dialog, kUserAgentSelectId, CB_GETCURSEL, 0, 0);
-  EnableWindow(GetDlgItem(dialog, kCustomUserAgentId), choice == static_cast<LRESULT>(kCustomUserAgent));
+// An empty, disabled box under "Engine default" explained nothing, so the field
+// is shown only for the choice it belongs to.
+void UpdateUserAgentControls(HWND dialog, const SettingsDialogState& state) {
+  ShowWindow(GetDlgItem(dialog, kCustomUserAgentId), CustomUserAgentChosen(dialog) ? SW_SHOW : SW_HIDE);
+  LayoutControls(dialog, state);
 }
 
 bool ReadUserAgent(HWND dialog, std::string& value) {
@@ -307,9 +322,8 @@ LRESULT CALLBACK SettingsProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpa
         SetWindowTextW(custom, utf::Utf8ToWideDisplay(state->values.user_agent_override).c_str());
       }
       SendDlgItemMessageW(hwnd, kUserAgentSelectId, CB_SETCURSEL, choice, 0);
-      UpdateUserAgentControls(hwnd);
       ApplyFonts(hwnd, state);
-      LayoutControls(hwnd, *state);
+      UpdateUserAgentControls(hwnd, *state);
       return 0;
     }
     case ui::kDpiChangedMessage:
@@ -354,7 +368,7 @@ LRESULT CALLBACK SettingsProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpa
           if (state->show_ai) state->show_ai(hwnd);
           return 0;
         case kUserAgentSelectId:
-          if (HIWORD(wparam) == CBN_SELCHANGE) UpdateUserAgentControls(hwnd);
+          if (HIWORD(wparam) == CBN_SELCHANGE) UpdateUserAgentControls(hwnd, *state);
           return 0;
         case IDC_SETTINGS_STARTUP_URL:
           if (HIWORD(wparam) == EN_SETFOCUS || HIWORD(wparam) == EN_KILLFOCUS) InvalidateRect(hwnd, nullptr, FALSE);
@@ -373,6 +387,8 @@ LRESULT CALLBACK SettingsProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpa
       Finish(hwnd, state, false);
       return 0;
     case WM_DESTROY:
+      // The message loop ends with the window, whichever way the window goes.
+      state->done = true;
       for (HFONT font : {state->font, state->section_font, state->hint_font}) {
         if (font != nullptr) DeleteObject(font);
       }

@@ -7,10 +7,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -47,6 +47,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.kelpie.browser.browser.BrowserTab
+import com.kelpie.browser.browser.TALLEST_PREVIEW
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -59,30 +60,38 @@ internal fun BrowserTabOverview(
     onAdd: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    // Every card's picture has the shape of the page area the pictures were taken from, so a wide
+    // page is not cut down to a tall card. A phone held upright keeps the tallest shape.
+    val page = tabs.firstOrNull { it.id == activeId }?.webView
+    val pictureRatio = if (page != null && page.height > 0) (page.width.toFloat() / page.height).coerceIn(TALLEST_PREVIEW, 2f) else TALLEST_PREVIEW
     Column(Modifier.fillMaxWidth().fillMaxHeight(0.95f)) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(if (tabs.size == 1) "1 Tab" else "${tabs.size} Tabs", style = MaterialTheme.typography.titleLarge)
-            Spacer(Modifier.weight(1f))
-            TextButton(onClick = onDismiss) { Text("Done") }
-        }
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(2),
-            modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(16.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
-        ) {
-            items(tabs, key = { it.id }) { tab ->
-                TabPreview(tab, tab.id == activeId, { onSelect(tab.id) }, { onClose(tab.id) })
+        SheetHeader(if (tabs.size == 1) "1 Tab" else "${tabs.size} Tabs", onDone = onDismiss)
+        BoxWithConstraints(Modifier.weight(1f)) {
+            // A phone shows two cards across. A wide screen shows as many as fit at about that size.
+            val wide = maxWidth >= WideOverviewWidth
+            LazyVerticalGrid(
+                columns = if (wide) GridCells.Adaptive(220.dp) else GridCells.Fixed(2),
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp),
+            ) {
+                items(tabs, key = { it.id }) { tab ->
+                    TabPreview(tab, pictureRatio, tab.id == activeId, { onSelect(tab.id) }, { onClose(tab.id) })
+                }
             }
         }
         TextButton(onClick = onAdd, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("+  New tab") }
     }
 }
 
+private val WideOverviewWidth = 600.dp
+
+/** [pictureRatio] is the width over height of the page picture. */
 @Composable
 private fun TabPreview(
     tab: BrowserTab,
+    pictureRatio: Float,
     selected: Boolean,
     onSelect: () -> Unit,
     onClose: () -> Unit,
@@ -114,7 +123,7 @@ private fun TabPreview(
             Text(tabTitle(tab), Modifier.weight(1f).padding(start = 12.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
             IconButton(onClick = onClose, modifier = Modifier.size(44.dp)) { Icon(Icons.Default.Close, "Close tab", Modifier.size(16.dp)) }
         }
-        Box(Modifier.fillMaxWidth().aspectRatio(0.7f).clickable(onClick = onSelect), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth().aspectRatio(pictureRatio).clickable(onClick = onSelect), contentAlignment = Alignment.Center) {
             val preview = tab.preview
             if (preview != null) {
                 Image(preview.asImageBitmap(), "Open ${tabTitle(tab)}", Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)

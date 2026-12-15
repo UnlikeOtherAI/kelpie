@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -21,8 +20,10 @@ import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -30,13 +31,18 @@ import androidx.compose.ui.unit.dp
 import com.kelpie.browser.FeatureFlags
 import com.kelpie.browser.ai.AIState
 import com.kelpie.browser.device.DeviceInfo
+import kotlinx.coroutines.delay
+
+/** How often the open Settings panel re-reads the local server and discovery state. */
+private const val STATUS_REFRESH_MS = 1_000L
 
 @Composable
 fun SettingsScreen(
     deviceInfo: DeviceInfo,
-    isServerRunning: Boolean,
-    isMDNSAdvertising: Boolean,
+    isServerRunning: () -> Boolean,
+    isMDNSAdvertising: () -> Boolean,
     onShowWelcome: () -> Unit,
+    onDone: () -> Unit,
     onNavigate: (String) -> Unit = {},
     onShowPairedClients: () -> Unit = {},
 ) {
@@ -44,92 +50,98 @@ fun SettingsScreen(
     var enable3DInspector by remember { mutableStateOf(FeatureFlags.is3DInspectorEnabled(context)) }
     var showHfTokenDialog by remember { mutableStateOf(false) }
     var hfToken by remember { mutableStateOf(AIState.huggingFaceToken) }
-
-    Column(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 16.dp),
-    ) {
-        Text("Kelpie", style = MaterialTheme.typography.headlineMedium)
-        Spacer(Modifier.height(16.dp))
-        SectionHeader("Nessie")
-        com.kelpie.browser.connect
-            .ConnectControls()
-        HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
-
-        SectionHeader("Browser identity")
-        BrowserUserAgentSettings()
-        HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
-
-        SectionHeader("Device")
-        InfoRow("Name", deviceInfo.name)
-        InfoRow("Model", deviceInfo.model)
-        InfoRow("ID", deviceInfo.id.take(8) + "...")
-        InfoRow("Platform", "Android")
-
-        HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
-
-        SectionHeader("Network")
-        InfoRow("IP Address", deviceInfo.ip)
-        InfoRow("Port", deviceInfo.port.toString())
-        InfoRow("HTTP Server", if (isServerRunning) "Running" else "Stopped")
-        InfoRow("mDNS", if (isMDNSAdvertising) "Advertising" else "Off")
-        HelpActionRow("Paired Clients", onClick = onShowPairedClients)
-
-        HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
-
-        SectionHeader("Display")
-        InfoRow("Width", "${deviceInfo.width}px")
-        InfoRow("Height", "${deviceInfo.height}px")
-
-        HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
-
-        HuggingFaceSection(
-            hasToken = hfToken.isNotEmpty(),
-            onSetApiKey = { showHfTokenDialog = true },
-            onOpenTokensPage = {
-                onNavigate("https://huggingface.co/settings/tokens")
-            },
-        )
-
-        HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
-
-        SectionHeader("Help")
-        HelpActionRow("Show Welcome Screen", onClick = onShowWelcome)
-        HelpActionRow("Open Kelpie Website") {
-            openHelpURL(context, "https://unlikeotherai.github.io/kelpie")
+    // The server and the advertiser start after the first frame and can stop later,
+    // so their state is read while the panel is open instead of once at launch.
+    val serverRunning by produceState(isServerRunning()) {
+        while (true) {
+            value = isServerRunning()
+            delay(STATUS_REFRESH_MS)
         }
-        HelpActionRow("Open GitHub Repository") {
-            openHelpURL(context, "https://github.com/UnlikeOtherAI/kelpie")
+    }
+    val advertising by produceState(isMDNSAdvertising()) {
+        while (true) {
+            value = isMDNSAdvertising()
+            delay(STATUS_REFRESH_MS)
         }
-        HelpActionRow("Open UnlikeOtherAI") {
-            openHelpURL(context, "https://unlikeotherai.com")
-        }
-        HelpActionRow("Privacy Policy") {
-            openHelpURL(context, "https://unlikeotherai.github.io/kelpie/privacy/")
-        }
+    }
 
-        Spacer(Modifier.height(8.dp))
-        SectionHeader("Experimental")
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+    Column {
+        SheetHeader("Settings", onDone = onDone)
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = SheetGutter),
         ) {
-            Text("3D DOM Inspector", style = MaterialTheme.typography.bodyMedium)
-            Switch(
-                checked = enable3DInspector,
-                onCheckedChange = {
-                    enable3DInspector = it
-                    FeatureFlags.set3DInspectorEnabled(context, it)
+            SheetSectionTitle("Nessie")
+            com.kelpie.browser.connect
+                .ConnectControls()
+
+            SheetSectionTitle("Browser identity")
+            BrowserUserAgentSettings()
+
+            SheetSectionTitle("Device")
+            SheetInfoRow("Name", deviceInfo.name)
+            SheetInfoRow("Model", deviceInfo.model)
+            SheetInfoRow("ID", deviceInfo.id)
+            SheetInfoRow("Platform", "Android")
+            SheetInfoRow("Resolution", "${deviceInfo.width} x ${deviceInfo.height}")
+
+            SheetSectionTitle("Network")
+            SheetInfoRow("IP Address", deviceInfo.ip)
+            SheetInfoRow("Port", deviceInfo.port.toString())
+            SheetInfoRow("HTTP Server", if (serverRunning) "Running" else "Stopped")
+            SheetInfoRow("mDNS", if (advertising) "Advertising" else "Stopped")
+            SheetAction("Paired Clients", onClick = onShowPairedClients)
+
+            SheetSectionTitle("Connect")
+            SheetInfoRow("Address", "http://${deviceInfo.ip}:${deviceInfo.port}")
+
+            HuggingFaceSection(
+                hasToken = hfToken.isNotEmpty(),
+                onSetApiKey = { showHfTokenDialog = true },
+                onOpenTokensPage = {
+                    onNavigate("https://huggingface.co/settings/tokens")
                 },
             )
-        }
 
-        Spacer(Modifier.height(8.dp))
-        InfoRow("Version", deviceInfo.version)
-        Spacer(Modifier.height(24.dp))
+            SheetSectionTitle("Experimental")
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("3D DOM Inspector", style = MaterialTheme.typography.bodyLarge)
+                Switch(
+                    checked = enable3DInspector,
+                    onCheckedChange = {
+                        enable3DInspector = it
+                        FeatureFlags.set3DInspectorEnabled(context, it)
+                    },
+                )
+            }
+
+            SheetSectionTitle("Help")
+            SheetAction("Show Welcome Screen", onClick = onShowWelcome)
+            SheetAction("Open Kelpie Website") {
+                openHelpURL(context, "https://unlikeotherai.github.io/kelpie")
+            }
+            SheetAction("Open GitHub Repository") {
+                openHelpURL(context, "https://github.com/UnlikeOtherAI/kelpie")
+            }
+            SheetAction("Open UnlikeOtherAI") {
+                openHelpURL(context, "https://unlikeotherai.com")
+            }
+            SheetAction("Privacy Policy") {
+                openHelpURL(context, "https://unlikeotherai.github.io/kelpie/privacy/")
+            }
+
+            SheetSectionTitle("App")
+            SheetInfoRow("Version", deviceInfo.version)
+            SheetInfoRow("Build", deviceInfo.build)
+            Spacer(Modifier.height(24.dp))
+        }
     }
 
     if (showHfTokenDialog) {
@@ -151,25 +163,10 @@ private fun HuggingFaceSection(
     onSetApiKey: () -> Unit,
     onOpenTokensPage: () -> Unit,
 ) {
-    SectionHeader("HuggingFace")
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Text("API Key", style = MaterialTheme.typography.bodyMedium)
-        Text(
-            text = if (hasToken) "Set" else "Not set",
-            color =
-                if (hasToken) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.error
-                },
-            style = MaterialTheme.typography.bodyMedium,
-        )
-    }
-    HelpActionRow("Set API Key", onClick = onSetApiKey)
-    HelpActionRow("Open HuggingFace Tokens Page", onClick = onOpenTokensPage)
+    SheetSectionTitle("HuggingFace")
+    SheetInfoRow("API Key", if (hasToken) "Set" else "Not set")
+    SheetAction("Set API Key", onClick = onSetApiKey)
+    SheetAction("Open HuggingFace Tokens Page", onClick = onOpenTokensPage)
 }
 
 @Composable
@@ -204,44 +201,6 @@ private fun HuggingFaceTokenDialog(
             }
         },
     )
-}
-
-@Composable
-private fun SectionHeader(title: String) {
-    Text(
-        text = title,
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(bottom = 8.dp),
-    )
-}
-
-@Composable
-private fun InfoRow(
-    label: String,
-    value: String,
-) {
-    Text(
-        text = "$label: $value",
-        style = MaterialTheme.typography.bodyMedium,
-        modifier = Modifier.padding(vertical = 2.dp),
-    )
-}
-
-@Composable
-private fun HelpActionRow(
-    title: String,
-    onClick: () -> Unit,
-) {
-    TextButton(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Text(
-            text = title,
-            modifier = Modifier.fillMaxWidth(),
-        )
-    }
 }
 
 internal fun openHelpURL(

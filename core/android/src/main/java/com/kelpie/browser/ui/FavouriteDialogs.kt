@@ -2,10 +2,16 @@ package com.kelpie.browser.ui
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -18,6 +24,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 import com.kelpie.browser.browser.Bookmark
 import com.kelpie.browser.browser.BookmarkMutation
 import com.kelpie.browser.browser.BookmarkStore
@@ -33,7 +40,9 @@ fun FavouriteEditDialog(
     var url by remember(node.id) { mutableStateOf(node.url) }
     val error by BookmarkStore.syncError.collectAsState()
     val scope = rememberCoroutineScope()
-    AlertDialog(onDismissRequest = dismiss, title = { Text(if (node.isFolder) "Edit Folder" else "Edit Favourite") }, text = {
+    // A node the store does not hold yet is being created, not edited.
+    val verb = if (BookmarkStore.nodes.value.any { it.id == node.id }) "Edit" else "New"
+    AlertDialog(onDismissRequest = dismiss, title = { Text(if (node.isFolder) "$verb Folder" else "$verb Favourite") }, text = {
         Column {
             OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Name") }, modifier = Modifier.testTag("browser.bookmarks.name"))
             if (!node.isFolder) OutlinedTextField(value = url, onValueChange = { url = it }, label = { Text("URL") }, modifier = Modifier.testTag("browser.bookmarks.url"))
@@ -94,7 +103,10 @@ private fun FavouriteChoice(
 ) {
     var expanded by remember { mutableStateOf(false) }
     Box {
-        TextButton(onClick = { expanded = true }) { Text("$label: ${choices.firstOrNull { it.first == value }?.second ?: "Top Level"}") }
+        OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+            Text("$label: ${choices.firstOrNull { it.first == value }?.second ?: "Top Level"}", modifier = Modifier.weight(1f))
+            Icon(Icons.Default.ArrowDropDown, contentDescription = null)
+        }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             choices.forEach { (id, title) ->
                 DropdownMenuItem(text = { Text(title) }, onClick = {

@@ -67,6 +67,9 @@ private fun tabWebViewClient(
             handlerContext.dialogState.dismissPending(tab.id)
             tab.certificateWarning = null
             tab.diagnostics.navigationError = null
+            // Whoever started the load (address field, panel, HTTP API, a link), the tab
+            // has left the start page: its title, preview and saved session follow the page.
+            if (StartPage.endedBy(url)) tab.isStartPage = false
             tab.currentUrl = url
             tab.recordHistoryIfNeeded(url)
             tab.isLoading = true

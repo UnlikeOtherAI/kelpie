@@ -25,7 +25,7 @@ struct SettingsView: View {
                     row("Name", serverState.deviceInfo.name)
                     row("Model", serverState.deviceInfo.model)
                     row("ID", serverState.deviceInfo.id)
-                    row("Platform", serverState.deviceInfo.platform)
+                    row("Platform", PlatformName.display(serverState.deviceInfo.platform))
                     row("Resolution", "\(serverState.deviceInfo.width)×\(serverState.deviceInfo.height)")
                 }
 

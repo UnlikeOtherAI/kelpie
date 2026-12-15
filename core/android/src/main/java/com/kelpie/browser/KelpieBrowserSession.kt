@@ -154,8 +154,8 @@ class KelpieBrowserSession(
                             handlerContext = handlerContext,
                             scriptPlaybackState = scriptPlaybackState,
                             activity = activity,
-                            isServerRunning = httpServer?.isRunning == true,
-                            isMDNSAdvertising = mdnsAdvertiser?.isRegistered == true,
+                            isServerRunning = { httpServer?.isRunning == true },
+                            isMDNSAdvertising = { mdnsAdvertiser?.isRegistered == true },
                             pairingCoordinator = pairingCoordinator,
                         )
                     }

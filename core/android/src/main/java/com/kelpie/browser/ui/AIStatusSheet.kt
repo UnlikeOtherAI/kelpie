@@ -1,7 +1,6 @@
 package com.kelpie.browser.ui
 
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -10,16 +9,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.kelpie.browser.ai.AIState
+import com.kelpie.browser.ai.openai.OpenAIEndpoint
 import com.kelpie.browser.ai.openai.OpenAIRuntime
 import kotlinx.coroutines.flow.MutableStateFlow
 import java.io.File
@@ -43,17 +41,26 @@ internal fun AIStatusSheet(onDismiss: () -> Unit) {
             AIState.activeModel != null
         }
 
+    Column {
+        SheetHeader("Local AI", onDone = onDismiss)
+        AIStatusContent(ready, openAIEndpoint)
+    }
+}
+
+@Composable
+private fun AIStatusContent(
+    ready: Boolean,
+    openAIEndpoint: OpenAIEndpoint?,
+) {
     Column(
         modifier =
             Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 16.dp),
+                .padding(horizontal = SheetGutter),
     ) {
-        Text("Local AI", style = MaterialTheme.typography.headlineSmall)
-        Spacer(Modifier.size(12.dp))
-        AIInfoRow("Backend", backendLabel(AIState.backend))
-        AIInfoRow("Availability", if (ready) "Available" else "Unavailable")
+        SheetInfoRow("Backend", backendLabel(AIState.backend))
+        SheetInfoRow("Availability", if (ready) "Available" else "Unavailable")
         val activeModel =
             openAIEndpoint?.let {
                 OpenAIRuntime.service.store
@@ -62,16 +69,16 @@ internal fun AIStatusSheet(onDismiss: () -> Unit) {
             }
                 ?: AIState.activeModel?.let { if (AIState.backend == "native") File(it).name else it }
                 ?: if (AIState.isAvailable) "Platform AI" else "None"
-        AIInfoRow("Active Model", activeModel)
-        AIInfoRow(
+        SheetInfoRow("Active Model", activeModel)
+        SheetInfoRow(
             "Capabilities",
             if (AIState.isAvailable || AIState.activeModel != null || openAIEndpoint != null) "text" else "None",
         )
         AIState.ollamaEndpoint?.let { endpoint ->
-            AIInfoRow("Ollama", endpoint)
+            SheetInfoRow("Ollama", endpoint)
         }
-        openAIEndpoint?.let { AIInfoRow("Endpoint", it.name) }
-        Spacer(Modifier.size(12.dp))
+        openAIEndpoint?.let { SheetInfoRow("Endpoint", it.name) }
+        Spacer(Modifier.size(8.dp))
         Text(
             text =
                 if (ready) {
@@ -82,14 +89,9 @@ internal fun AIStatusSheet(onDismiss: () -> Unit) {
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Spacer(Modifier.size(16.dp))
         LocalModelSection()
-        Spacer(Modifier.size(16.dp))
         OpenAIEndpointsSection()
-        Spacer(Modifier.size(16.dp))
-        TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.End)) {
-            Text("Done")
-        }
+        Spacer(Modifier.size(24.dp))
     }
 }
 
@@ -100,15 +102,3 @@ private fun backendLabel(backend: String): String =
         "native" -> "On-device GGUF"
         else -> "Platform"
     }
-
-@Composable
-private fun AIInfoRow(
-    label: String,
-    value: String,
-) {
-    Row(modifier = Modifier.fillMaxWidth()) {
-        Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.weight(1f))
-        Text(value)
-    }
-}
