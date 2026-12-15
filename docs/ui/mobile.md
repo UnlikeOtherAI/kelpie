@@ -223,6 +223,31 @@ undocked keyboards leave it at the bottom of the browser window. Without a docke
 keyboard the toolbar sinks into the home-indicator safe area, keeping 11 points
 clear above the screen edge, and page content clearance shrinks by the same amount.
 
+## Panels
+
+History, the network inspector, Settings, Paired Clients, AI and the More menu
+open as panels over the browser. iOS and Android give them the same parts in
+the same places.
+
+- Every panel has a title. The panel's own action (Clear in History and the
+  network inspector) and Done sit in the header: on iOS Clear is leading and
+  Done trailing in the navigation bar; on Android the title is leading and
+  Clear, then Done, trailing in one row.
+- Content shares one horizontal gutter with the header: 20 dp on Android, the
+  system list inset on iOS.
+- On Android a panel's surface reaches the bottom edge of the display behind
+  the navigation bar while its content stays above it, and the dimming behind a
+  panel covers the status bar. History, the network inspector, Settings and
+  Paired Clients open at full height and keep that height while their list is
+  filtered or cleared.
+- The Android status bar area takes the page colour and the navigation bar area
+  takes the toolbar colour, each with icons that stay readable on it.
+- History lists the newest visit first with its title, address and visit time,
+  and keeps address sync at the bottom edge.
+- The network inspector lists requests and pushes the selected request onto
+  its own navigation, with Back to the list (see
+  [Network Inspector](../functionality.md#network-inspector)).
+
 ## Favourites
 
 The bookmarks entry opens Favourites as a full-screen tree on narrow windows and a left drawer at 600 points/dp or wider. iOS and Android mirror the same actions and hierarchy. Expand folders, drag the handle to reorder/nest (row edges insert before/after; the middle of a folder nests), or use Move to choose a folder and sibling position. Top Level is an explicit root drop target. Edit changes the name and page URL. New Folder and Add Current Page are available globally and inside folders. Remove confirms folder contents; Undo Remove restores the removed subtree. Sync errors remain on this surface. A phone closes the screen when opening a page; a tablet leaves the drawer open.
