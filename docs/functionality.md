@@ -7,9 +7,10 @@ Every user-facing feature is described here. When adding or changing a feature, 
 
 ## Website downloads
 
-The Download section on kelpie.rocks offers the Ubuntu 24.04 x86-64 Debian
-package (`.deb`) and portable archive (`.tar.gz`) as direct downloads. See
-[Download links](website.md#download-links).
+The Download section on kelpie.rocks offers a Debian package (`.deb`) for
+Debian 13 and Ubuntu 24.04 or 26.04 on x86-64. It also offers a portable
+archive (`.tar.gz`) that runs on Fedora 45 with `openssl3-libs` installed.
+See [Download links](website.md#download-links).
 
 ## Website analytics
 
