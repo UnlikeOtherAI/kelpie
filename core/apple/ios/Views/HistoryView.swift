@@ -3,6 +3,7 @@ import SwiftUI
 /// Full-screen navigation history list. Tap an entry to navigate.
 struct HistoryView: View {
     @ObservedObject var store = HistoryStore.shared
+    @ObservedObject private var addressSync = AddressSync.shared
     let onNavigate: (String) -> Void
     @Environment(\.dismiss) private var dismiss
 
@@ -53,10 +54,16 @@ struct HistoryView: View {
             }
             .navigationTitle("History")
             .navigationBarTitleDisplayMode(.inline)
+            .safeAreaInset(edge: .bottom) {
+                AddressSyncControls()
+                    .frame(maxWidth: .infinity)
+                    .padding()
+                    .background(.bar)
+            }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Clear", role: .destructive) { store.clear() }
-                        .disabled(store.entries.isEmpty)
+                        .disabled(store.entries.isEmpty && addressSync.suggestions.urls.isEmpty)
                         .accessibilityIdentifier("browser.history.clear")
                 }
                 ToolbarItem(placement: .confirmationAction) {

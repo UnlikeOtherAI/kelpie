@@ -3,6 +3,7 @@ import SwiftUI
 /// Anchored history popup, matching the additional-controls popup.
 struct HistoryView: View {
     @ObservedObject var store = HistoryStore.shared
+    @ObservedObject private var addressSync = AddressSync.shared
     let onNavigate: (String) -> Void
     @Environment(\.dismiss) private var dismiss
 
@@ -11,7 +12,7 @@ struct HistoryView: View {
             HStack {
                 Text("History").font(.headline)
                 Spacer()
-                if !store.entries.isEmpty {
+                if !store.entries.isEmpty || !addressSync.suggestions.urls.isEmpty {
                     AppKitToolbarButton(
                         systemName: "trash",
                         accessibilityID: "browser.history.clear",
@@ -51,6 +52,7 @@ struct HistoryView: View {
                     }
                 }
             }
+            AddressSyncControls()
         }
         .padding(18)
         .frame(width: 320, height: 420)

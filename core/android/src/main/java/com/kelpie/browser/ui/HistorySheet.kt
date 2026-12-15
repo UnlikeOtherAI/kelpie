@@ -2,8 +2,10 @@ package com.kelpie.browser.ui
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -21,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.kelpie.browser.browser.AddressSync
 import com.kelpie.browser.browser.HistoryEntry
 import com.kelpie.browser.browser.HistoryStore
 import com.kelpie.browser.browser.VisitTime
@@ -31,10 +34,15 @@ fun HistorySheet(
     onDismiss: () -> Unit,
 ) {
     val entries by HistoryStore.entries.collectAsState()
+    val typedAddresses by AddressSync.suggestions.collectAsState()
 
-    Column {
+    Column(Modifier.fillMaxSize()) {
         SheetHeader("History", onDone = onDismiss) {
-            TextButton(onClick = HistoryStore::clear, enabled = entries.isNotEmpty(), modifier = Modifier.testTag("browser.history.clear")) {
+            TextButton(
+                onClick = { HistoryStore.clear() },
+                enabled = entries.isNotEmpty() || typedAddresses.urls.isNotEmpty(),
+                modifier = Modifier.testTag("browser.history.clear"),
+            ) {
                 Text("Clear")
             }
         }
@@ -43,10 +51,10 @@ fun HistorySheet(
                 "No history yet. Pages you visit appear here.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = SheetGutter, vertical = 24.dp),
+                modifier = Modifier.weight(1f).padding(horizontal = SheetGutter, vertical = 24.dp),
             )
         } else {
-            LazyColumn {
+            LazyColumn(Modifier.weight(1f)) {
                 items(entries.reversed(), key = { it.id }) { entry ->
                     HistoryRow(entry) {
                         onNavigate(entry.url)
@@ -56,6 +64,10 @@ fun HistorySheet(
                 }
             }
         }
+        HorizontalDivider()
+        // Address sync stays at the bottom edge, as on iOS. Its button brings 12dp of
+        // its own inset, so 8dp more lines its label up with the rows above.
+        Box(Modifier.padding(horizontal = SheetGutter - 12.dp, vertical = 4.dp)) { AddressSyncControls() }
     }
 }
 
