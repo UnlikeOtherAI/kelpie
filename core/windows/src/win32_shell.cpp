@@ -12,6 +12,7 @@
 #include <nlohmann/json.hpp>
 
 #include "../resources/resource.h"
+#include "kelpie/internal_scheme.h"
 #include "theme/theme.h"
 #include "windows_utf.h"
 
@@ -70,7 +71,8 @@ void Win32Shell::UpdateBrowserState(const BrowserState& state) {
       state.can_go_back != browser_state_.can_go_back || state.can_go_forward != browser_state_.can_go_forward;
   if (!state_changed && !tab_changed) return;
   if (state_changed || tab_changed) {
-    url_bar_.SetUrl(utf::Utf8ToWide(state.url).value_or(L""), tab_changed);
+    // The start page has no address to read or share: the field shows its prompt.
+    url_bar_.SetUrl(kelpie::IsStartPageUrl(state.url) ? L"" : utf::Utf8ToWide(state.url).value_or(L""), tab_changed);
   }
   if (state_changed) {
     url_bar_.SetNavigationState(state.can_go_back, state.can_go_forward, state.is_loading);
