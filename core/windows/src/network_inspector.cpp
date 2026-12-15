@@ -6,15 +6,12 @@
 #include <array>
 
 #include "display_format.h"
+#include "network_detail.h"
 #include "theme/theme.h"
 
 namespace kelpie::windows {
 namespace {
 
-constexpr int kListId = 100;
-constexpr int kFilterId = 101;
-constexpr int kClearId = 102;
-constexpr int kFirstTypeId = 110;
 constexpr UINT_PTR kRefreshTimer = 1;
 
 struct Column {
@@ -43,11 +40,6 @@ const std::wstring& Cell(const NetworkRow& row, int column) {
     case 5: return row.size;
     default: return row.time;
   }
-}
-
-COLORREF ErrorColor() {
-  if (ui::HighContrast()) return GetSysColor(COLOR_WINDOWTEXT);
-  return ui::DarkMode() ? RGB(242, 139, 130) : RGB(217, 48, 37);
 }
 
 }  // namespace
@@ -89,26 +81,39 @@ void NetworkInspector::CreateControls() {
     column.cx = ui::Dip(hwnd_, kColumns[index].width_dip == 0 ? 280 : kColumns[index].width_dip);
     ListView_InsertColumn(list_, static_cast<int>(index), &column);
   }
+  // The detail pane stays hidden until a request is selected.
+  detail_ = CreateWindowExW(0, L"EDIT", L"",
+                            WS_CHILD | WS_TABSTOP | WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL,
+                            0, 0, 0, 0, hwnd_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kDetailId)),
+                            instance_, nullptr);
+  close_detail_ = make_button(kCloseDetailId, L"Close request details");
+  ShowWindow(close_detail_, SW_HIDE);
   tooltip_ = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, nullptr, WS_POPUP | TTS_ALWAYSTIP, 0, 0, 0, 0,
                              hwnd_, nullptr, instance_, nullptr);
-  TOOLINFOW tool{sizeof(tool)};
-  tool.uFlags = TTF_SUBCLASS | TTF_IDISHWND;
-  tool.hwnd = hwnd_;
-  tool.uId = reinterpret_cast<UINT_PTR>(clear_button_);
-  tool.lpszText = const_cast<wchar_t*>(L"Clear the request log");
-  SendMessageW(tooltip_, TTM_ADDTOOLW, 0, reinterpret_cast<LPARAM>(&tool));
+  const auto add_tooltip = [&](HWND control, const wchar_t* text) {
+    TOOLINFOW tool{sizeof(tool)};
+    tool.uFlags = TTF_SUBCLASS | TTF_IDISHWND;
+    tool.hwnd = hwnd_;
+    tool.uId = reinterpret_cast<UINT_PTR>(control);
+    tool.lpszText = const_cast<wchar_t*>(text);
+    SendMessageW(tooltip_, TTM_ADDTOOLW, 0, reinterpret_cast<LPARAM>(&tool));
+  };
+  add_tooltip(clear_button_, L"Clear the request log");
+  add_tooltip(close_detail_, L"Close request details");
   ApplyTheme();
 }
 
 void NetworkInspector::ApplyTheme() {
   ui::StyleList(list_, font_);
-  for (std::size_t index = 0; index < kColumns.size(); ++index) {
+  for (std::size_t index = 0; index < kColumns.size() && !columns_collapsed_; ++index) {
     if (kColumns[index].width_dip != 0) {
       ListView_SetColumnWidth(list_, static_cast<int>(index), ui::Dip(hwnd_, kColumns[index].width_dip));
     }
   }
   SendMessageW(filter_, WM_SETFONT, reinterpret_cast<WPARAM>(font_), TRUE);
   ui::ApplyControlAppearance(filter_);
+  SendMessageW(detail_, WM_SETFONT, reinterpret_cast<WPARAM>(font_), TRUE);
+  ui::ApplyControlAppearance(detail_);
   if (field_brush_ != nullptr) DeleteObject(field_brush_);
   field_brush_ = CreateSolidBrush(ui::Colors().surface);
 }
@@ -155,12 +160,25 @@ void NetworkInspector::Layout(const RECT& client) {
 
   const int list_top = toolbar + 1;
   const int list_height = std::max(0, static_cast<int>(client.bottom) - list_top - StatusHeight() - 1);
-  SetWindowPos(list_, nullptr, 0, list_top, client.right, list_height, SWP_NOZORDER);
+  // As in DevTools, an open request leaves the table only its Name column.
+  const bool detail = DetailOpen();
+  const int list_width = detail ? std::clamp<int>(client.right * 30 / 100, ui::Dip(hwnd_, 220), ui::Dip(hwnd_, 340))
+                                : client.right;
+  SetWindowPos(list_, nullptr, 0, list_top, list_width, list_height, SWP_NOZORDER);
+  // Widths change only when the pane opens or closes, so a column the person
+  // resized keeps its width through every other layout.
+  if (detail != columns_collapsed_) {
+    columns_collapsed_ = detail;
+    for (std::size_t index = 1; index < kColumns.size(); ++index) {
+      ListView_SetColumnWidth(list_, static_cast<int>(index), detail ? 0 : ui::Dip(hwnd_, kColumns[index].width_dip));
+    }
+  }
   int fixed = GetSystemMetrics(SM_CXVSCROLL);
   for (std::size_t index = 1; index < kColumns.size(); ++index) {
     fixed += ListView_GetColumnWidth(list_, static_cast<int>(index));
   }
-  ListView_SetColumnWidth(list_, 0, std::max(ui::Dip(hwnd_, 180), static_cast<int>(client.right) - fixed));
+  ListView_SetColumnWidth(list_, 0, std::max(ui::Dip(hwnd_, 180), list_width - fixed));
+  LayoutDetail({list_width + 1, list_top, client.right, list_top + list_height});
   InvalidateRect(hwnd_, nullptr, TRUE);
 }
 
@@ -198,6 +216,8 @@ void NetworkInspector::ApplyFilter(const std::string& selected_id) {
   text.resize(static_cast<std::size_t>(GetWindowTextW(filter_, text.data(), length + 1)));
   visible_ = FilterNetworkRows(rows_, type_, text);
 
+  // Re-selecting the same request must not close and reopen its detail pane.
+  restoring_selection_ = true;
   ListView_SetItemState(list_, -1, 0, LVIS_SELECTED | LVIS_FOCUSED);
   ListView_SetItemCountEx(list_, static_cast<int>(visible_.size()), LVSICF_NOSCROLL);
   for (std::size_t index = 0; index < visible_.size() && !selected_id.empty(); ++index) {
@@ -206,12 +226,55 @@ void NetworkInspector::ApplyFilter(const std::string& selected_id) {
                           LVIS_SELECTED | LVIS_FOCUSED);
     break;
   }
+  restoring_selection_ = false;
+  UpdateDetail();
   if (following && !visible_.empty()) ListView_EnsureVisible(list_, static_cast<int>(visible_.size()) - 1, FALSE);
   InvalidateRect(list_, nullptr, FALSE);
   RECT client{};
   GetClientRect(hwnd_, &client);
   client.top = client.bottom - StatusHeight();
   InvalidateRect(hwnd_, &client, TRUE);
+}
+
+void NetworkInspector::UpdateDetail() {
+  const std::string id = SelectedId();
+  std::wstring text = FormatNetworkDetail(json_, id);
+  if (text == detail_text_) return;
+  const bool was_open = DetailOpen();
+  detail_text_ = std::move(text);
+  detail_name_.clear();
+  for (const auto& row : rows_) {
+    if (row.id == id) detail_name_ = row.name;
+  }
+  SetWindowTextW(detail_, detail_text_.c_str());
+  RECT client{};
+  GetClientRect(hwnd_, &client);
+  if (was_open != DetailOpen()) Layout(client);
+  else InvalidateRect(hwnd_, &detail_header_, TRUE);
+}
+
+void NetworkInspector::CloseDetail() {
+  ListView_SetItemState(list_, -1, 0, LVIS_SELECTED);
+  UpdateDetail();
+  SetFocus(list_);
+}
+
+void NetworkInspector::LayoutDetail(const RECT& area) {
+  if (!DetailOpen()) {
+    ShowWindow(detail_, SW_HIDE);
+    ShowWindow(close_detail_, SW_HIDE);
+    detail_header_ = {};
+    return;
+  }
+  const int header = ui::Dip(hwnd_, 34);
+  const int button = ui::Dip(hwnd_, 26);
+  detail_header_ = {area.left, area.top, area.right, area.top + header};
+  SetWindowPos(close_detail_, nullptr, area.right - button - ui::Dip(hwnd_, 6), area.top + (header - button) / 2,
+               button, button, SWP_NOZORDER | SWP_SHOWWINDOW);
+  SetWindowPos(detail_, nullptr, area.left, area.top + header + 1, std::max(0, static_cast<int>(area.right - area.left)),
+               std::max(0, static_cast<int>(area.bottom - area.top) - header - 1), SWP_NOZORDER | SWP_SHOWWINDOW);
+  const int margin = ui::Dip(hwnd_, 12);
+  SendMessageW(detail_, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, MAKELPARAM(margin, margin));
 }
 
 std::wstring NetworkInspector::Summary() const {
@@ -225,76 +288,6 @@ std::wstring NetworkInspector::Summary() const {
   }
   return std::to_wstring(visible_.size()) + L" / " + std::to_wstring(rows_.size()) + L" requests  |  " +
          format::Bytes(shown) + L" / " + format::Bytes(total) + L" transferred";
-}
-
-void NetworkInspector::Paint(HDC dc) const {
-  RECT client{};
-  GetClientRect(hwnd_, &client);
-  const auto colors = ui::Colors();
-  const int toolbar = ToolbarHeight();
-  ui::FillSolid(dc, {0, 0, client.right, toolbar}, colors.canvas);
-  ui::FillSolid(dc, {0, toolbar, client.right, toolbar + 1}, colors.border);
-  ui::PaintRounded(dc, filter_frame_, colors.surface,
-                   GetFocus() == filter_ ? colors.focus : colors.border, ui::Dip(hwnd_, 6));
-  const RECT glyph{filter_frame_.left, filter_frame_.top, filter_frame_.left + ui::Dip(hwnd_, 26),
-                   filter_frame_.bottom};
-  ui::DrawGlyph(dc, hwnd_, glyph, ui::icon::kFilter, colors.muted_text, 12);
-  const int inset = ui::Dip(hwnd_, 10);
-  ui::FillSolid(dc, {separator_x_, inset, separator_x_ + 1, toolbar - inset}, colors.border);
-
-  const int status_top = client.bottom - StatusHeight();
-  ui::FillSolid(dc, {0, status_top - 1, client.right, status_top}, colors.border);
-  ui::FillSolid(dc, {0, status_top, client.right, client.bottom}, colors.canvas);
-  const RECT text{ui::Dip(hwnd_, 10), status_top, client.right - ui::Dip(hwnd_, 10), client.bottom};
-  ui::DrawLabel(dc, hwnd_, text, Summary().c_str(), colors.muted_text, 12);
-}
-
-bool NetworkInspector::DrawButton(const DRAWITEMSTRUCT& item) const {
-  const auto colors = ui::Colors();
-  const bool hovered = item.hwndItem == hovered_;
-  const bool pressed = (item.itemState & ODS_SELECTED) != 0;
-  const bool focused = (item.itemState & ODS_FOCUS) != 0;
-  ui::FillSolid(item.hDC, item.rcItem, colors.canvas);
-  if (item.CtlID == kClearId) {
-    if (hovered || pressed || focused) {
-      ui::PaintRounded(item.hDC, item.rcItem, colors.surface_hover, focused ? colors.focus : colors.surface_hover,
-                       ui::Dip(hwnd_, 6), focused ? 2 : 0);
-    }
-    ui::DrawGlyph(item.hDC, hwnd_, item.rcItem, ui::icon::kClear, colors.text, 15);
-    return true;
-  }
-  const auto index = static_cast<std::size_t>(item.CtlID - kFirstTypeId);
-  if (index >= kRequestTypes.size()) return false;
-  const bool selected = kRequestTypes[index].type == type_;
-  if (selected || hovered || pressed || focused) {
-    const COLORREF fill = selected ? ui::Blend(colors.accent, colors.canvas, 0.16) : colors.surface_hover;
-    ui::PaintRounded(item.hDC, item.rcItem, fill, focused ? colors.focus : fill, ui::Dip(hwnd_, 12),
-                     focused ? 2 : 0);
-  }
-  ui::DrawLabel(item.hDC, hwnd_, item.rcItem, kRequestTypes[index].label,
-                selected ? colors.accent : colors.text, 12, FW_SEMIBOLD, DT_CENTER);
-  return true;
-}
-
-LRESULT NetworkInspector::CustomDrawList(NMLVCUSTOMDRAW* draw) const {
-  switch (draw->nmcd.dwDrawStage) {
-    case CDDS_PREPAINT:
-      return CDRF_NOTIFYITEMDRAW;
-    case CDDS_ITEMPREPAINT:
-      return CDRF_NOTIFYSUBITEMDRAW;
-    case CDDS_ITEMPREPAINT | CDDS_SUBITEM: {
-      const auto colors = ui::Colors();
-      const auto row = static_cast<std::size_t>(draw->nmcd.dwItemSpec);
-      // DevTools stripes alternate rows and prints failed requests in red.
-      draw->clrTextBk = row % 2 == 1 && !ui::HighContrast() ? ui::Blend(colors.text, colors.surface, 0.035)
-                                                             : colors.surface;
-      const bool failed = row < visible_.size() && rows_[visible_[row]].failed;
-      draw->clrText = failed ? ErrorColor() : (draw->iSubItem == 0 ? colors.text : colors.muted_text);
-      return CDRF_NEWFONT;
-    }
-    default:
-      return CDRF_DODEFAULT;
-  }
 }
 
 LRESULT CALLBACK NetworkInspector::ButtonProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam,
@@ -333,6 +326,7 @@ bool NetworkInspector::HandlePanelMessage(UINT message, WPARAM wparam, LPARAM lp
     case WM_DRAWITEM:
       *result = DrawButton(*reinterpret_cast<DRAWITEMSTRUCT*>(lparam)) ? TRUE : FALSE;
       return true;
+    case WM_CTLCOLORSTATIC:  // a read-only edit control asks as a static
     case WM_CTLCOLOREDIT: {
       const auto colors = ui::Colors();
       SetTextColor(reinterpret_cast<HDC>(wparam), colors.text);
@@ -360,6 +354,12 @@ bool NetworkInspector::HandlePanelMessage(UINT message, WPARAM wparam, LPARAM lp
         for (HWND button : type_buttons_) InvalidateRect(button, nullptr, FALSE);
         ApplyFilter(SelectedId());
       }
+      if (id == kCloseDetailId && HIWORD(wparam) == BN_CLICKED) CloseDetail();
+      // Escape closes an open request first, then the panel.
+      if (id == IDCANCEL && DetailOpen()) {
+        CloseDetail();
+        return true;
+      }
       // Enter in the filter arrives as IDOK; there is nothing to submit.
       return id != IDCANCEL;
     }
@@ -368,6 +368,10 @@ bool NetworkInspector::HandlePanelMessage(UINT message, WPARAM wparam, LPARAM lp
       if (notice == nullptr || notice->idFrom != kListId) return false;
       if (notice->code == NM_CUSTOMDRAW) {
         *result = CustomDrawList(reinterpret_cast<NMLVCUSTOMDRAW*>(lparam));
+        return true;
+      }
+      if (notice->code == LVN_ITEMCHANGED) {
+        if (!restoring_selection_) UpdateDetail();
         return true;
       }
       if (notice->code == LVN_GETDISPINFOW) {
