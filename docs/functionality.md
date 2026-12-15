@@ -7,7 +7,10 @@ Every user-facing feature is described here. When adding or changing a feature, 
 
 ## Website downloads
 
-The Download section on kelpie.rocks offers a Debian package (`.deb`) for
+The Download section on kelpie.rocks offers the signed Android APK for
+direct installation on Android 9 or later.
+
+The Linux card offers a Debian package (`.deb`) for
 Debian 13 and Ubuntu 24.04 or 26.04 on x86-64. It also offers a portable
 archive (`.tar.gz`) that runs on Fedora 45 with `openssl3-libs` installed.
 See [Download links](website.md#download-links).

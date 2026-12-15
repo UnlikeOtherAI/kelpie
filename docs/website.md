@@ -48,6 +48,11 @@ Download buttons link to the GitHub releases page. Each one names the file it
 wants in a `data-asset` pattern, and `site/js/site.js` points it at the newest
 published release asset that matches. A new release needs no website change.
 
+The Android card offers the signed APK as a direct download for Android 9
+or later. The HTML links to a published APK so the button works when the
+GitHub API is unavailable. The Google Play button follows the store
+configuration in `site/js/links.js`.
+
 The Linux card offers an x86-64 Debian package for Debian 13 and Ubuntu
 24.04 or 26.04, plus a portable archive that also runs on Fedora 45 with
 `openssl3-libs` installed. The 0.2.26 checks used Ubuntu 24.04 on X11 and
