@@ -2,7 +2,7 @@ import AppKit
 
 enum BrowserMenuCommand: String, CaseIterable, Identifiable {
     case newTab, closeTab, newWindow, addBookmark, hardRefresh, fullScreen
-    case welcome, website, repository, unlikeOtherAI
+    case welcome, website, repository, unlikeOtherAI, settings
     var id: String { rawValue }
 
     static let tabs: [Self] = [.newTab, .closeTab, .newWindow]
@@ -21,6 +21,7 @@ enum BrowserMenuCommand: String, CaseIterable, Identifiable {
         case .website: return "Open Kelpie Website"
         case .repository: return "Open GitHub Repository"
         case .unlikeOtherAI: return "Open UnlikeOtherAI"
+        case .settings: return "Settings…"
         }
     }
 
@@ -51,6 +52,7 @@ enum BrowserMenuCommand: String, CaseIterable, Identifiable {
         case .website: open("https://unlikeotherai.github.io/kelpie")
         case .repository: open("https://github.com/UnlikeOtherAI/kelpie")
         case .unlikeOtherAI: open("https://unlikeotherai.com")
+        case .settings: BrowserCommandRouter.shared.showSettings()
         }
     }
 

@@ -224,7 +224,8 @@ struct BrowserView: View {
                     hardReload: { isChromeCollapsed = false; serverState.handlerContext.hardReloadPage(windowId: windowId) },
                     newTab: { handleNewTabCommand() },
                     closeTab: { handleCloseTabCommand() },
-                    addBookmark: addCurrentBookmark
+                    addBookmark: addCurrentBookmark,
+                    showSettings: { showSettings = true }
                 )
             )
             .frame(width: 0, height: 0)

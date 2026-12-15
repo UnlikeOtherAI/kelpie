@@ -40,7 +40,7 @@ struct HistoryView: View {
                                             .foregroundColor(.secondary)
                                             .lineLimit(1)
                                         Spacer()
-                                        Text(entry.timestamp, style: .time)
+                                        Text(VisitTime.label(entry.timestamp))
                                             .font(.caption2)
                                             .foregroundColor(.secondary)
                                     }
@@ -55,14 +55,13 @@ struct HistoryView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
+                    Button("Clear", role: .destructive) { store.clear() }
+                        .disabled(store.entries.isEmpty)
+                        .accessibilityIdentifier("browser.history.clear")
+                }
+                ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
                         .accessibilityIdentifier("browser.history.done")
-                }
-                if !store.entries.isEmpty {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button("Clear", role: .destructive) { store.clear() }
-                            .accessibilityIdentifier("browser.history.clear")
-                    }
                 }
             }
         }

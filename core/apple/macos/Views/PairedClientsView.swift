@@ -9,6 +9,7 @@ struct PairedClientsView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            SheetTitle("Paired Clients")
             Form {
                 trustedSection
                 persistentSection

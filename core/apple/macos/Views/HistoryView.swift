@@ -35,7 +35,7 @@ struct HistoryView: View {
                                 Text(entry.title.isEmpty ? entry.url : entry.title)
                                     .font(.body).lineLimit(1)
                                 Text(entry.url).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                                Text(entry.timestamp, style: .time).font(.caption2).foregroundStyle(.secondary)
+                                Text(VisitTime.label(entry.timestamp)).font(.caption2).foregroundStyle(.secondary)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(10)
