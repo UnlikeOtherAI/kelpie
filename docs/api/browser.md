@@ -282,12 +282,7 @@ Response (proceed):
 
 ## Tabs
 
-Both macOS engines support listing, opening, selecting, and closing tabs.
-Chromium tabs share the default Chromium request context. A Chromium
-`new-tab` request with a `partition` returns `PARTITION_UNSUPPORTED`.
-Direct control opens tabs in the background. Pass the returned `tabId` to page
-commands. Use `switch-tab` only when the person asks to see the tab. If a
-screenshot needs a visible renderer, use a page snapshot for background work.
+Both macOS engines support listing, opening, selecting, and closing tabs, and WebKit and Chromium tabs can coexist in the same window. Each tab owns its engine (`webkit` or `chromium`), reported as `engine` in `get-tabs` and `new-tab` responses on macOS. Pass `engine: "chromium"` (or `"webkit"`) to `new-tab` or `tabs.new` to launch a tab on that engine without changing the user's active tab. Both WebKit and Chromium tabs on macOS support storage partitions (`partition` and `persistent`). Direct control opens tabs in the background without stealing focus. Pass the returned `tabId` to page commands. Use `switch-tab` only when the person asks to see the tab. If a screenshot needs a visible renderer, use a page snapshot for background work.
 
 ### Per-window tab routing (macOS)
 
@@ -369,6 +364,7 @@ Response:
 | Field | Type | Required | Meaning |
 |---|---|---|---|
 | `url` | string | no | Initial URL |
+| `engine` | `"webkit"` \| `"chromium"` | no | Rendering engine for this tab on macOS (defaults to the window's default engine). Other platforms accept only their native engine and return `ENGINE_UNAVAILABLE` otherwise. |
 | `windowId` | string | no | Target window (macOS, multi-window only) |
 | `name` | string, max 200 chars | no | Free-form display label, shown in the tab bar and echoed by `get-tabs` |
 | `partition` | string, 1-128 chars | no | Storage container id. Tabs sharing a string share storage; different strings are isolated. Omit for the default container. |
@@ -901,16 +897,15 @@ tab; Chromium uses its live renderer. The shared `kelpie_get_links` extension
 is read-only and remains admitted only by the local model profile, not the
 narrower remote inference profile.
 
-### Downloads (macOS WebKit)
+### Downloads (macOS)
 
 A link or response that the site serves as a file is saved instead of shown:
-`Content-Disposition: attachment`, a type WebKit cannot render (zip, dmg,
+`Content-Disposition: attachment`, a type the renderer cannot display (zip, dmg,
 binary) or an `<a download>` link. Inline PDFs and images still render. The
 navigation is cancelled, so the source tab keeps its current page. Files go to
 the user's Downloads folder under the suggested name, numbered Finder-style when
-the name is taken (`archive (1).zip`). Each download runs in the web view that
-started it, so it uses that tab's website data store: its cookies, sign-ins and
-partition.
+the name is taken (`archive (1).zip`). Each download runs in the tab's renderer
+(WebKit or Chromium), so it uses that tab's cookies, sign-ins and partition.
 
 | HTTP method | MCP extension | Body |
 | --- | --- | --- |
@@ -945,8 +940,9 @@ downloads since the browser launched (at most 200 are kept). A record is:
 file is on disk and its size and SHA-256 are measured. An HTTP error status fails
 it with `error: "HTTP 403"`; an interrupted transfer fails with WebKit's reason.
 A failed download removes its partial file and reports `path: null`. Retry by
-calling `download` again. It creates a new record. Chromium supports page-initiated
-downloads through the Downloads popup. Both agent tools require the WebKit renderer. The App Store build carries the sandbox
+calling `download` again. It creates a new record. Both WebKit and Chromium tabs
+on macOS support page-initiated and agent-initiated (`download` / `get-downloads`)
+downloads through the Downloads popup and MCP tools. The App Store build carries the sandbox
 Downloads-folder entitlement.
 
 macOS asks once before an app writes to the Downloads folder. Until the person

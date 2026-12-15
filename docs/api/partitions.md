@@ -20,9 +20,9 @@ storage identities. They do **not** give N parallel command streams — handlers
 still serialise on each platform's main thread, so an orchestrator drives each
 partition in turn.
 
-**Platform support:** macOS on the WebKit engine, and Windows and Linux on the Chromium
+**Platform support:** macOS on both WebKit and Chromium (CEF) engines, Windows and Linux on the Chromium
 (CEF) engine, plus named persistent partitions on iOS 17+ and Android WebViews
-with `MULTI_PROFILE`. macOS on the Chromium engine, older mobile runtimes, and
+with `MULTI_PROFILE`. Older mobile runtimes and
 mobile `persistent:false` requests return `PARTITION_UNSUPPORTED` before a tab is
 created. Ordinary tabs and native UOA/Google login share the default profile.
 
@@ -119,10 +119,10 @@ set, a `new-tab` naming the same partition fails with `PARTITION_DELETING`
 rather than binding to a store that is about to disappear. Once the delete
 successfully returns, a retry creates a fresh store under a fresh engine handle.
 
-### Windows and Linux (Chromium/CEF)
+### macOS, Windows, and Linux (Chromium/CEF)
 
-Windows and Linux map one partition onto one `CefRequestContext`. A persistent partition
-gets `CefRequestContextSettings.cache_path = <profile>/cache/partition-<id>`;
+macOS Chromium, Windows, and Linux map one partition onto one `CefRequestContext`. A persistent partition
+gets `CefRequestContextSettings.cache_path = <cacheRoot>/partition-<id>`;
 a
 non-persistent one is created with an empty `cache_path`, which is CEF's
 in-memory context — the data never reaches the disk. A tab with no `partition`
