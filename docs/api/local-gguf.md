@@ -1,6 +1,6 @@
 # Embedded on-device inference
 
-Windows, Android (64-bit) and iOS share a pinned llama.cpp CPU runtime. It runs
+Windows, Linux Chromium, Android (64-bit) and iOS share a pinned llama.cpp CPU runtime. It runs
 inside Kelpie without Ollama, a listening server or a network connection. This
 backend accepts text and chat messages. Import an **instruction-tuned GGUF**
 with a llama.cpp-supported chat template; vision/audio projectors and arbitrary
@@ -41,6 +41,31 @@ Errors include `MODEL_NOT_FOUND`, `MODEL_LOAD_FAILED`,
 `MODEL_TEMPLATE_UNSUPPORTED`, `MODEL_MEMORY_LIMIT`, `CONTEXT_TOO_LONG`,
 `INPUT_NOT_SUPPORTED` and `INFERENCE_CANCELLED`.
 
+## Linux Chromium
+
+Choose **Settings → Local AI → Models**. Load a local GGUF or save a named
+OpenAI-compatible server. Use **List models**, **Test** and **Use model** to
+check and select it. A loopback address points to the Linux computer. The CPU
+runtime checks available memory before loading. Direct MCP accepts a file path
+in `model` with the backend omitted. For a server use `backend: "openai"` and
+`endpoint`. The HTTP API also accepts `backend: "native"` for files.
+
+Save keys in GTK. The profile stores server settings in a separate AES-GCM
+encrypted file and key with owner-only access. Changing the server address
+clears its key. Public responses omit keys. Requests refuse redirects and
+use normal TLS validation. Saving a server makes no network request.
+
+**Chat** pins the originating tab and sends earlier turns to the selected model.
+**Include page text** starts unchecked. Enabling it includes a bounded snapshot
+without form values. **Cancel request** stops work. Closing the tab discards
+its conversation and any late reply. For concurrent work, cancel the active
+request before trying to load or unload. Nessie extraction requires a local GGUF.
+
+The headless CEF process exposes the same text endpoints. The development
+stub has no inference handlers. `ai-catalog` and `ai-fitness` use the bundled
+model metadata. A catalog entry describes the model, while this runtime
+accepts text only.
+
 ## Windows remote inference
 
 Windows Settings / Local AI can save, edit, remove, refresh models, test and use
@@ -66,7 +91,7 @@ cloud service after failure. Select a LAN endpoint when a device is too small.
 
 ## Build
 
-`KELPIE_LOCAL_LLM` defaults on for Windows, Android and iOS. llama.cpp is pinned
+`KELPIE_LOCAL_LLM` is enabled for Linux Chromium and defaults on for Windows, Android and iOS. llama.cpp is pinned
 to commit `8345f333951c661d166b00e6f9362e553768f292`. The CPU runtime is linked
 statically; no separate inference executable is installed. GPU/NPU acceleration
 is not enabled in this baseline. Tests can run a real GGUF using

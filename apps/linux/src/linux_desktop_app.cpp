@@ -1,5 +1,6 @@
 #include "linux_desktop_internal.h"
 #include "gui_shell.h"
+#include "page_tools.h"
 #include "headless_shell.h"
 #include "kelpie/response_helpers.h"
 #include "kelpie/browser_user_agent.h"
@@ -13,6 +14,7 @@
 #endif
 #include <iostream>
 #include <thread>
+#include <utility>
 
 namespace kelpie::linuxapp {
 std::string ReadProfile(const std::filesystem::path& path) {
@@ -63,6 +65,11 @@ int LinuxApp::Run() {
 bool LinuxApp::AttachBrowserHost(std::uintptr_t,int width,int height) {
   if(impl_->started) { ResizeBrowserHost(width,height); return true; }
   DesktopApp::Config runtime;
+  impl_->inference = std::make_unique<LinuxInference>(impl_->config.profile_dir);
+  runtime.register_handlers = [this](DesktopRouter& router) {
+    Inference().Register(router);
+    RegisterPageTools(router);
+  };
   runtime.platform=Platform::kLinux; runtime.app_name="kelpie"; runtime.app_version=KELPIE_LINUX_VERSION;
   runtime.port=impl_->config.port; runtime.bind_host="::";
   runtime.approval_available=!impl_->config.headless;
@@ -116,29 +123,54 @@ bool LinuxApp::AttachBrowserHost(std::uintptr_t,int width,int height) {
   engine.locales_dir_path=(executable.parent_path()/"locales").string();
   engine.cache_path=impl_->config.profile_dir+"/cef-cache";
   engine.root_cache_path=engine.cache_path; engine.partitions_path=engine.cache_path;
-  if(engine.initial_url.empty()) impl_->LoadSession(engine);
-  if(!impl_->desktop.Start(runtime)) { ShowToast(impl_->desktop.last_error()); return false; }
+  if (engine.initial_url.empty()) {
+    try { impl_->LoadSession(engine); }
+    catch (const std::exception& error) {
+      std::cerr << "Could not restore session: " << error.what() << '\n';
+      RequestShutdown();
+      return false;
+    }
+  }
+  if (!impl_->desktop.Start(runtime)) {
+    std::cerr << "Could not start Chromium: " << impl_->desktop.last_error() << '\n';
+    RequestShutdown();
+    return false;
+  }
   impl_->started=true;
   impl_->StartCookieSync();
   impl_->profile.Publish(runtime.device_id,impl_->desktop.http_server().bound_port(),runtime.start_stdio_mcp);
   impl_->account.RestoreSession();
-  impl_->connect_executor=std::make_unique<connect::Executor>(impl_->desktop.engine(),connect::Executor::Infer{},
-      [this](const std::string& method,const json& target) { return impl_->desktop.mcp_server().GuardDispatch(method,target); },
-      [this](const json& request,const TabLease& job_lease,const connect::Executor::Authorization& authorize) {
-        DesktopMcpServer::Config config; config.platform=Platform::kLinux; config.engine="chromium";
-        config.screenshot_base64_limit=kAccountScreenshotBase64Limit;
-        return impl_->desktop.mcp_server().HandleBrowserRequestAuthorized(request,config,authorize,job_lease);
-      });
-  impl_->connection=std::make_unique<connect::Client>(impl_->account,impl_->config.profile_dir,"linux",runtime.device_id,
-      [this](const json& command,std::shared_ptr<const std::atomic<bool>> cancelled) { return impl_->connect_executor->Execute(command,cancelled); },
-      connect::Client::Cancel{},[] { return connect::MakeTransport(); },true);
+  impl_->connection = std::make_unique<connect::Client>(impl_->account, impl_->config.profile_dir, "linux", runtime.device_id,
+      [this](const json& command, Cancellation guard) {
+        connect::Executor executor(Engine(), [this, guard](const json& body) {
+          return Inference().Run("ai-infer", body, guard, true);
+        }, [this](const std::string& method, const json& target) {
+          return impl_->desktop.mcp_server().GuardDispatch(method, target);
+        }, [this](const json& request, const TabLease& lease, const connect::Executor::Authorization& authorize) {
+          DesktopMcpServer::Config config;
+          config.platform = Platform::kLinux;
+          config.engine = "chromium";
+          config.screenshot_base64_limit = kAccountScreenshotBase64Limit;
+          return impl_->desktop.mcp_server().HandleBrowserRequestAuthorized(request, config, authorize, lease);
+        });
+        return executor.Execute(command, guard);
+      }, [this](const Cancellation& owner) { Inference().Cancel(owner); },
+      [] { return connect::MakeTransport(); }, true);
   return true;
 }
-void LinuxApp::RequestShutdown() { impl_->closing=true; }
+LinuxInference& LinuxApp::Inference() { return *impl_->inference; }
+DesktopEngine& LinuxApp::Engine() { return impl_->desktop.engine(); }
+void LinuxApp::SetForeground(bool foreground) {
+  if (impl_->connection) impl_->connection->SetForeground(foreground);
+}
+void LinuxApp::RequestShutdown() {
+  impl_->closing = true;
+  if (impl_->inference) Inference().Cancel();
+}
 bool LinuxApp::FinishShutdown() {
-  if(!impl_->closing) return false;
+  if(!impl_->closing || !impl_->opening.empty()) return false;
   impl_->StopCookieSync();
-  if(impl_->connection) { impl_->connection->Shutdown(); if(!impl_->connection->Drain())return false; impl_->connection.reset(); impl_->connect_executor.reset(); }
+  if(impl_->connection) { impl_->connection->Shutdown(); if(!impl_->connection->Drain())return false; impl_->connection.reset(); }
   impl_->account.Shutdown(); impl_->desktop.BeginShutdown();
   if(!CloseAccountLoginWindow()) return false;
   if(!impl_->account.Drain() || !impl_->desktop.IsShutdownReady()) return false;
@@ -152,7 +184,18 @@ void LinuxApp::Toggle3DInspector() { impl_->desktop.engine().Toggle3DInspector()
 PeerApprovalQueue& LinuxApp::ComputerApprovals() { return impl_->desktop.http_server().approvals(); }
 void LinuxApp::PumpBrowser() {
   impl_->desktop.Tick(); impl_->account.Poll();
-  if(impl_->connection)impl_->connection->Update(false);
+  while (!impl_->opening.empty()) {
+    auto& pending = impl_->opening.front();
+    if (pending.result.wait_for(std::chrono::milliseconds(0)) != std::future_status::ready) break;
+    auto result = pending.result.get();
+    auto complete = std::move(pending.on_open);
+    impl_->opening.pop_front();
+    if (impl_->closing) continue;
+    if (!result.ok || !result.tab) { ShowToast(result.message); continue; }
+    ActivateTab(result.tab->id);
+    if (complete) complete();
+  }
+  if (impl_->connection) impl_->connection->Update(Inference().ready(), Inference().installed());
   if(impl_->cookie_sync && !impl_->closing) impl_->cookie_sync->Tick();
   if(!impl_->account.State().signing_in) CloseAccountLoginWindow();
   if(impl_->started && !impl_->closing && std::chrono::steady_clock::now()-impl_->last_save>std::chrono::seconds(1)) {
@@ -169,12 +212,21 @@ void LinuxApp::Impl::LoadSession(DesktopEngine::Config& engine) {
          !tab.contains("url") || !tab["url"].is_string()) continue;
       DesktopEngine::RestoredTab value{tab["id"].get<std::string>(),tab["url"].get<std::string>(),
           tab.contains("active") && tab["active"].is_boolean() && tab["active"].get<bool>()};
-      if(tab.contains("partition")&&tab["partition"].is_string()) value.partition=tab["partition"].get<std::string>();
+      if (tab.contains("partition")) {
+        if (!tab["partition"].is_string() || tab["partition"].get_ref<const std::string&>().empty())
+          throw std::runtime_error("Invalid storage partition in saved session. No tabs were opened.");
+        value.partition = tab["partition"].get<std::string>();
+      }
       if(tab.contains("name")&&tab["name"].is_string()) value.name=tab["name"].get<std::string>();
       if(!value.id.empty()) engine.restored_tabs.push_back(std::move(value));
     }
   }
-  if(engine.restored_tabs.empty()) engine.initial_url=ReadProfile(std::filesystem::path(config.profile_dir)/"session_url.txt");
+  if (engine.restored_tabs.empty()) {
+    if (!saved.is_object()) engine.initial_url = ReadProfile(std::filesystem::path(config.profile_dir) / "session_url.txt");
+    if (engine.initial_url.empty() && !config.desktop_uri.empty() && !isolate_new_tabs)
+      engine.initial_url = std::exchange(config.desktop_uri, {});
+    if (engine.initial_url.empty()) engine.initial_url = home;
+  }
 }
 void LinuxApp::Impl::Save() {
   try {

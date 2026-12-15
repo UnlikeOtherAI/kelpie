@@ -129,7 +129,7 @@ std::vector<McpTool> CreateDefaultMcpTools() {
       Tool("kelpie_find_element", "find-element", "Find an element by text content or role and return a stable selector for follow-up click, fill, or highlight."),
       Tool("kelpie_find_button", "find-button", "Find a button by its text and return a stable selector for follow-up click or highlight."),
       Tool("kelpie_get_links", "get-links", "Read up to 200 page links with href and visible text",
-           ToolAvailability{{P::kMacos}, {"webkit", "chromium"}, false, true, {}}),
+           ToolAvailability{{P::kMacos, P::kLinux}, {"webkit", "chromium"}, false, true, {}}),
       Tool("kelpie_download", "download", "Save a URL to the Downloads folder through the tab's own session and cookies; returns a download id to check with kelpie_get_downloads",
            ToolAvailability{{P::kMacos}, {"webkit"}, false, true, {}}),
       Tool("kelpie_get_downloads", "get-downloads", "List downloads started by pages or agents with state, local path, size and SHA-256",

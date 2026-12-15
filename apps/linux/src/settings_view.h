@@ -1,4 +1,5 @@
 #pragma once
+#include "inference_dialog.h"
 
 #if KELPIE_LINUX_HAS_GTK
 #include <gtk/gtk.h>
@@ -17,9 +18,19 @@ class SettingsView {
 
   void Show(GtkWindow* parent);
   void Refresh();
+  bool Poll(bool closing) {
+#if KELPIE_LINUX_HAS_GTK && KELPIE_LINUX_HAS_CEF
+    return inference_.Poll(closing);
+#else
+    return true;
+#endif
+  }
 
  private:
   LinuxApp& app_;
+#if KELPIE_LINUX_HAS_GTK && KELPIE_LINUX_HAS_CEF
+  InferenceDialog inference_{app_};
+#endif
   GtkWidget* dialog_ = nullptr;
   GtkWidget* content_ = nullptr;
 };

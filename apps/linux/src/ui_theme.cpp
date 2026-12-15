@@ -187,6 +187,7 @@ GtkWidget* CreateSymbolButton(const char* icon_name, const char* tooltip_text) {
   auto* image = CreateChromeIcon(icon_name);
   gtk_button_set_image(GTK_BUTTON(button), image);
   gtk_widget_set_tooltip_text(button, tooltip_text);
+  atk_object_set_name(gtk_widget_get_accessible(button), tooltip_text);
   AddCssClass(button, "kelpie-nav-button");
   return button;
 #else

@@ -2,6 +2,7 @@
 #include "downloads_popover.h"
 
 #include <string_view>
+#include <algorithm>
 #include "kelpie/address_input.h"
 #include "linux_app.h"
 #include "ui_theme.h"
@@ -53,7 +54,26 @@ UrlBar::UrlBar(LinuxApp& app):app_(app) {
   brand_badge_=ui::CreateChromeIcon("channel-secure-symbolic");
   gtk_box_pack_start(GTK_BOX(entry_shell_),brand_badge_,FALSE,FALSE,0);
   entry_=gtk_entry_new(); gtk_entry_set_has_frame(GTK_ENTRY(entry_),FALSE);
+  atk_object_set_name(gtk_widget_get_accessible(entry_), "Address");
   gtk_entry_set_placeholder_text(GTK_ENTRY(entry_),"Search or enter website name");
+  // GTK hides the placeholder while editing. Keep the same prompt beside the
+  // caret on a fresh tab, yielding immediately to preedit and composed text.
+  g_signal_connect_after(entry_, "draw", G_CALLBACK(+[](GtkWidget* widget, cairo_t* cr, gpointer) -> gboolean {
+    auto* entry = GTK_ENTRY(widget);
+    if (!gtk_widget_has_focus(widget) || *pango_layout_get_text(gtk_entry_get_layout(entry))) return FALSE;
+    auto* layout = gtk_widget_create_pango_layout(widget, gtk_entry_get_placeholder_text(entry));
+    pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_END);
+    pango_layout_set_width(layout, std::max(0, gtk_widget_get_allocated_width(widget)-8) * PANGO_SCALE);
+    int x = 0;
+    int y = 0;
+    gtk_entry_get_layout_offsets(entry, &x, &y);
+    cairo_push_group(cr);
+    gtk_render_layout(gtk_widget_get_style_context(widget), cr, x+3, y, layout);
+    cairo_pop_group_to_source(cr);
+    cairo_paint_with_alpha(cr, .68);
+    g_object_unref(layout);
+    return FALSE;
+  }), nullptr);
   gtk_box_pack_start(GTK_BOX(entry_shell_),entry_,TRUE,TRUE,0);
   auto* star=ui::CreateSymbolButton("non-starred-symbolic","Add favorite");
   gtk_style_context_add_class(gtk_widget_get_style_context(star),"chrome-button");
@@ -109,7 +129,7 @@ UrlBar::UrlBar(LinuxApp& app):app_(app) {
   }
   g_signal_connect_swapped(back_button_,"clicked",G_CALLBACK(+[](LinuxApp* a){a->GoBack();}),&app_);
   g_signal_connect_swapped(forward_button_,"clicked",G_CALLBACK(+[](LinuxApp* a){a->GoForward();}),&app_);
-  g_signal_connect_swapped(reload_button_,"clicked",G_CALLBACK(+[](LinuxApp* a){a->Reload();}),&app_);
+  g_signal_connect_swapped(reload_button_,"clicked",G_CALLBACK(+[](LinuxApp* a){ if (a->IsLoading()) a->StopLoading(); else a->Reload(); }),&app_);
   g_signal_connect_swapped(home,"clicked",G_CALLBACK(+[](LinuxApp* a){a->Navigate(a->HomeUrl());}),&app_);
   g_signal_connect_swapped(star,"clicked",G_CALLBACK(+[](LinuxApp* a){a->AddBookmark(a->CurrentTitle(),a->CurrentUrl());}),&app_);
   g_signal_connect(entry_, "button-press-event", G_CALLBACK(+[](GtkWidget* entry, GdkEventButton* event, gpointer raw) -> gboolean {
@@ -123,6 +143,9 @@ UrlBar::UrlBar(LinuxApp& app):app_(app) {
   g_signal_connect(entry_,"focus-out-event",G_CALLBACK(+[](GtkWidget*,GdkEventFocus*,gpointer raw)->gboolean {
     auto* self=static_cast<UrlBar*>(raw); self->editing_=false; self->Sync(); return FALSE;
   }),this);
+  g_signal_connect(entry_, "changed", G_CALLBACK(+[](GtkWidget* entry, gpointer raw) {
+    if (gtk_widget_has_focus(entry)) static_cast<UrlBar*>(raw)->editing_ = true;
+  }), this);
   g_signal_connect(entry_,"activate",G_CALLBACK(+[](GtkEntry* entry,gpointer raw) {
     auto* self = static_cast<UrlBar*>(raw);
     std::string address = gtk_entry_get_text(entry);
@@ -143,7 +166,7 @@ UrlBar::UrlBar(LinuxApp& app):app_(app) {
         break;
       }
     }
-    self->app_.Navigate(address);
+    if (self->app_.Navigate(address)) gtk_window_set_focus(GTK_WINDOW(gtk_widget_get_toplevel(GTK_WIDGET(entry))), nullptr);
   }),this);
   completion_=gtk_list_store_new(kCompletionColumnCount,G_TYPE_STRING,G_TYPE_STRING);
   auto* completion=gtk_entry_completion_new(); gtk_entry_completion_set_model(completion,GTK_TREE_MODEL(completion_));
@@ -163,7 +186,9 @@ UrlBar::UrlBar(LinuxApp& app):app_(app) {
 GtkWidget* UrlBar::widget() const { return root_; }
 void UrlBar::Focus() {
 #if KELPIE_LINUX_HAS_GTK
-  gtk_widget_grab_focus(entry_); gtk_editable_select_region(GTK_EDITABLE(entry_),0,-1);
+  editing_ = false;
+  Sync();
+  gtk_widget_grab_focus(entry_); editing_ = true; gtk_editable_select_region(GTK_EDITABLE(entry_),0,-1);
 #endif
 }
 void UrlBar::SyncLoadProgress(const TabSnapshot* tab) {
@@ -175,7 +200,23 @@ void UrlBar::SyncLoadProgress(const TabSnapshot* tab) {
   const bool tab_changed = id != load_tab_;
   load_progress_.Update(tab && tab->is_loading, tab ? tab->load_progress : 0,
                         tab_changed, animate, now);
-  if (tab_changed) load_tab_ = id;
+  if (tab_changed) {
+    load_tab_ = id;
+    editing_ = false;
+    Sync();
+    if (gtk_widget_has_focus(entry_)) {
+      gtk_editable_select_region(GTK_EDITABLE(entry_), 0, -1);
+      editing_ = true;
+    }
+  }
+  if (loading_ != bool(tab && tab->is_loading)) {
+    loading_ = !loading_;
+    const char* action = loading_ ? "Stop loading" : "Reload";
+    gtk_button_set_image(GTK_BUTTON(reload_button_),
+                         ui::CreateChromeIcon(loading_ ? "window-close-symbolic" : "view-refresh-symbolic"));
+    atk_object_set_name(gtk_widget_get_accessible(reload_button_), action);
+    gtk_widget_set_tooltip_text(reload_button_, action);
+  }
   const auto frame = load_progress_.Frame(now);
   if (!(frame == load_frame_)) {
     load_frame_ = frame;
@@ -188,7 +229,8 @@ void UrlBar::SyncLoadProgress(const TabSnapshot* tab) {
 
 void UrlBar::Sync() {
 #if KELPIE_LINUX_HAS_GTK
-  const auto url=app_.CurrentUrl();
+  auto url = app_.CurrentUrl();
+  if (url == "kelpie://start" || url == "kelpie://start/" || url == "about:blank") url.clear();
   if(!editing_ && url!=gtk_entry_get_text(GTK_ENTRY(entry_))) gtk_entry_set_text(GTK_ENTRY(entry_),url.c_str());
   gtk_widget_set_opacity(brand_badge_,url.starts_with("https:")?1:0);
   gtk_widget_set_sensitive(back_button_,app_.CanGoBack()); gtk_widget_set_sensitive(forward_button_,app_.CanGoForward());

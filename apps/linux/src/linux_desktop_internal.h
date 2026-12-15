@@ -5,6 +5,7 @@
 #include "account_service.h"
 #include "connect_client.h"
 #include "connect_executor.h"
+#include "linux_inference.h"
 #include "kelpie/desktop_app.h"
 #include "kelpie/desktop_http_server.h"
 #include "kelpie/desktop_router.h"
@@ -13,6 +14,8 @@
 #include "avahi_sync_discovery.h"
 #include <atomic>
 #include <mutex>
+#include <deque>
+#include <future>
 
 namespace kelpie::linuxapp {
 struct LinuxApp::Impl final : DeviceInfoProvider {
@@ -22,7 +25,12 @@ struct LinuxApp::Impl final : DeviceInfoProvider {
   DeviceInfoLinux device;
   mutable DesktopApp desktop;
   account::AccountService account;
-  std::unique_ptr<connect::Executor> connect_executor;
+  std::unique_ptr<LinuxInference> inference;
+  struct OpeningTab {
+    std::future<BrowserControlResult> result;
+    std::function<void()> on_open;
+  };
+  std::deque<OpeningTab> opening;
   std::unique_ptr<connect::Client> connection;
   // Peer-to-peer cookie sync (linux_cookie_sync.cpp); destroyed service
   // first. The mutex covers the pointers for status reads from HTTP workers.

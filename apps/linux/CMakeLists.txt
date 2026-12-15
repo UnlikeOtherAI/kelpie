@@ -64,6 +64,9 @@ else()
   set(KELPIE_ENABLE_CHROMIUM_DESKTOP OFF CACHE BOOL
       "Build the shared Chromium desktop engine with CEF for the Linux app" FORCE)
 endif()
+if(KELPIE_LINUX_HAS_CEF)
+  set(KELPIE_LOCAL_LLM ON CACHE BOOL "Embed the desktop GGUF runtime" FORCE)
+endif()
 set(KELPIE_NATIVE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../core/native")
 add_subdirectory("${KELPIE_NATIVE_ROOT}" "${CMAKE_BINARY_DIR}/kelpie-native")
 
@@ -113,8 +116,7 @@ add_executable(kelpie-linux
   src/ui_theme.cpp
   src/settings_view.cpp
   src/computer_approval.cpp
-  src/bookmarks_view.cpp
-  src/history_view.cpp
+  src/saved_pages.cpp
   src/network_inspector.cpp
   src/toast_view.cpp
   src/device_info_linux.cpp
@@ -131,7 +133,7 @@ target_compile_definitions(kelpie-linux
     KELPIE_LINUX_HAS_GTK=${KELPIE_LINUX_HAS_GTK}
     KELPIE_LINUX_HAS_FONTCONFIG=${KELPIE_LINUX_HAS_FONTCONFIG}
     KELPIE_LINUX_HAS_CEF=${KELPIE_LINUX_HAS_CEF}
-    KELPIE_LINUX_VERSION="0.2.24"
+    KELPIE_LINUX_VERSION="0.2.25"
 )
 
 if(KELPIE_LINUX_HAS_CEF)
@@ -240,8 +242,20 @@ if(BUILD_TESTING)
 endif()
 
 if(KELPIE_LINUX_HAS_CEF)
-  target_sources(kelpie-linux PRIVATE src/linux_desktop_app.cpp src/linux_desktop_actions.cpp src/linux_cookie_sync.cpp)
-  target_link_libraries(kelpie-linux PRIVATE kelpie_linux_sync_discovery)
+  target_sources(kelpie-linux PRIVATE src/linux_desktop_app.cpp src/linux_desktop_actions.cpp src/linux_cookie_sync.cpp src/page_tools.cpp)
+  find_package(CURL REQUIRED)
+  add_library(kelpie_linux_ai STATIC src/linux_inference.cpp src/inference_endpoint.cpp)
+  target_include_directories(kelpie_linux_ai PUBLIC src PRIVATE "${KELPIE_NATIVE_ROOT}/core-ai/src")
+  target_link_libraries(kelpie_linux_ai PUBLIC kelpie_core_ai kelpie_desktop_account
+    kelpie_engine_chromium_desktop CURL::libcurl)
+  target_link_libraries(kelpie-linux PRIVATE kelpie_linux_sync_discovery kelpie_linux_ai)
+  target_sources(kelpie-linux PRIVATE src/inference_dialog.cpp)
+  if(BUILD_TESTING)
+    add_executable(linux_inference_test tests/inference_test.cpp)
+    target_compile_options(linux_inference_test PRIVATE -UNDEBUG)
+    target_link_libraries(linux_inference_test PRIVATE kelpie_linux_ai)
+    add_test(NAME linux_inference_test COMMAND linux_inference_test)
+  endif()
 else()
   target_sources(kelpie-linux PRIVATE src/http_server.cpp src/linux_app.cpp src/linux_stub_input.cpp src/linux_app_api.cpp src/linux_browser_gateway.cpp src/linux_stub_chrome.cpp src/tap_runtime_utils.cpp src/web_runtime_utils.cpp src/stub_renderer.cpp)
   if(BUILD_TESTING)

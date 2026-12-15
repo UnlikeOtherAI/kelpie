@@ -19,6 +19,8 @@ LinuxApp::json LinuxApp::ConsoleMessages(const std::optional<std::string>& level
   return {{"success", true}, {"messages", messages}, {"count", messages.size()}, {"hasMore", false}};
 }
 
+std::string LinuxApp::NetworkLog() const { return impl_->network.ToJson(); }
+void LinuxApp::ClearNetworkLog() { impl_->network.Clear(); }
 LinuxApp::json LinuxApp::NetworkEntries(const std::optional<std::string>& method,
                                         const std::optional<std::string>& type,
                                         const std::optional<std::string>& source) const {

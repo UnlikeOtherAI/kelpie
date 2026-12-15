@@ -4,10 +4,10 @@ AI methods expose the active local inference backend on each device. The HTTP sh
 
 - macOS: native GGUF via `llama.cpp` or remote Ollama
 - iOS: platform AI (Apple Intelligence) by default when supported, with remote Ollama as an override
-- Windows, Android and iOS: embedded CPU GGUF text inference (`backend: native`); see [local GGUF and Windows remote inference](local-gguf.md). Android also supports remote Ollama/OpenAI endpoints.
-- macOS, iOS and Android: user-configured OpenAI-compatible endpoints (`backend: "openai"`) — Strata, llama.cpp, LM Studio, vLLM, Ollama `/v1` and others. Their management methods (`ai-endpoints`, `ai-endpoint-save`, `ai-endpoint-remove`, `ai-endpoint-models`, `ai-endpoint-test`, `ai-endpoint-health`, `ai-cancel`) and the `openai` fields of `ai-load`, `ai-status` and `ai-infer` are documented in [ai-endpoints.md](ai-endpoints.md).
+- Windows, Linux Chromium, Android and iOS: embedded CPU GGUF text inference (`backend: native`); see [local GGUF and desktop remote inference](local-gguf.md). Android also supports remote Ollama/OpenAI endpoints.
+- macOS, iOS, Android, Windows and Linux Chromium: user-configured OpenAI-compatible endpoints (`backend: "openai"`) — Strata, llama.cpp, LM Studio, vLLM, Ollama `/v1` and others. Their management methods (`ai-endpoints`, `ai-endpoint-save`, `ai-endpoint-remove`, `ai-endpoint-models`, `ai-endpoint-test`, `ai-endpoint-health`, `ai-cancel`) and the `openai` fields of `ai-load`, `ai-status` and `ai-infer` are documented in [ai-endpoints.md](ai-endpoints.md).
 
-Linux does not yet register AI handlers. Windows supports inference and OpenAI-compatible endpoint methods; recording and catalog methods remain unavailable. iOS platform AI is text-only. Vision and audio inference require a backend that supports those inputs.
+Linux Chromium supports text inference, endpoint management, and offline catalog and fitness queries. It has no audio recorder or automatic model downloads. Windows supports inference and OpenAI-compatible endpoint methods; recording and catalog methods remain unavailable. iOS platform AI is text-only. Vision and audio inference require a backend that supports those inputs.
 
 ## Methods
 
@@ -45,7 +45,7 @@ Switches the active backend.
 
 - On iOS and Android, omitting `model` or passing `"platform"` switches back to platform AI.
 - Passing an `ollama:`-prefixed model switches the device to remote Ollama.
-- `backend: native` loads an imported GGUF path on Windows, iOS and Android. Catalog IDs are not file paths.
+- `backend: native` loads an imported GGUF path on Windows, Linux Chromium, iOS and Android. Catalog IDs are not file paths.
 
 Examples:
 
@@ -76,7 +76,7 @@ Runs inference against the active backend.
 - If Ollama is configured but unavailable, the request fails explicitly instead of silently falling back.
 - On macOS, `messages` supplies prior conversation turns (the current `prompt` is appended once). Local Ollama and native chat capture the current page from `tabId`, including accessible image/logo labels. Supply `tabId` in multi-tab windows; ambiguous or closed tabs fail explicitly. Chat and OpenAI-compatible preload extraction failures return `PAGE_CONTEXT_UNAVAILABLE`. Model grounding uses the bounded common `tab.snapshot`, omits form values, includes accessible names and truncation, and retains compact tool discovery. The explicit rich page-text HTTP tool remains separately available. The browser panel supplies its full per-tab history; each model's context limit still applies.
 
-On iOS and Android, all existing backends preserve caller-supplied `messages` and use explicit, tab-targeted page evidence; see [mobile AI context](mobile-ai-context.md). Windows dialog conversation behavior is documented in [local GGUF](local-gguf.md#windows-tab-conversations).
+On iOS and Android, all existing backends preserve caller-supplied `messages` and use explicit, tab-targeted page evidence; see [mobile AI context](mobile-ai-context.md). Windows and Linux dialog conversation behavior is documented in [local GGUF](local-gguf.md#windows-tab-conversations).
 
 Examples:
 

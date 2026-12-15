@@ -46,6 +46,16 @@ try {
       assert.equal(await readFile(session, 'utf8'), snapshot, 'Failed startup must preserve the saved tabs');
 
       await unlink(fault);
+      const malformed = JSON.stringify({ nextTabId: 3, tabs: [ordinary, { ...isolated, partition: 123 }] });
+      await writeFile(session, malformed);
+      child = launch();
+      await waitFor(() => child.exitCode !== null || child.signalCode !== null, 'malformed partition rejection', 20000);
+      assert.equal(child.signalCode, null);
+      assert.notEqual(child.exitCode, 0);
+      assert.equal(requests, previousRequests, 'A malformed partition must not fall back to shared storage');
+      assert.equal(await readFile(session, 'utf8'), malformed);
+      assert.equal(await fileExists(readinessFile), false);
+      await writeFile(session, snapshot);
       child = launch();
       const readiness = await waitForReadiness(readinessFile, 30000);
       const restored = (await control(readiness, 'get-tabs', {})).tabs;

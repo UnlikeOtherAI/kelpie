@@ -17,8 +17,11 @@ unsigned Modifiers(guint value) {
 }
 bool ChromeKey(GdkEventKey* e) {
   const auto key=gdk_keyval_to_lower(e->keyval);
+  if ((e->state & GDK_MOD1_MASK) && (key == GDK_KEY_Left || key == GDK_KEY_Right || key == GDK_KEY_Home)) return true;
+  if ((e->state & GDK_CONTROL_MASK) && (key == GDK_KEY_h || key == GDK_KEY_Page_Up || key == GDK_KEY_Page_Down ||
+      ((e->state & GDK_SHIFT_MASK) && key == GDK_KEY_o))) return true;
   return key==GDK_KEY_F11 || key==GDK_KEY_F5 || ((e->state&GDK_CONTROL_MASK) &&
-      (key==GDK_KEY_l||key==GDK_KEY_t||key==GDK_KEY_w||key==GDK_KEY_r||
+      (key==GDK_KEY_d||key==GDK_KEY_l||key==GDK_KEY_t||key==GDK_KEY_w||key==GDK_KEY_r||
        key==GDK_KEY_Tab||key==GDK_KEY_ISO_Left_Tab||((e->state&GDK_SHIFT_MASK)&&key==GDK_KEY_n)));
 }
 int KeyCode(guint key) {
@@ -55,6 +58,7 @@ void GtkBrowserView::ConnectKeyboard() {
   }),this);
   auto key=+[](GtkWidget*,GdkEventKey* event,gpointer raw)->gboolean {
     auto* self=static_cast<GtkBrowserView*>(raw); if(ChromeKey(event))return FALSE;
+    if (event->keyval == GDK_KEY_Escape && self->app_.IsLoading()) return FALSE;
     const bool up=event->type==GDK_KEY_RELEASE;
     self->app_.Key(KeyCode(event->keyval),event->hardware_keycode,Modifiers(event->state),up);
     if(gtk_im_context_filter_keypress(self->input_,event))return TRUE;

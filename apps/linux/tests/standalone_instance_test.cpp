@@ -1,4 +1,5 @@
 #include "standalone_instance.h"
+#include "launch_arguments.h"
 
 #include <cassert>
 #include <csignal>
@@ -7,6 +8,11 @@
 using kelpie::linuxapp::StandaloneInstance;
 
 int main() {
+  using kelpie::linuxapp::DesktopUri;
+  for (auto uri : {"https://example.org/", "HTTP://example.org", "file:///tmp/page%20one.html"})
+    assert(DesktopUri(uri));
+  for (auto uri : {"", "--url", "javascript:alert(1)", "https://", "file://remote/path", "https://host/\n"})
+    assert(!DesktopUri(uri));
   const std::string name = "Kelpie.Standalone.Test." + std::to_string(getpid());
   {
     StandaloneInstance first(name);
