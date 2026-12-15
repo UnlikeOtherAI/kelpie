@@ -25,7 +25,7 @@ struct BrowserTabOverview: View {
                     ForEach(tabStore.tabs) { tab in
                         BrowserTabPreview(
                             tab: tab,
-                            shape: wide ? 4.0 / 3.0 : 0.7,
+                            pictureRatio: wide ? 4.0 / 3.0 : 0.7,
                             selected: tab.id == tabStore.activeBrowserTabID,
                             onSelect: { tabStore.selectBrowserTab(id: tab.id); onDismiss() },
                             onClose: { tabStore.closeBrowserTab(id: tab.id) }
@@ -51,7 +51,7 @@ struct BrowserTabOverview: View {
 private struct BrowserTabPreview: View {
     @ObservedObject var tab: BrowserTab
     /// Width over height of the page picture.
-    let shape: CGFloat
+    let pictureRatio: CGFloat
     let selected: Bool
     let onSelect: () -> Void
     let onClose: () -> Void
@@ -91,7 +91,7 @@ private struct BrowserTabPreview: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                 }
-                .aspectRatio(shape, contentMode: .fit)
+                .aspectRatio(pictureRatio, contentMode: .fit)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)

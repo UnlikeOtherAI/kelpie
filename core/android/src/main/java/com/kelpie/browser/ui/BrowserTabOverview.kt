@@ -83,11 +83,11 @@ internal fun BrowserTabOverview(
 
 private val WideOverviewWidth = 600.dp
 
-/** [shape] is the width over height of the page picture. */
+/** [pictureRatio] is the width over height of the page picture. */
 @Composable
 private fun TabPreview(
     tab: BrowserTab,
-    shape: Float,
+    pictureRatio: Float,
     selected: Boolean,
     onSelect: () -> Unit,
     onClose: () -> Unit,
@@ -119,7 +119,7 @@ private fun TabPreview(
             Text(tabTitle(tab), Modifier.weight(1f).padding(start = 12.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
             IconButton(onClick = onClose, modifier = Modifier.size(44.dp)) { Icon(Icons.Default.Close, "Close tab", Modifier.size(16.dp)) }
         }
-        Box(Modifier.fillMaxWidth().aspectRatio(shape).clickable(onClick = onSelect), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth().aspectRatio(pictureRatio).clickable(onClick = onSelect), contentAlignment = Alignment.Center) {
             val preview = tab.preview
             if (preview != null) {
                 Image(preview.asImageBitmap(), "Open ${tabTitle(tab)}", Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
