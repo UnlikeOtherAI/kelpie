@@ -34,10 +34,29 @@ struct PumpApplication { cef_app_t api{}; std::atomic<int> references{1}; };
 struct PumpHandler { cef_browser_process_handler_t api{}; std::atomic<int> references{1}; };
 PumpApplication application;
 PumpHandler handler;
+
+void ConfigureBrowserCommandLine(cef_app_t*, const cef_string_t* processType, cef_command_line_t* commandLine) {
+    if (commandLine == nullptr) { return; }
+
+    if (processType == nullptr || processType->length == 0) {
+        // CEF #4373: an embedded Alloy tab has no BrowserWindowInterface for
+        // Chromium's FedCM account chooser. Remove once the bundled CEF has the fix.
+        cef_string_t option = CEFBridgeStringCreate(@"disable-features");
+        NSString *existing = CEFBridgeStringFromUserFree(commandLine->get_switch_value(commandLine, &option));
+        cef_string_t features = CEFBridgeStringCreate(
+            existing.length > 0 ? [existing stringByAppendingString:@",FedCm"] : @"FedCm");
+        commandLine->append_switch_with_value(commandLine, &option, &features);
+        CEFBridgeStringClear(&features);
+        CEFBridgeStringClear(&option);
+    }
+    commandLine->base.release(&commandLine->base);
+}
+
 cef_app_t* MessagePumpApplication() {
     static const bool configured = [] {
         ConfigureReferences(application);
         ConfigureReferences(handler);
+        application.api.on_before_command_line_processing = ConfigureBrowserCommandLine;
         application.api.get_browser_process_handler = [](cef_app_t*) {
             AddReference<PumpHandler>(&handler.api.base);
             return &handler.api;

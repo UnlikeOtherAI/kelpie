@@ -113,6 +113,7 @@ def verify(control_port, page_port):
         for tab in call("get-tabs")["tabs"]
     ))
     assert call("get-tabs")["activeTab"] == wk_home, "Background Chromium tabs must not switch the user's active WebKit tab"
+    assert evaluate(bg_chrome_1, "typeof IdentityCredential") == "undefined", "CEF #4373 requires FedCM to be disabled"
     evaluate(bg_chrome_1, "console.log('bg-chrome-1-ping'); window.bgTag = 'c1'")
     evaluate(bg_chrome_2, "window.bgTag = 'c2'")
     assert evaluate(bg_chrome_1, "window.bgTag") == "c1"

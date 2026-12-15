@@ -216,6 +216,8 @@ Apple apps expose the shared versioned `POST /v1/browser-control` and authentica
 
 Full navigation control: go to any URL, go back/forward, reload, get the current page URL and title. Kelpie uses the active engine's default browser identity on every platform. macOS can switch between WebKit and Chromium. Google can decline sign-in from embedded browsers. If it does, open the original website in Safari or Chrome and start sign-in there. That session stays in the external browser. On Mac, a sign-in that checks for a nearby device can trigger the macOS Bluetooth permission prompt.
 
+The macOS Chromium engine disables Federated Credential Management (FedCM) while its embedded Chromium version has an account chooser crash. For sites that offer a separate sign-in link, use that flow. [CEF issue 4373](https://github.com/chromiumembedded/cef/issues/4373)
+
 ### Browser identity
 
 In Settings, **User agent** defaults to **Engine default**. You can choose **Kelpie test**
