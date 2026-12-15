@@ -143,8 +143,9 @@ logged-in GUI session when WebKit needs WindowServer. The launcher validates
 the bundle and selectors and supplies an explicit environment allowlist; developer
 credentials never enter the XCTest process or its failure diagnostics. Confirm
 the expected test count, rather than accepting an empty selector run.
-The allowlist also supplies the containing test host's adjacent MacOS directory
-for Xcode Debug dylib loading; it never inherits a developer DYLD search path.
+The runner loads Debug libraries from the test host’s MacOS directory and Chromium
+from the adjacent Kelpie.app’s Frameworks directory, matching the Xcode scheme.
+It never inherits a developer’s DYLD search path.
 
 ## Android containing builds and profiles
 
