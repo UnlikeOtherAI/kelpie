@@ -53,9 +53,14 @@ cef_app_t* MessagePumpApplication() {
 }
 
 static BOOL gCEFInitialized = NO;
+static NSString *gCEFCacheRootPath = nil;
 
 BOOL CEFBridgeIsCEFInitialized(void) {
     return gCEFInitialized;
+}
+
+NSString *_Nullable CEFBridgeCacheRootPath(void) {
+    return gCEFCacheRootPath;
 }
 static const void *kCEFHandlingSendEventKey = &kCEFHandlingSendEventKey;
 
@@ -141,13 +146,18 @@ static const void *kCEFHandlingSendEventKey = &kCEFHandlingSendEventKey;
             stringByAppendingPathComponent:identifier];
     NSString *cachePath = [cacheBase stringByAppendingPathComponent:@"kelpie-cef-cache"];
     [[NSFileManager defaultManager] createDirectoryAtPath:cachePath withIntermediateDirectories:YES attributes:nil error:nil];
+    gCEFCacheRootPath = [cachePath copy];
+    CEFBridgePurgePartitionTrash(cachePath);
+    cef_string_t rootCachePathCEF = CEFBridgeStringCreate(cachePath);
     cef_string_t cachePathCEF = CEFBridgeStringCreate(cachePath);
+    settings.root_cache_path = rootCachePathCEF;
     settings.cache_path = cachePathCEF;
 
     const int ok = cef_initialize(&mainArgs, &settings, MessagePumpApplication(), nullptr);
     CEFBridgeStringClear(&settings.browser_subprocess_path);
     CEFBridgeStringClear(&settings.framework_dir_path);
     CEFBridgeStringClear(&settings.main_bundle_path);
+    CEFBridgeStringClear(&settings.root_cache_path);
     CEFBridgeStringClear(&settings.cache_path);
     CEFBridgeStringClear(&settings.user_agent);
     gCEFInitialized = ok != 0;

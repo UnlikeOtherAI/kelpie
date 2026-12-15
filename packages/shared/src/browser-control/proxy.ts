@@ -3,7 +3,7 @@ import type { BrowserControlBackend, BrowserControlRequest, BrowserControlRespon
 
 export const BROWSER_CONTROL_DESCRIPTION = "Use one browser interface: tabs, navigation, semantic locators, screenshots and compact page snapshots. Call documentation for the shared guide and capabilities for the available methods. Address your tab by tabId for background work. Use tabs.select only when the person asks to see the tab. Each call operates inside this browser's existing access and site policy.";
 export const BROWSER_CONTROL_DOCUMENTATION = `Browser control v1. Requests: {version:1,method,tabId?,params:{...}}.
-Start: tabs.list, tabs.new {url?}; keep the returned tab id. Every tab/page/locator command requires tabId.
+Start: tabs.list, tabs.new {url?,engine?}; keep the returned tab id. Every tab/page/locator command requires tabId. On macOS, engine ("webkit" | "chromium") selects the new tab's renderer without switching other tabs.
 Observed element actions: tab.click {ref}, tab.type {ref,text} appends text. Refs belong to the latest snapshot of that tab; observe again after mutations.
 Observe: tab.snapshot {maxElements?,maxChars?}, tab.screenshot {fullPage?,format?}; tab.url, tab.title.
 Navigate: tab.goto {url,timeoutMs?}, tab.back, tab.forward, tab.reload; tabs.close; tabs.select changes what the person sees. Use it only when asked to show the tab. If a screenshot reports RENDERER_HIDDEN, use tab.snapshot with the same tabId.

@@ -34,6 +34,9 @@ struct NavigationHandler {
             // this navigation's result (`load(url:)` also clears it, but reset
             // here too for an explicit, race-free start — mirrors iOS/Android).
             (renderer as? WKWebViewRenderer)?.clearNavigationError()
+            #if !KELPIE_WEBKIT_ONLY
+            (renderer as? CEFRenderer)?.clearNavigationError()
+            #endif
             context.prepareForNavigation(windowId: windowId, tabId: tabId)
             renderer.load(url: url)
 
@@ -75,7 +78,7 @@ struct NavigationHandler {
             // updates currentURL asynchronously (KVO), so a blank check there
             // would false-positive on fast or redirecting loads; keep WebKit's
             // lenient fallback to the requested URL.
-            if context.activeEngineIsChromium, finalURL.isEmpty || finalURL == "about:blank" {
+            if renderer.engineName == "chromium", finalURL.isEmpty || finalURL == "about:blank" {
                 return errorResponse(
                     code: "NAVIGATION_ERROR",
                     message: "Navigation to \(urlString) did not load — the active renderer is still blank."
@@ -183,9 +186,10 @@ struct NavigationHandler {
         // would report "Start Page" while CEF is on a real page (#78). CEF falls
         // through to the live renderer via resolveRenderer below.
         if tabId == nil,
-           !context.activeEngineIsChromium,
            let store = context.tabStore(windowId: windowId, tabId: nil),
-           let tab = store.activeTab {
+           store.tabs.count == 1,
+           let tab = store.activeTab,
+           tab.engine == .webkit || (!tab.isStartPage && !tab.currentURL.isEmpty) {
             return ["url": tab.currentURL, "title": tab.title]
         }
         do {

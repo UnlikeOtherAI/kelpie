@@ -43,7 +43,7 @@ final class ConnectBrowser {
         return context.tabStore?.activeBrowserTab != nil
         #else
         #if !KELPIE_WEBKIT_ONLY
-        if let cef = context.renderer as? CEFRenderer {
+        if !context.targetsRegisteredTabs, let cef = context.renderer as? CEFRenderer {
             return cef.bridge != nil && cef.containerView.window?.isVisible == true && !cef.containerView.isHidden
         }
         #endif
@@ -244,7 +244,7 @@ final class ConnectBrowser {
         #endif
         return WindowRegistry.shared.allEntries().flatMap { entry in
             entry.tabStore.tabs.compactMap { tab in
-                if entry.tabStore.engine == .chromium {
+                if tab.engine == .chromium {
                     #if !KELPIE_WEBKIT_ONLY
                     return ["tabId": tab.id.uuidString, "tabVersion": tab.chromiumRenderer?.bridge?.documentVersion() ?? "",
                             "url": tab.currentURL, "title": tab.title, "loading": tab.isLoading,
@@ -270,7 +270,7 @@ final class ConnectBrowser {
         return ConnectDocument.version(tab.webView)
         #else
         #if !KELPIE_WEBKIT_ONLY
-        if context.activeEngineIsChromium {
+        if !context.targetsRegisteredTabs, context.activeEngineIsChromium {
             guard let cef = try context.resolveRenderer(tabId: tabID) as? CEFRenderer,
                   cef.connectionTabID == tabID, let bridge = cef.bridge, !bridge.isLoading() else {
                 throw Failure("Tab is missing or navigating; refresh its snapshot")
@@ -279,7 +279,18 @@ final class ConnectBrowser {
         }
         #endif
         guard let entry = WindowRegistry.shared.entry(containingTabId: uuid),
-              let tab = entry.tabStore.tabs.first(where: { $0.id == uuid }), !tab.renderer.isLoading else {
+              let tab = entry.tabStore.tabs.first(where: { $0.id == uuid }) else {
+            throw Failure("Tab is missing or navigating; refresh its snapshot")
+        }
+        #if !KELPIE_WEBKIT_ONLY
+        if tab.engine == .chromium {
+            guard let cef = tab.chromiumRenderer, let bridge = cef.bridge, !bridge.isLoading() else {
+                throw Failure("Tab is missing or navigating; refresh its snapshot")
+            }
+            return bridge.documentVersion()
+        }
+        #endif
+        guard !tab.renderer.isLoading else {
             throw Failure("Tab is missing or navigating; refresh its snapshot")
         }
         return ConnectDocument.version(tab.renderer)
@@ -306,13 +317,8 @@ final class ConnectBrowser {
         isolated.tabStore = store
         #else
         #if !KELPIE_WEBKIT_ONLY
-        if context.activeEngineIsChromium,
+        if !context.targetsRegisteredTabs, context.activeEngineIsChromium,
            let cef = try context.resolveRenderer(tabId: tabID) as? CEFRenderer, cef.connectionTabID == tabID {
-            if context.targetsRegisteredTabs,
-               let entry = WindowRegistry.shared.entry(containingTabId: uuid) {
-                NessieConnection.shared.changeTabRemotely { entry.callbacks?.onSwitchTab(uuid) }
-                entry.window?.makeKeyAndOrderFront(nil)
-            }
             isolated.renderer = cef
             isolated.activeEngineIsChromium = true
             isolated.remoteDocumentGuard = { [weak self] in
@@ -328,6 +334,19 @@ final class ConnectBrowser {
               let tab = entry.tabStore.tabs.first(where: { $0.id == uuid }) else { throw Failure("Tab not found") }
         NessieConnection.shared.changeTabRemotely { entry.callbacks?.onSwitchTab(uuid) }
         entry.window?.makeKeyAndOrderFront(nil)
+        #if !KELPIE_WEBKIT_ONLY
+        if tab.engine == .chromium, let cef = entry.tabStore.renderer(for: tab) as? CEFRenderer {
+            isolated.renderer = cef
+            isolated.activeEngineIsChromium = true
+            isolated.remoteDocumentGuard = { [weak self] in
+                guard let self, NessieConnection.shared.authorizes(command),
+                      entry.tabStore.activeTab?.chromiumRenderer === cef else { return false }
+                return (try? self.version(tabID)) == expected
+            }
+            NessieConnection.shared.claimTab(tabID)
+            return isolated
+        }
+        #endif
         isolated.renderer = tab.renderer
         #endif
         NessieConnection.shared.claimTab(tabID)

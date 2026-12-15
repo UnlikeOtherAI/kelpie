@@ -24,6 +24,8 @@ NS_ASSUME_NONNULL_BEGIN
     NSString *_documentVersion;
     NSUInteger _documentNavigationCount;
     double _loadingProgress;
+    NSString *_Nullable _lastNavigationError;
+    NSMutableSet<NSString *> *_pendingAgentDownloadURLs;
     NSInteger _nextEvalID;
     NSMutableDictionary<NSString *, id> *_pendingEvalBlocks;
     BridgeClient *_client;

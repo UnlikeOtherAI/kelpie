@@ -74,7 +74,7 @@ struct EvaluateHandler {
             for _ in 0..<(timeout / 100) {
                 try? await Task.sleep(nanoseconds: 100_000_000)
                 if !renderer.isLoading {
-                    if let error = (renderer as? WKWebViewRenderer)?.lastNavigationError {
+                    if let error = context.navigationError(windowId: nil, tabId: tabId) {
                         return errorResponse(code: "NAVIGATION_ERROR", message: error)
                     }
                     let loadTime = Int((CFAbsoluteTimeGetCurrent() - start) * 1000)

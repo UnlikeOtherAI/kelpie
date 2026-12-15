@@ -26,10 +26,28 @@
 - (void)cefBridgeUpdateMainFrameHTTPStatusCode:(NSInteger)statusCode {
     _mainFrameHTTPStatusCode = statusCode;
     if (statusCode == 0) {
+        @synchronized (self) { _lastNavigationError = nil; }
         [self cancelPendingMicrophoneAccess];
         [self cefBridgeResetAppLinkAllowance];
         @synchronized (self) { _documentVersion = NSUUID.UUID.UUIDString; ++_documentNavigationCount; }
     }
+}
+
+- (void)cefBridgeDidFailLoadWithErrorCode:(NSInteger)errorCode
+                                errorText:(NSString *)errorText
+                                failedURL:(NSString *)failedURL {
+    // Ignore benign cancellations (ERR_ABORTED = -3) and TLS cert errors (-299..-200)
+    // which are handled through onCertificateError -> CertificateWarning.
+    if (errorCode == -3 || (errorCode <= -200 && errorCode >= -299)) { return; }
+    NSString *detail = errorText.length > 0 ? errorText : [NSString stringWithFormat:@"CEF error %ld", (long)errorCode];
+    NSString *message = failedURL.length > 0
+        ? [NSString stringWithFormat:@"Failed to load %@: %@", failedURL, detail]
+        : detail;
+    @synchronized (self) {
+        _lastNavigationError = message;
+    }
+    _isLoading = NO;
+    CEFBridgeNotifyStateChange(self);
 }
 
 - (NSString *)documentVersion {

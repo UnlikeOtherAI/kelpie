@@ -688,13 +688,14 @@ The JSON response includes `tabId` for the created tab; `tab.id` contains the sa
 
 | Flag | Meaning |
 |---|---|
+| `--engine <webkit\|chromium>` | Rendering engine for the new tab on macOS (defaults to the window's default engine). Other platforms accept only their native engine and return `ENGINE_UNAVAILABLE` otherwise. |
 | `--name <label>` | Display label for the tab, at most 200 characters. Shown in the tab bar instead of the page title and returned by `kelpie tabs`. |
 | `--partition <id>` | Bind the tab to an isolated storage container. |
 | `--ephemeral` | Keep the partition's storage in memory only. Requires `--partition`. |
 | `--non-persistent` | Alias for `--ephemeral`. |
 
 ```bash
-kelpie tab new "https://admin.example.com" --name "Sam (Engineering Lead)" --partition sam.eng-lead
+kelpie tab new "https://admin.example.com" --engine chromium --name "Sam (Engineering Lead)" --partition sam.eng-lead
 kelpie tab new "https://admin.example.com" --partition throwaway --ephemeral
 ```
 
@@ -717,11 +718,9 @@ before sending the request; the device validates independently.
 independent identities on one device, driven one command at a time — requests
 still serialise on the app's main thread.
 
-Supported on macOS with the WebKit engine and on Windows and Linux with the Chromium
-(CEF) engine. On the macOS Chromium engine the request fails with
-`PARTITION_UNSUPPORTED` and `reason: "chromium-engine"`; switch back with
-`kelpie renderer set webkit`. iOS and Android do not support partitions
-yet and answer with `reason: "platform-single-tab"`.
+Supported on macOS (both WebKit and Chromium/CEF engines) and on Windows and
+Linux with the Chromium (CEF) engine. Older macOS Chromium builds or unsupported
+mobile runtimes return `PARTITION_UNSUPPORTED`.
 
 On Windows a persistent partition is stored under
 `<profile>/cache/partition-<id>` and is rebound when the session is restored,

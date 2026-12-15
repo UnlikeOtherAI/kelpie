@@ -92,7 +92,7 @@ export function createBrowserClient(transport: BrowserControlTransport) {
       list: (): Promise<BrowserTabInfo[]> => call({ version: 1, method: "tabs.list", params: {} }),
       select: (id: string): Promise<void> => call({ version: 1, method: "tabs.select", tabId: id, params: {} }),
       get: (id: string): Promise<BrowserTabClient> => Promise.resolve(new BrowserTabClient(id, transport)),
-      new: async (options: { url?: string } = {}): Promise<BrowserTabClient> => {
+      new: async (options: { url?: string; engine?: "webkit" | "chromium" } = {}): Promise<BrowserTabClient> => {
         const tab = await call<BrowserTabInfo>({ version: 1, method: "tabs.new", params: options });
         return new BrowserTabClient(tab.id, transport);
       },

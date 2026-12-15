@@ -196,7 +196,7 @@ final class ConnectBrowserControlJob {
 
     private static func pinMac(source: HandlerContext, pinned: HandlerContext, id: UUID, tabID: String) throws -> DocumentBinding {
         #if !KELPIE_WEBKIT_ONLY
-        if source.activeEngineIsChromium, let renderer = source.renderer as? CEFRenderer,
+        if !source.targetsRegisteredTabs, source.activeEngineIsChromium, let renderer = source.renderer as? CEFRenderer,
            renderer.connectionTabID == tabID, let bridge = renderer.bridge {
             pinned.renderer = renderer
             pinned.activeEngineIsChromium = true
@@ -212,19 +212,39 @@ final class ConnectBrowserControlJob {
               let tab = entry.tabStore.tabs.first(where: { $0.id == id }) else {
             throw ConnectBrowser.Failure("Tab not found")
         }
+        #if !KELPIE_WEBKIT_ONLY
+        if tab.engine == .chromium, let renderer = tab.chromiumRenderer, let bridge = renderer.bridge {
+            pinned.renderer = renderer
+            pinned.activeEngineIsChromium = true
+            return DocumentBinding(
+                currentVersion: { bridge.isLoading() ? nil : bridge.documentVersion() },
+                stillPinned: {
+                    WindowRegistry.shared.entry(containingTabId: id)?.tabStore.tabs.contains {
+                        $0.id == id && $0.engine == .chromium && $0.chromiumRenderer === renderer
+                    } == true && renderer.bridge === bridge
+                },
+                active: {
+                    entry.tabStore.activeTabID == id && entry.tabStore.activeTab?.engine == .chromium
+                        && entry.tabStore.activeTab?.chromiumRenderer === renderer && renderer.bridge === bridge
+                },
+                accountSurface: { Self.isAccountURL(renderer.currentURL?.absoluteString) }
+            )
+        }
+        #endif
         let renderer = tab.renderer
         pinned.renderer = renderer
         return DocumentBinding(
             currentVersion: { renderer.isLoading ? nil : ConnectDocument.version(renderer) },
             stillPinned: {
-                !source.activeEngineIsChromium && source.renderer === renderer
+                (source.targetsRegisteredTabs || (!source.activeEngineIsChromium && source.renderer === renderer))
                     && WindowRegistry.shared.entry(containingTabId: id)?.tabStore.tabs.contains {
-                        $0.id == id && $0.renderer === renderer
+                        $0.id == id && $0.engine == .webkit && $0.renderer === renderer
                     } == true
             },
             active: {
-                !source.activeEngineIsChromium && source.renderer === renderer
-                    && entry.tabStore.activeTabID == id && entry.tabStore.activeTab?.renderer === renderer
+                (source.targetsRegisteredTabs || (!source.activeEngineIsChromium && source.renderer === renderer))
+                    && entry.tabStore.activeTabID == id && entry.tabStore.activeTab?.engine == .webkit
+                    && entry.tabStore.activeTab?.renderer === renderer
             },
             accountSurface: { Self.isAccountURL(renderer.currentURL?.absoluteString) }
         )

@@ -15,7 +15,10 @@ describe("browser control boundary", () => {
       { ...request("tabs.list"), version: 2 }, { ...request("tabs.list"), credential: "secret" },
       request("tab.click", { ref: "e1", selector: "#guess" }), request("tab.type", { ref: "e1", text: "x".repeat(65_537) }),
       request("page.scroll", { deltaY: Infinity }), { ...request("tabs.list"), method: "evaluate" },
+      { version: 1, method: "tabs.new", params: { engine: "gecko" } },
     ]) expect(BrowserControlRequestSchema.safeParse(input).success).toBe(false);
+    expect(BrowserControlRequestSchema.safeParse({ version: 1, method: "tabs.new", params: { url: "https://example.org", engine: "chromium" } }).success).toBe(true);
+    expect(BrowserControlRequestSchema.safeParse({ version: 1, method: "tabs.new", params: { engine: "webkit" } }).success).toBe(true);
   });
 
   it("authorizes reads and metadata, refuses unsupported calls before execution", async () => {

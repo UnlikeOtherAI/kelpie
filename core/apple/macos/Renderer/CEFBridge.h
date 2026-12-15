@@ -24,10 +24,28 @@ typedef void (^CEFBridgeMicrophoneHandler)(
 /// Create a new browser instance.
 /// @param parentView The NSView to host the browser.
 /// @param url The initial URL to load.
-/// @param identifier A unique identifier for this browser instance.
+/// @param identifier A unique identifier for this browser instance (tab UUID).
 - (instancetype)initWithParentView:(NSView *)parentView
                                url:(NSString *)url
                         identifier:(NSString *)identifier;
+
+/// Create a new browser instance with explicit initial visibility and optional
+/// storage partition. When `initiallyHidden` is YES, the browser is created
+/// hidden without stealing first-responder focus from the active tab.
+- (instancetype)initWithParentView:(NSView *)parentView
+                               url:(NSString *)url
+                        identifier:(NSString *)identifier
+                   initiallyHidden:(BOOL)initiallyHidden
+                         partition:(nullable NSString *)partition;
+
+/// Trigger a file download through this browser's session/partition.
+- (void)startDownload:(NSString *)url;
+
+/// Most recent main-frame load failure text, cleared on each new navigation.
+- (nullable NSString *)lastNavigationError;
+
+/// Clears any recorded main-frame load failure.
+- (void)clearNavigationError;
 
 /// Navigate to a URL.
 - (void)loadURL:(NSString *)url;

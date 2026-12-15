@@ -167,6 +167,7 @@ struct BridgeClient {
     DisplayHandler *display;
     FrameHandler *frame;
     cef_jsdialog_handler_t *jsDialog;
+    cef_download_handler_t *download;
     PermissionHandler *permission;
     cef_request_handler_t *request;
 };
@@ -294,6 +295,13 @@ static cef_frame_handler_t *GetFrameHandler(cef_client_t *self) {
     return &client->frame->handler;
 }
 
+static cef_download_handler_t *GetDownloadHandler(cef_client_t *self) {
+    BridgeClient *client = StructFromBase<BridgeClient>(&self->base, offsetof(BridgeClient, client));
+    if (client->download == nullptr) { return nullptr; }
+    client->download->base.add_ref(&client->download->base);
+    return client->download;
+}
+
 static cef_jsdialog_handler_t *GetJSDialogHandler(cef_client_t *self) {
     BridgeClient *client = StructFromBase<BridgeClient>(&self->base, offsetof(BridgeClient, client));
     if (client->jsDialog == nullptr) {
@@ -358,6 +366,10 @@ static int ClientRelease(cef_base_ref_counted_t *base) {
         if (client->jsDialog != nullptr) {
             client->jsDialog->base.release(&client->jsDialog->base);
             client->jsDialog = nullptr;
+        }
+        if (client->download != nullptr) {
+            client->download->base.release(&client->download->base);
+            client->download = nullptr;
         }
         if (client->request != nullptr) {
             client->request->base.release(&client->request->base);
@@ -440,6 +452,20 @@ static void OnLoadEnd(cef_load_handler_t *self, cef_browser_t *, cef_frame_t *fr
         [owner cefBridgeUpdateMainFrameHTTPStatusCode:httpStatusCode];
         [owner cefBridgeUpdateCurrentURL:CEFBridgeStringFromUserFree(frame->get_url ? frame->get_url(frame) : nullptr)];
         [owner cefBridgeUpdateLoadingStateWithIsLoading:NO canGoBack:NO canGoForward:NO];
+    }
+}
+
+static void OnLoadError(cef_load_handler_t *self,
+                        cef_browser_t *,
+                        cef_frame_t *frame,
+                        cef_errorcode_t errorCode,
+                        const cef_string_t *errorText,
+                        const cef_string_t *failedURL) {
+    if (frame != nullptr && frame->is_main != nullptr && frame->is_main(frame)) {
+        CEFBridge *owner = StructFromBase<LoadHandler>(&self->base, offsetof(LoadHandler, handler))->owner;
+        [owner cefBridgeDidFailLoadWithErrorCode:(NSInteger)errorCode
+                                       errorText:StringFromCEFString(errorText)
+                                       failedURL:StringFromCEFString(failedURL)];
     }
 }
 
@@ -554,7 +580,7 @@ BridgeClient *CEFBridgeCreateClient(CEFBridge *owner) {
     client->client.get_life_span_handler = GetLifeSpanHandler;
     client->client.get_load_handler = GetLoadHandler;
     client->client.get_display_handler = GetDisplayHandler;
-    client->client.get_download_handler = CEFBridgeDownloadHandler;
+    client->client.get_download_handler = GetDownloadHandler;
     client->client.get_frame_handler = GetFrameHandler;
     client->client.get_jsdialog_handler = GetJSDialogHandler;
     client->client.get_request_handler = GetRequestHandler;
@@ -580,6 +606,7 @@ BridgeClient *CEFBridgeCreateClient(CEFBridge *owner) {
         client->client.get_frame_handler = nullptr;
         client->client.get_jsdialog_handler = nullptr;
         client->client.get_permission_handler = nullptr;
+        client->download = CEFBridgeCreateDownloadHandler(nil);
         // An ownerless pop-up cannot ask the person, so its app links are dropped.
         client->request = CEFBridgeCreateRequestHandler(nil);
         client->lifeSpan->handler.on_after_created = nullptr;
@@ -601,6 +628,7 @@ BridgeClient *CEFBridgeCreateClient(CEFBridge *owner) {
     client->load->handler.on_loading_state_change = OnLoadingStateChange;
     client->load->handler.on_load_start = OnLoadStart;
     client->load->handler.on_load_end = OnLoadEnd;
+    client->load->handler.on_load_error = OnLoadError;
 
     client->frame = CreateHandler<FrameHandler>(owner);
     client->frame->handler.base.add_ref = FrameAddRef;
@@ -614,6 +642,7 @@ BridgeClient *CEFBridgeCreateClient(CEFBridge *owner) {
     client->frame->handler.on_main_frame_changed = OnMainFrameChanged;
 
     client->jsDialog = CEFBridgeCreateJSDialogHandler(owner);
+    client->download = CEFBridgeCreateDownloadHandler(owner);
     client->request = CEFBridgeCreateRequestHandler(owner);
     client->permission = CreateHandler<PermissionHandler>(owner);
     client->permission->handler.base.add_ref = PermissionAddRef;
@@ -636,6 +665,7 @@ void CEFBridgeNullifyClientOwner(BridgeClient *client) {
     if (client->display  != nullptr) { client->display->owner  = nil; }
     if (client->frame    != nullptr) { client->frame->owner    = nil; }
     if (client->jsDialog != nullptr) { CEFBridgeNullifyJSDialogHandler(client->jsDialog); }
+    if (client->download != nullptr) { CEFBridgeNullifyDownloadHandler(client->download); }
     if (client->request  != nullptr) { CEFBridgeNullifyRequestHandler(client->request); }
     client->permission->owner = nil;
 }

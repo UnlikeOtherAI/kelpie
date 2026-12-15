@@ -60,6 +60,7 @@ final class CEFRenderer: RendererEngine {
     private(set) var estimatedProgress: Double = 0.0
     private(set) var certificateWarning: CertificateWarning?
     var partition: String?
+    var lastNavigationError: String? { bridge?.lastNavigationError() }
     private var lastRequestedURL: URL?
 
     var onStateChange: (() -> Void)?
@@ -88,8 +89,9 @@ final class CEFRenderer: RendererEngine {
         MainActor.assumeIsolated { retire() }
     }
 
-    init(tabID: UUID = UUID()) {
+    init(tabID: UUID = UUID(), partition: String? = nil) {
         connectionTabID = tabID.uuidString
+        self.partition = partition
         Self.ensureCEFInitialized()
 
         containerView = CEFHostView(frame: NSRect(x: 0, y: 0, width: 1280, height: 800))
@@ -118,7 +120,8 @@ final class CEFRenderer: RendererEngine {
 
     func attachInBackground(to host: NSView) {
         guard containerView.superview == nil else { return }
-        containerView.frame = host.bounds
+        let frame = host.bounds.isEmpty ? NSRect(x: 0, y: 0, width: 1280, height: 800) : host.bounds
+        containerView.frame = frame
         containerView.autoresizingMask = [.width, .height]
         host.addSubview(containerView, positioned: .below, relativeTo: nil)
         prepareAttachedSurface()
@@ -127,11 +130,18 @@ final class CEFRenderer: RendererEngine {
     private func prepareAttachedSurface() {
         guard Self.cefInitialized, !isRetired, containerView.window != nil, !containerView.bounds.isEmpty else { return }
         if bridge == nil {
-            let bridge = CEFBridge(parentView: containerView, url: "about:blank", identifier: connectionTabID)
+            let hidden = !surfaceReady
+            let bridge = CEFBridge(
+                parentView: containerView,
+                url: "about:blank",
+                identifier: connectionTabID,
+                initiallyHidden: hidden,
+                partition: partition
+            )
             configureBridge(bridge)
             self.bridge = bridge
-            bridge.setHidden(!surfaceReady)
-            if surfaceReady { scheduleSurfaceRefresh() }
+            bridge.setHidden(hidden)
+            if !hidden { scheduleSurfaceRefresh() }
         }
         bridge?.resize(to: containerView.bounds.size)
         guard let url = pendingURL else { return }
@@ -321,8 +331,19 @@ final class CEFRenderer: RendererEngine {
         containerView
     }
 
+    func clearNavigationError() {
+        bridge?.clearNavigationError()
+    }
+
+    func startDownload(url: URL, store: DownloadStore) async -> DownloadStore.Record {
+        await store.awaitChromiumStart(url: url.absoluteString, tabId: connectionTabID) {
+            bridge?.startDownload(url.absoluteString)
+        }
+    }
+
     func load(url: URL) {
         guard !isRetired else { return }
+        bridge?.clearNavigationError()
         certificateWarning = nil
         lastRequestedURL = url
         pendingURL = url

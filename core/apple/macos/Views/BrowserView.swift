@@ -58,6 +58,7 @@ struct BrowserView: View {
                         appearance: chromeAppearance,
                         browserState: browserState,
                         progressTabID: tabStore.activeTabID,
+                        activeTabEngine: tabStore.activeEngine,
                         rendererState: rendererState,
                         viewportState: viewportState,
                         aiState: aiState,
@@ -98,12 +99,16 @@ struct BrowserView: View {
                         },
                         onSwitchRenderer: { engine in
                             Task {
-                                guard engine != rendererState.activeEngine, !rendererState.isSwitching else { return }
+                                guard engine != tabStore.activeEngine, !rendererState.isSwitching else { return }
                                 if isIn3DInspector {
                                     await exit3DInspector()
                                 }
                                 guard !rendererState.isSwitching else { return }
-                                await serverState.switchRenderer(to: engine)
+                                if let activeTab = tabStore.activeTab {
+                                    await serverState.switchTabEngine(activeTab, in: tabStore, to: engine)
+                                } else {
+                                    await serverState.switchRenderer(to: engine)
+                                }
                             }
                         },
                         onBookmarks: { showBookmarks = true },
@@ -291,6 +296,10 @@ struct BrowserView: View {
             NetworkTrafficStore.shared.flush()
         }
         .onChange(of: rendererState.activeEngine) { _, _ in
+            hoveredLinkURL = ""
+            if let tab = tabStore.activeTab { connectNewTab(tab) }
+        }
+        .onChange(of: tabStore.activeTab?.engine) { _, _ in
             hoveredLinkURL = ""
             if let tab = tabStore.activeTab { connectNewTab(tab) }
         }

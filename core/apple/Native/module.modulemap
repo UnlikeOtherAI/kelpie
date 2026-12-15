@@ -6,6 +6,7 @@ module KelpieNative {
 module KelpieChromium {
     header "../macos/Renderer/CEFBridge.h"
     header "../macos/Renderer/CEFBridge+Cookies.h"
+    header "../macos/Renderer/CEFBridge+Partitions.h"
     header "../macos/Renderer/CEFBridge+Screenshot.h"
     export *
 }
