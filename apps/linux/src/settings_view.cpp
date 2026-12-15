@@ -1,6 +1,7 @@
 #include "settings_view.h"
 
 #include "linux_app.h"
+#include "kelpie/address_input.h"
 #include "kelpie/browser_user_agent.h"
 
 #if KELPIE_LINUX_HAS_GTK
@@ -80,9 +81,14 @@ void SettingsView::Show(GtkWindow* parent) {
     content_ = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
     gtk_widget_set_hexpand(content_, TRUE);
     gtk_widget_set_vexpand(content_, TRUE);
-    gtk_window_set_default_size(GTK_WINDOW(dialog_), 560, 420);
+    gtk_container_set_border_width(GTK_CONTAINER(content_), 14);
+    gtk_window_set_default_size(GTK_WINDOW(dialog_), 640, 460);
     gtk_window_set_resizable(GTK_WINDOW(dialog_), TRUE);
-    gtk_container_add(GTK_CONTAINER(gtk_dialog_get_content_area(GTK_DIALOG(dialog_))), content_);
+    auto* scroll = gtk_scrolled_window_new(nullptr, nullptr);
+    gtk_widget_set_vexpand(scroll, TRUE);
+    gtk_container_add(GTK_CONTAINER(scroll), content_);
+    gtk_container_add(GTK_CONTAINER(gtk_dialog_get_content_area(GTK_DIALOG(dialog_))), scroll);
+    g_signal_connect(dialog_, "delete-event", G_CALLBACK(gtk_widget_hide_on_delete), nullptr);
     g_signal_connect_swapped(dialog_, "response", G_CALLBACK(gtk_widget_hide), dialog_);
   }
   Refresh();
@@ -104,12 +110,43 @@ void SettingsView::Refresh() {
   g_list_free(children);
 
   const auto info = app_.DeviceInfo();
-  const std::string summary =
-      "Port: " + std::to_string(app_.port()) + "\nProfile: " + app_.config().profile_dir +
-      "\nURL: " + app_.CurrentUrl() + "\nName: " + info["device"]["name"].get<std::string>() +
-      "\nModel: " + info["device"]["model"].get<std::string>() +
-      "\nmDNS: " + app_.MdnsStatusText();
-  gtk_box_pack_start(GTK_BOX(content_), gtk_label_new(summary.c_str()), FALSE, FALSE, 0);
+  const std::string summary = info["device"].value("name", "Kelpie") +
+      "   ·   Port " + std::to_string(app_.port()) + "   ·   " + app_.MdnsStatusText();
+  auto* heading = gtk_label_new(summary.c_str());
+  gtk_label_set_xalign(GTK_LABEL(heading), 0);
+  gtk_label_set_selectable(GTK_LABEL(heading), TRUE);
+  gtk_box_pack_start(GTK_BOX(content_), heading, FALSE, FALSE, 4);
+  auto* profile = gtk_label_new(app_.config().profile_dir.c_str());
+  gtk_label_set_xalign(GTK_LABEL(profile), 0);
+  gtk_label_set_ellipsize(GTK_LABEL(profile), PANGO_ELLIPSIZE_MIDDLE);
+  gtk_label_set_selectable(GTK_LABEL(profile), TRUE);
+  gtk_box_pack_start(GTK_BOX(content_), profile, FALSE, FALSE, 0);
+  auto* row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+  auto* home = gtk_entry_new();
+  auto* label = gtk_label_new_with_mnemonic("_Home page");
+  gtk_label_set_mnemonic_widget(GTK_LABEL(label), home);
+  gtk_entry_set_placeholder_text(GTK_ENTRY(home), "Start Page");
+  if (!app_.HomeUrl().starts_with("kelpie:")) gtk_entry_set_text(GTK_ENTRY(home), app_.HomeUrl().c_str());
+  auto* save = gtk_button_new_with_label("Save");
+  g_object_set_data(G_OBJECT(save), "home", home);
+  g_signal_connect(save, "clicked", G_CALLBACK(+[](GtkButton* button, gpointer raw) {
+    auto* app = static_cast<LinuxApp*>(raw);
+    auto* entry = GTK_ENTRY(g_object_get_data(G_OBJECT(button), "home"));
+    const std::string address = gtk_entry_get_text(entry);
+    const auto url = address.empty() ? "kelpie://start" : ResolveAddressInput(address);
+    if (!url.starts_with("http://") && !url.starts_with("https://") && url != "kelpie://start") {
+      gtk_button_set_label(button, "Invalid URL");
+      return;
+    }
+    try { app->SetHomeUrl(url); gtk_button_set_label(button, "Saved"); }
+    catch (...) { gtk_button_set_label(button, "Save failed"); }
+  }), &app_);
+  g_signal_connect_swapped(home, "activate", G_CALLBACK(gtk_button_clicked), save);
+  g_signal_connect_swapped(home, "changed", G_CALLBACK(+[](GtkButton* button) { gtk_button_set_label(button, "Save"); }), save);
+  gtk_box_pack_start(GTK_BOX(row), label, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(row), home, TRUE, TRUE, 0);
+  gtk_box_pack_start(GTK_BOX(row), save, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(content_), row, FALSE, FALSE, 6);
   auto* isolation=gtk_check_button_new_with_label("Isolate every new tab");
   gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(isolation),app_.IsolateNewTabs());
   g_signal_connect(isolation,"toggled",G_CALLBACK(+[](GtkToggleButton* button,gpointer raw) {
@@ -118,6 +155,12 @@ void SettingsView::Refresh() {
   gtk_box_pack_start(GTK_BOX(content_),isolation,FALSE,FALSE,0);
 #if KELPIE_LINUX_HAS_CEF
   AddUserAgentSettings(content_, app_);
+  auto* ai = gtk_button_new_with_label("Local AI…");
+  gtk_widget_set_halign(ai, GTK_ALIGN_START);
+  g_signal_connect_swapped(ai, "clicked", G_CALLBACK(+[](SettingsView* self) {
+    self->inference_.Show(GTK_WINDOW(self->dialog_));
+  }), this);
+  gtk_box_pack_start(GTK_BOX(content_), ai, FALSE, FALSE, 4);
 #endif
   gtk_box_pack_start(GTK_BOX(content_), gtk_label_new("Trusted computers — localhost is always allowed"), FALSE, FALSE, 8);
   try {

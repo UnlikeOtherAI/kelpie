@@ -4,7 +4,8 @@ DesktopEngine::Inspector3DState LinuxApp::Active3DInspector() const { return {};
 void LinuxApp::Toggle3DInspector() {}
 bool LinuxApp::FinishShutdown(){ return true; }
 std::vector<TabSnapshot> LinuxApp::Tabs() const { return {}; }
-void LinuxApp::NewTab(bool) {}
+void LinuxApp::NewTab(bool, std::string, std::function<void()>) {}
+bool LinuxApp::StopLoading() { return false; }
 bool LinuxApp::IsolateNewTabs() const { return false; }
 void LinuxApp::SetIsolateNewTabs(bool) {}
 std::string LinuxApp::UserAgentOverride() const { return {}; }

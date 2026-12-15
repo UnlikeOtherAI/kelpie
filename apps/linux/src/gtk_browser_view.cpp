@@ -186,6 +186,9 @@ GtkBrowserView::GtkBrowserView(LinuxApp& app) : app_(app) {
                      if (event == nullptr) {
                        return FALSE;
                      }
+                     if (event->direction == GDK_SCROLL_SMOOTH) return FALSE;
+                     const int delta_x = event->direction == GDK_SCROLL_LEFT ? 120 :
+                                         event->direction == GDK_SCROLL_RIGHT ? -120 : 0;
                      int delta_y = 0;
                      if (event->direction == GDK_SCROLL_UP) {
                        delta_y = 120;
@@ -193,7 +196,7 @@ GtkBrowserView::GtkBrowserView(LinuxApp& app) : app_(app) {
                        delta_y = -120;
                      }
                      self->app_.SendBrowserMouseWheel(
-                         static_cast<int>(event->x), static_cast<int>(event->y), 0, delta_y);
+                         static_cast<int>(event->x), static_cast<int>(event->y), delta_x, delta_y);
                      return TRUE;
                    }),
                    this);

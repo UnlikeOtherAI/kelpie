@@ -12,8 +12,27 @@ WindowGeometry::WindowGeometry(GtkWindow* window,const std::string& profile):pat
   auto number=[&](const char* key,int fallback) {
     return saved.is_object()&&saved.contains(key)&&saved[key].is_number_integer()?saved[key].get<int>():fallback;
   };
-  auto* monitor=gdk_display_get_primary_monitor(gdk_display_get_default());
-  if(!monitor)monitor=gdk_display_get_monitor(gdk_display_get_default(),0);
+  auto* display = gdk_display_get_default();
+  auto* monitor = gdk_display_get_primary_monitor(display);
+  if (!monitor) monitor = gdk_display_get_monitor(display, 0);
+  // Restore against the work area containing most of the previous window.
+  // A disconnected display leaves the primary monitor as the fallback.
+  if (saved.is_object() && saved.contains("x") && saved.contains("y")) {
+    const GdkRectangle rect{number("x",0), number("y",0),
+                            std::max(1, number("width",width_)), std::max(1, number("height",height_))};
+    gint64 best = 0;
+    for (int i = 0; i < gdk_display_get_n_monitors(display); ++i) {
+      auto* candidate = gdk_display_get_monitor(display, i);
+      GdkRectangle work;
+      gdk_monitor_get_workarea(candidate, &work);
+      auto overlap = [](gint64 a, gint64 w, gint64 b, gint64 v) {
+        return std::max<gint64>(0, std::min(a+w, b+v) - std::max(a,b));
+      };
+      const auto area = overlap(rect.x, rect.width, work.x, work.width) *
+                        overlap(rect.y, rect.height, work.y, work.height);
+      if (area > best) { best = area; monitor = candidate; }
+    }
+  }
   GdkRectangle area{0,0,1920,1080}; if(monitor)gdk_monitor_get_workarea(monitor,&area);
   width_=std::clamp(number("width",width_),640,std::max(640,area.width));
   height_=std::clamp(number("height",height_),400,std::max(400,area.height));

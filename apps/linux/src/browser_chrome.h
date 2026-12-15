@@ -7,7 +7,8 @@
 namespace kelpie::linuxapp {
 class BrowserChrome {
  public:
-  BrowserChrome(LinuxApp& app,GtkWindow* window);
+  BrowserChrome(LinuxApp& app,GtkWindow* window, class UrlBar& url);
+  void NewTab(bool isolated = false);
   ~BrowserChrome();
   GtkWidget* title() const { return title_; }
   GtkWidget* favorites() const { return favorites_; }
@@ -17,10 +18,14 @@ class BrowserChrome {
  private:
   LinuxApp& app_;
   GtkWindow* window_;
+  UrlBar& url_;
+  GtkWidget *overflow_, *plus_;
+  void TabMenu(bool overflow, GdkEvent* event);
   GtkWidget *title_,*tabs_,*favorites_,*separator_;
   GtkCssProvider* css_;
   std::string tabs_key_,favorites_key_;
   std::array<double,3> color_{255,255,255},from_=color_,target_=color_;
+  bool high_contrast_ = false;
   gint64 transition_=0,last_sample_=0;
   void Tabs(const std::vector<TabSnapshot>& tabs);
   void Favorites();

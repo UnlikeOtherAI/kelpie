@@ -889,11 +889,11 @@ request returns, so check the page state before retrying it.
 
 ---
 
-### `get-links` (macOS)
+### `get-links` (macOS and Linux Chromium)
 
 Read up to 200 links with `href` and bounded text, preserving the local model's
 existing link observation. Optional `tabId`/`windowId` target the owning WebKit
-tab; Chromium uses its live renderer. The shared `kelpie_get_links` extension
+tab. Linux Chromium accepts a tab ID and optional generation without changing the selected tab. The shared `kelpie_get_links` extension
 is read-only and remains admitted only by the local model profile, not the
 narrower remote inference profile.
 

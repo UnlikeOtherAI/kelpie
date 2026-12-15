@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { runInferenceJourney } from '../native/inference-journey.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
@@ -77,6 +78,58 @@ test('real Linux CEF renders, clicks and closes child processes without stack-gu
     const screenshot = await call('tab.screenshot', tabId, { format: 'png' });
     assert.equal(screenshot.mimeType, 'image/png');
     assert.ok(Buffer.from(screenshot.data, 'base64').length > 100);
+    const client = {
+      async callTool(params) {
+        const response = await fetch(`http://127.0.0.1:${ready.port}/mcp`, {
+          method: 'POST', headers: { Authorization: `Bearer ${ready.token}`, 'Content-Type': 'application/json',
+            Accept: 'application/json, text/event-stream' },
+          body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params }),
+          signal: AbortSignal.timeout(15_000),
+        });
+        const packet = await response.json();
+        assert.equal(packet.error, undefined);
+        return packet.result;
+      },
+    };
+    const tool = async (name, args = {}) => {
+      const reply = await client.callTool({ name: 'kelpie_' + name, arguments: args });
+      const result = JSON.parse(reply.content[0].text);
+      assert.equal(result.ok, true, name + ' failed: ' + JSON.stringify(result.error));
+      return result.value;
+    };
+    const extensions = await tool('extensions');
+    for (const name of ['ai_status', 'ai_ask', 'ai_endpoints', 'ai_load', 'ai_unload', 'ai_cancel',
+      'ai_endpoint_save', 'ai_endpoint_models', 'ai_endpoint_test', 'ai_endpoint_health', 'ai_endpoint_remove']) {
+      assert.ok(extensions.includes('kelpie_' + name), name);
+    }
+    await tool('evaluate', { tabId, expression: `(() => {
+      const link = document.createElement('a');
+      link.href = '/destination';
+      link.textContent = 'Destination';
+      document.body.append(link);
+      const host = document.createElement('div');
+      host.id = 'sample';
+      document.body.append(host);
+      host.attachShadow({mode:'open'}).innerHTML = '<button>Inside</button>';
+      document.body.append(document.createElement('iframe'));
+      return true;
+    })()` });
+    assert.equal((await tool('get_renderer')).current, 'chromium');
+    assert.deepEqual((await tool('get_links', { tabId })).links, [{ href: url + 'destination', text: 'Destination' }]);
+    assert.equal((await tool('get_iframes', { tabId })).count, 1);
+    assert.equal((await tool('get_shadow_roots', { tabId })).count, 1);
+    assert.equal((await tool('query_shadow_dom', { tabId, hostSelector:'#sample', shadowSelector:'button' })).element.text, 'Inside');
+    assert.equal((await tool('scroll2', { tabId, selector:'button' })).element.tag, 'button');
+    assert.equal((await tool('highlight', { tabId, selector:'button', durationMs:0 })).selector, 'button');
+    const hidden = await fetch(`http://127.0.0.1:${ready.port}/v1/hide-highlight`, {
+      method: 'POST', headers: { Authorization: `Bearer ${ready.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tabId }), signal: AbortSignal.timeout(10_000),
+    });
+    assert.equal((await hidden.json()).hidden, true);
+    assert.equal((await tool('get_resource_timeline', { tabId })).pageUrl, url);
+    const model = (await tool('ai_catalog')).models[0].id;
+    assert.ok((await tool('ai_fitness', { model, ramGB:32, diskGB:100 })).fitness);
+    await runInferenceJourney(client);
     for (let index = 0; index < 3; index++) {
       const created = await call('tabs.new', undefined, { url });
       assert.ok(created.id, 'New tab has an id');

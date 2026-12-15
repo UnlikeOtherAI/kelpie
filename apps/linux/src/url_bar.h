@@ -36,6 +36,7 @@ class UrlBar {
   GtkWidget* entry_shell_ = nullptr;
   GtkWidget* entry_ = nullptr;
   bool editing_ = false;
+  bool loading_ = false;
   AddressLoadProgress load_progress_;
   AddressLoadFrame load_frame_;
   std::string load_tab_;

@@ -146,10 +146,17 @@ strip with left-hand plus, curved active tab and right-hand window controls;
 a 72-pixel navigation row and 44-pixel address pill; and a 44-pixel favorites row
 that disappears when empty. Native GTK controls retain keyboard and IME input.
 Tabs support favicons, names, close controls, overflow, isolated storage markers,
-Ctrl+T/W/Tab/Shift+Tab and Ctrl+Shift+N. Settings includes Isolate every new tab.
+Ctrl+T/W/Tab/Shift+Tab and Ctrl+Shift+N. New tabs focus the address field. Right-click the plus for both creation
+options. When the strip fills, the list button shows tab titles and isolation
+status. Reload switches to Stop during a load. Ctrl+D saves the page.
+
+Settings includes Home, Isolate every new tab, user agent, trusted computers
+and [Local AI](../api/local-gguf.md#linux-chromium). Ctrl+H opens History
+and Ctrl+Shift+O opens Bookmarks. Both use GTK search fields. Network Inspector
+shows a live table with a resizable, selectable detail pane and a Clear button.
 
 Only the selected tab and rows below it adopt the active page's top-edge color.
-The inactive tabs and title strip remain gray. Color changes ease over 220 ms,
+The inactive tabs and title strip remain gray. HighContrast themes disable page tinting. Color changes ease over 220 ms when GTK animations are enabled,
 and a one-pixel contrasting divider uses 10% opacity. Sampling reads the active
 CEF paint buffer; background and stale-generation paints cannot replace it.
 Native select popups compose separately from the page buffer.

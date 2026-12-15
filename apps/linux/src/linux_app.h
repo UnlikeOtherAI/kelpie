@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -23,10 +24,13 @@ struct AppConfig {
   int port = 8420;
   std::string profile_dir;
   std::string url;
+  std::string desktop_uri;
+  bool default_profile = true;
   int width = 1920;
   int height = 1080;
 };
 
+class LinuxInference;
 class LinuxApp {
  public:
   using json = nlohmann::json;
@@ -43,7 +47,7 @@ class LinuxApp {
   std::vector<TabSnapshot> Tabs() const;
   DesktopEngine::Inspector3DState Active3DInspector() const;
   void Toggle3DInspector();
-  void NewTab(bool isolated=false);
+  void NewTab(bool isolated, std::string url = {}, std::function<void()> on_open = {});
   bool IsolateNewTabs() const;
   void SetIsolateNewTabs(bool enabled);
   std::string UserAgentOverride() const;
@@ -92,6 +96,12 @@ class LinuxApp {
   bool GoBack();
   bool GoForward();
   bool Reload();
+  bool StopLoading();
+#if KELPIE_LINUX_HAS_CEF
+  LinuxInference& Inference();
+  DesktopEngine& Engine();
+  void SetForeground(bool foreground);
+#endif
   bool CanGoBack() const;
   bool CanGoForward() const;
   bool IsLoading() const;
@@ -110,6 +120,8 @@ class LinuxApp {
   DownloadHistory downloads;
   std::string HistoryJson() const;
   json ConsoleMessages(const std::optional<std::string>& level = std::nullopt) const;
+  std::string NetworkLog() const;
+  void ClearNetworkLog();
   json NetworkEntries(const std::optional<std::string>& method = std::nullopt,
                       const std::optional<std::string>& type = std::nullopt,
                       const std::optional<std::string>& source = std::nullopt) const;

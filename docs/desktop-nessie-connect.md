@@ -18,7 +18,7 @@ terminal results; potentially effective interrupted work becomes `UNKNOWN_EFFECT
 
 Hello retains legacy `browser.control` and advertises canonical `browser.control.v1`
 only when the shared persistent browser gateway is bound to the account connection.
-Windows also advertises its implemented `page.extract` support.
+Windows and Linux Chromium advertise `page.extract` support.
 Device labels use the native computer hostname, bounded to 120 UTF-8 bytes without
 splitting code points. Extraction summary, excerpt and source byte bounds use the
 same boundary rule so multilingual page content remains valid JSON.
@@ -70,14 +70,14 @@ Full-page capture is unsupported here. HTTP(S) navigation rejects
 embedded credentials and UOA account surfaces. Current private account-login windows
 are outside the normal tab set.
 
-Windows reports extraction readiness only while its embedded native text model is loaded.
+Windows and Linux report extraction readiness only while an embedded native text model is loaded.
 Installed state checks the persisted local model path even when the model is unloaded.
 Configured remote inference endpoints do not establish device-local model readiness.
 Extraction uses bounded untrusted page text and a question, with no browser tool loop.
 Its result contains a summary and URL/excerpt/time evidence with the pinned tab and
 document version. Cancellation, deadline, active tab and document are checked again
 after inference. Socket loss cancels in-flight work before any reconnect dispatch.
-Windows inference binds the remote job's transient cancellation identity under a
+Desktop inference binds the remote job's transient cancellation identity under a
 request ownership lock. Pausing, stopping or losing that connection cancels only
 its own inference; a person's independent tab chat remains untouched.
 Control changes capture that cancelled request identity while changing state, so
@@ -86,7 +86,7 @@ Backend selection is checked inside the inference lock so extraction cannot race
 to a cloud endpoint. Native decoding also polls a request-owned authority flag,
 including model startup. Cancellation receipts for other job/attempt identities
 are durably acknowledged without cancelling the active job.
-Linux advertises no extraction/model capability. Heartbeats publish model readiness changes without reconnecting. The platform's existing inference UI owns model
+Minimizing the GTK window pauses job admission. Restoring the window respects any explicit pause. A headless process continues to accept authorized work. Heartbeats publish model readiness changes without reconnecting. The platform's existing inference UI owns model
 installation/loading; the Nessie connection never downloads or loads one implicitly.
 
 ## Verification
