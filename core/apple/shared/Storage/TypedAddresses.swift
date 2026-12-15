@@ -58,8 +58,12 @@ struct TypedAddresses: Codable, Equatable, Sendable {
         #else
         let options: URL.BookmarkResolutionOptions = [.withoutUI]
         #endif
-        let folder = try URL(resolvingBookmarkData: bookmark, options: options,
-                             relativeTo: nil, bookmarkDataIsStale: &stale)
+        let folder = try URL(
+            resolvingBookmarkData: bookmark,
+            options: options,
+            relativeTo: nil,
+            bookmarkDataIsStale: &stale
+        )
         guard folder.startAccessingSecurityScopedResource() else { throw CocoaError(.fileReadNoPermission) }
         defer { folder.stopAccessingSecurityScopedResource() }
         let file = folder.appendingPathComponent(filename)

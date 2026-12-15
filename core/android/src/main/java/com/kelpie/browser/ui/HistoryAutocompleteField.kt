@@ -107,10 +107,11 @@ fun HistoryAutocompleteField(
                     if (!isFocused) Text(if (currentUrl.isEmpty()) placeholder else domainFromUrl(currentUrl), style = textStyle, maxLines = 1)
                     if (completionSuffix != null) {
                         Text(
-                            text = buildAnnotatedString {
-                                withStyle(SpanStyle(color = Color.Transparent)) { append(urlText) }
-                                append(completionSuffix)
-                            },
+                            text =
+                                buildAnnotatedString {
+                                    withStyle(SpanStyle(color = Color.Transparent)) { append(urlText) }
+                                    append(completionSuffix)
+                                },
                             style = textStyle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,

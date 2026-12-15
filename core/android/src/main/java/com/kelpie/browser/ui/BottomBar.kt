@@ -140,8 +140,7 @@ fun BottomBar(
                                 .clickable {
                                     requestAddressFocus = true
                                     onExpand()
-                                }
-                                .padding(horizontal = 16.dp, vertical = 5.dp),
+                                }.padding(horizontal = 16.dp, vertical = 5.dp),
                             fontSize = 12.sp,
                             maxLines = 1,
                         )

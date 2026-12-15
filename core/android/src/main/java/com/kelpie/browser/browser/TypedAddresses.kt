@@ -43,7 +43,12 @@ internal data class TypedAddresses(
             if (value.toByteArray().size > 2048 || value.any { it.isWhitespace() || it.isISOControl() }) return null
             val uri = Uri.parse(value)
             if (uri.scheme?.lowercase() !in setOf("http", "https") || uri.host.isNullOrEmpty() || uri.userInfo != null) return null
-            return uri.buildUpon().clearQuery().fragment(null).build().toString()
+            return uri
+                .buildUpon()
+                .clearQuery()
+                .fragment(null)
+                .build()
+                .toString()
         }
     }
 }
