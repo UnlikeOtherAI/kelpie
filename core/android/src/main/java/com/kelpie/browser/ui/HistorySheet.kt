@@ -19,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.kelpie.browser.browser.AddressSync
 import com.kelpie.browser.browser.HistoryStore
 
 @Composable
@@ -27,14 +28,16 @@ fun HistorySheet(
     onDismiss: () -> Unit,
 ) {
     val entries by HistoryStore.entries.collectAsState()
+    val typedAddresses by AddressSync.suggestions.collectAsState()
 
     Column(modifier = Modifier.padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("History", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            if (entries.isNotEmpty()) {
+            if (entries.isNotEmpty() || typedAddresses.urls.isNotEmpty()) {
                 TextButton(onClick = { HistoryStore.clear() }) { Text("Clear") }
             }
         }
+        AddressSyncControls()
         Spacer(Modifier.height(8.dp))
         if (entries.isEmpty()) {
             Text("No history yet.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

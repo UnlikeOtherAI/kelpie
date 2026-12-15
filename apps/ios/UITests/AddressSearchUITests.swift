@@ -5,17 +5,18 @@ final class AddressSearchUITests: XCTestCase {
     func testBareWordOpensGoogleSearch() {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments = ["-hideWelcomeCard", "YES", "-sessionTabURLs", "()", "-homeURL", "about:blank"]
+        app.launchArguments = [
+            "-hideWelcomeCard", "YES", "-sessionTabsV2", "<>", "-sessionTabURLs", "()",
+            "-homeURL", "about:blank", "-kelpie_history", "[]"
+        ]
         app.launch()
         let field = app.textFields["browser.url.field"]
         XCTAssertTrue(field.waitForExistence(timeout: 15))
         field.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
-        // The short fixture URL ends before the right edge of the editable field.
-        field.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
-        let initial = field.value as? String ?? ""
-        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: initial.count))
-        field.typeText("GitHub\n")
+        field.typeText("GitHub")
+        XCTAssertEqual(field.value as? String, "GitHub", "The first tap selects the entire current address")
+        field.typeText("\n")
         let navigated = NSPredicate(format: "value BEGINSWITH %@", "https://www.google.com/search?q=GitHub")
         expectation(for: navigated, evaluatedWith: field)
         waitForExpectations(timeout: 20)
@@ -23,5 +24,36 @@ final class AddressSearchUITests: XCTestCase {
         screenshot.name = "address-search-google"
         screenshot.lifetime = .keepAlways
         add(screenshot)
+    }
+
+    @MainActor
+    func testAddressBarCompletesPreviouslyEnteredAddress() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        let url = "https://example.com/"
+        app.launchArguments = [
+            "-hideWelcomeCard", "YES", "-sessionTabsV2", "<>", "-sessionTabURLs", "()",
+            "-homeURL", "about:blank", "-kelpie_history", "[]"
+        ]
+        app.launch()
+        let field = app.textFields["browser.url.field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 15))
+        field.tap()
+        field.typeText(url + "\n")
+        assertAddress(url, field)
+        field.tap()
+        field.typeText("about:blank\n")
+        assertAddress("about:blank", field)
+        field.tap()
+        field.typeText("examp\n")
+        assertAddress(url, field)
+    }
+
+    @MainActor
+    private func assertAddress(_ url: String, _ field: XCUIElement, line: UInt = #line) {
+        let arrived = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", url), object: field)
+        if XCTWaiter.wait(for: [arrived], timeout: 20) != .completed {
+            XCTAssertEqual(field.value as? String, url, line: line)
+        }
     }
 }

@@ -35,6 +35,7 @@ object HistoryStore {
     val entries: StateFlow<List<HistoryEntry>> = _entries.asStateFlow()
 
     fun init(context: Context) {
+        AddressSync.init(context)
         synchronized(lock) {
             prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             NativeCore.historyStoreLoadJson(nativeHandle, prefs.getString(DATA_KEY, null))
@@ -58,6 +59,7 @@ object HistoryStore {
             clearGeneration += 1
             refreshFromNative(save = true)
         }
+        AddressSync.clear()
     }
 
     fun updateLatestTitle(

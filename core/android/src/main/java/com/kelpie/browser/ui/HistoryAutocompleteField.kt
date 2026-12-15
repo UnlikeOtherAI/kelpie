@@ -20,11 +20,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import com.kelpie.browser.browser.AddressSync
 import com.kelpie.browser.browser.HistoryStore
 import com.kelpie.browser.nativecore.NativeCore
 
@@ -40,107 +51,107 @@ fun HistoryAutocompleteField(
     trailingIcon: @Composable (() -> Unit)? = null,
 ) {
     val historyEntries by HistoryStore.entries.collectAsState()
-    var urlText by remember { mutableStateOf(currentUrl) }
+    val typedAddresses by AddressSync.suggestions.collectAsState()
+    var address by remember { mutableStateOf(TextFieldValue(currentUrl)) }
     var isFocused by remember { mutableStateOf(false) }
+    var selectingOnFocus by remember { mutableStateOf(false) }
 
     LaunchedEffect(currentUrl, isFocused) {
         if (!isFocused) {
-            urlText = currentUrl
+            address = TextFieldValue(currentUrl)
+        } else if (selectingOnFocus) {
+            // BasicTextField places a caret after requesting focus on the first tap.
+            address = address.copy(selection = TextRange(0, address.text.length))
+            selectingOnFocus = false
         }
     }
 
+    val urlText = address.text
+    val canComplete =
+        isFocused && urlText != currentUrl && address.composition == null && address.selection == TextRange(urlText.length)
     val completion =
-        remember(urlText, historyEntries) {
-            HistoryStore.bestUrlCompletion(urlText)
+        remember(urlText, historyEntries, typedAddresses, canComplete) {
+            if (!canComplete) {
+                null
+            } else {
+                val local = HistoryStore.bestUrlCompletion(urlText)
+                local?.takeIf { inlineCompletionDisplay(urlText, it) != null }
+                    ?: typedAddresses.urls.keys.firstOrNull { inlineCompletionDisplay(urlText, it) != null }
+            }
         }
-    val displayCompletion =
-        remember(urlText, completion) {
-            inlineCompletionDisplay(input = urlText, fullCompletion = completion)
-        }
-    val completionSuffix =
-        remember(urlText, displayCompletion, isFocused) {
-            inlineCompletionSuffix(
-                input = urlText,
-                displayCompletion = displayCompletion,
-                isFocused = isFocused,
-            )
-        }
+    val completionSuffix = inlineCompletionDisplay(urlText, completion)?.substring(urlText.length)
 
     BasicTextField(
-        value = urlText,
-        onValueChange = { urlText = it },
+        value = address,
+        onValueChange = { change ->
+            if (!selectingOnFocus || change.text != address.text) {
+                selectingOnFocus = false
+                address = change
+            }
+        },
         singleLine = true,
-        textStyle = textStyle.copy(color = if (isFocused) MaterialTheme.colorScheme.onSurface else androidx.compose.ui.graphics.Color.Transparent),
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+        textStyle = textStyle.copy(color = if (isFocused) MaterialTheme.colorScheme.onSurface else Color.Transparent),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrect = false, imeAction = ImeAction.Go),
         keyboardActions =
             KeyboardActions(onGo = {
-                resolvedNavigationUrl(input = urlText, fullCompletion = completion)?.let(onNavigate)
+                val input = urlText.trim()
+                val url = completion ?: NativeCore.resolveAddressInput(input)
+                if (url != null) {
+                    AddressSync.record(input, url)
+                    onNavigate(url)
+                }
             }),
         decorationBox = { inner ->
             Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, shape).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) {
+                Box(Modifier.weight(1f).clipToBounds(), contentAlignment = Alignment.CenterStart) {
                     if (!isFocused) Text(if (currentUrl.isEmpty()) placeholder else domainFromUrl(currentUrl), style = textStyle, maxLines = 1)
+                    if (completionSuffix != null) {
+                        Text(
+                            text =
+                                buildAnnotatedString {
+                                    withStyle(SpanStyle(color = Color.Transparent)) { append(urlText) }
+                                    append(completionSuffix)
+                                },
+                            style = textStyle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.clearAndSetSemantics {},
+                        )
+                    }
                     inner()
-                }
-                if (!completionSuffix.isNullOrEmpty()) {
-                    Text(
-                        text = completionSuffix,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-                        maxLines = 1,
-                    )
                 }
                 trailingIcon?.invoke()
             }
         },
         modifier =
-            modifier.onFocusChanged {
-                isFocused = it.isFocused
-                onEditingChanged(it.isFocused)
-            },
+            modifier
+                .testTag("browser.url.field")
+                .onFocusChanged {
+                    if (isFocused != it.isFocused) {
+                        isFocused = it.isFocused
+                        selectingOnFocus = isFocused
+                        if (isFocused) {
+                            address = TextFieldValue(currentUrl, TextRange(0, currentUrl.length))
+                            AddressSync.requestSync()
+                        }
+                        onEditingChanged(isFocused)
+                    }
+                },
     )
-}
-
-private fun resolvedNavigationUrl(
-    input: String,
-    fullCompletion: String?,
-): String? {
-    val trimmed = input.trim()
-    if (trimmed.isEmpty()) {
-        return null
-    }
-    if (!fullCompletion.isNullOrBlank()) {
-        return fullCompletion
-    }
-    return NativeCore.resolveAddressInput(trimmed)
-}
-
-private fun inlineCompletionSuffix(
-    input: String,
-    displayCompletion: String?,
-    isFocused: Boolean,
-): String? {
-    val trimmed = input.trim()
-    if (!isFocused || trimmed.isEmpty() || displayCompletion.isNullOrEmpty()) {
-        return null
-    }
-    if (!displayCompletion.startsWith(trimmed, ignoreCase = true) || displayCompletion.length <= trimmed.length) {
-        return null
-    }
-    return displayCompletion.substring(trimmed.length)
 }
 
 private fun inlineCompletionDisplay(
     input: String,
     fullCompletion: String?,
 ): String? {
-    val trimmed = input.trim()
-    if (trimmed.isEmpty() || fullCompletion.isNullOrBlank()) {
+    if (input.isEmpty() || fullCompletion.isNullOrBlank()) {
         return null
     }
 
-    return completionDisplayCandidates(fullCompletion = fullCompletion, input = trimmed)
+    return completionDisplayCandidates(fullCompletion = fullCompletion, input = input)
         .firstOrNull { candidate ->
-            candidate.length > trimmed.length && candidate.startsWith(trimmed, ignoreCase = true)
+            candidate.length > input.length && candidate.startsWith(input, ignoreCase = true)
         }
 }
 
@@ -153,6 +164,7 @@ private fun completionDisplayCandidates(
     }
 
     val noScheme = stripScheme(fullCompletion)
+    if (fullCompletion != noScheme && NativeCore.resolveAddressInput(noScheme) != "https://$noScheme") return emptyList()
     val noWww = stripLeadingWww(noScheme)
     return listOf(noWww, noScheme, fullCompletion).distinct()
 }
