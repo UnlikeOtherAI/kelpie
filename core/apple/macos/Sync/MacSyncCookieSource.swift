@@ -31,6 +31,9 @@ final class MacSyncCookieSource: SyncCookieSource {
                 // Only a finished full visit is `all`; a partial visit throws and aborts the scan.
                 let cookies = try await CEFGlobalCookies.all()
                 return SyncCookieSnapshot(cookiesJSON: Self.text(cookies), coverageJSON: #"{"all":true}"#)
+            case .chromiumPartition(let id):
+                let cookies = try await CEFGlobalCookies.all(partition: id)
+                return SyncCookieSnapshot(cookiesJSON: Self.text(cookies), coverageJSON: #"{"all":true}"#)
             #endif
             }
         }
@@ -44,7 +47,7 @@ final class MacSyncCookieSource: SyncCookieSource {
             case .webKit:
                 return await webKit.apply(op, isCurrent: isCurrent)
             #if !KELPIE_WEBKIT_ONLY
-            case .chromium:
+            case .chromium, .chromiumPartition:
                 return await Self.apply(op, to: jar)
             #endif
             }
