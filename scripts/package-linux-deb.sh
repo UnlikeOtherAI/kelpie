@@ -79,4 +79,5 @@ chmod 755 "${PKG_ROOT}/opt/kelpie/kelpie-linux"
 chmod 755 "${PKG_ROOT}/opt/kelpie/chrome-sandbox"
 
 mkdir -p "${OUTPUT_DIR}"
-dpkg-deb --build "${PKG_ROOT}" "${OUTPUT_DIR}/kelpie_${VERSION}_${ARCH}.deb"
+# Unprivileged builders must not ship /opt and /usr files owned by their own UID.
+dpkg-deb --root-owner-group --build "${PKG_ROOT}" "${OUTPUT_DIR}/kelpie_${VERSION}_${ARCH}.deb"

@@ -6,6 +6,9 @@
 namespace kelpie::linuxapp::ui {
 GtkWidget* CreateChromeIcon(const char* name) {
   auto* view=gtk_drawing_area_new();
+  // A replacement icon is realized after the button's input window. Drawing
+  // in the parent keeps the centre clickable when Reload changes to Stop.
+  gtk_widget_set_has_window(view, FALSE);
   gtk_widget_set_size_request(view,22,22);
   gtk_widget_set_halign(view,GTK_ALIGN_CENTER);
   gtk_widget_set_valign(view,GTK_ALIGN_CENTER);

@@ -2,9 +2,9 @@
 
 Linux Chromium and Windows expose the same 18 browser-control operations. Windows adds 11 inference extensions. macOS exposes a further 33 native extensions after removing eight registry entries that its own handlers reject.
 
-## Linux Chromium 0.2.25
+## Linux Chromium 0.2.26
 
-The target inventory is 18 core operations and 96 direct extensions. It includes all 86 Windows names and ten additional names listed on the Mac. These are `get_links`, `scroll2`, `highlight`, `get_iframes`, `query_shadow_dom`, `get_shadow_roots`, `get_resource_timeline`, `get_renderer`, `ai_catalog` and `ai_fitness`. The corresponding HTTP methods use hyphens. Use `POST /v1/hide-highlight` to remove a persistent ring. Linux reports Chromium as its only renderer. Frame discovery does not change the execution context. Shadow queries can reach open roots only. [Linux inference](../api/local-gguf.md#linux-chromium) covers the text-only backend and the key-entry policy.
+The measured inventory is 18 core operations and 96 direct extensions. It includes all 86 Windows names and ten additional names listed on the Mac. These are `get_links`, `scroll2`, `highlight`, `get_iframes`, `query_shadow_dom`, `get_shadow_roots`, `get_resource_timeline`, `get_renderer`, `ai_catalog` and `ai_fitness`. The corresponding HTTP methods use hyphens. Use `POST /v1/hide-highlight` to remove a persistent ring. Linux reports Chromium as its only renderer. Frame discovery does not change the execution context. Shadow queries can reach open roots only. [Linux inference](../api/local-gguf.md#linux-chromium) covers the text-only backend and the key-entry policy.
 
 The remaining 23 Mac extension names, excluding explicit stubs, are grouped by dependency.
 
