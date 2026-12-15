@@ -151,6 +151,16 @@ describe("partition commands over the wire", () => {
     });
   });
 
+  it("saves a partition only when explicitly requested", async () => {
+    mockFetch({ success: true });
+    await run("tab", "new", "--partition", "saved", "--persistent");
+    expect(capturedBody()).toEqual({ partition: "saved", persistent: true });
+    expect(partitionFlagError({ persistent: true })).toContain("requires --partition");
+    for (const flag of [{ ephemeral: true }, { nonPersistent: true }]) {
+      expect(partitionFlagError({ partition: "x", persistent: true, ...flag })).toContain("either");
+    }
+  });
+
   it("tab new refuses an invalid --engine without sending a request", async () => {
     mockFetch({ success: true });
     await run("tab", "new", "--engine", "gecko");

@@ -102,9 +102,15 @@ extension BrowserManagementHandler {
         }
 
         var spec = TabSpec(engine: targetEngine, name: name)
-        let requestedPersistent = body["persistent"] as? Bool ?? true
+        if let flag = body["persistent"], CFGetTypeID(flag as CFTypeRef) != CFBooleanGetTypeID() {
+            return .failed(errorResponse(code: "INVALID_PARAMS", message: "persistent must be a boolean"))
+        }
+        let requestedPersistent = body["persistent"] as? Bool
         guard let partition = body["partition"] as? String else {
-            guard requestedPersistent else {
+            if body["partition"] != nil {
+                return .failed(errorResponse(code: "INVALID_PARTITION", message: "partition must be a string"))
+            }
+            guard requestedPersistent != false else {
                 return .failed(errorResponse(
                     code: "INVALID_PARAMS",
                     message: "persistent: false is only meaningful alongside a partition"
@@ -167,29 +173,52 @@ extension BrowserManagementHandler {
         case .resolved(let value): spec = value
         case .failed(let error): return error
         }
+        if spec.partition == nil { await context.defaultCookies.prepareForTab(targetEngine) }
         spec.selectOnCreate = ConnectBrowser.selectNewTab
-        let tab = callbacks.onNewTab(spec)
-        if let urlString = body["url"] as? String,
-           let url = URL(string: urlString) {
-            // Clear the Start Page overlay so the loaded page is visible —
-            // without this the renderer stays hidden behind the blank Start
-            // Page even though the navigation succeeds (matches `onWillLoad`).
-            tab.isStartPage = false
-            let target = entry.tabStore.renderer(for: tab)
-            tab.currentURL = url.absoluteString
-            target?.load(url: url)
-        } else if tab.engine == .chromium {
-            // Eagerly attach a background Chromium tab so subsequent tabId
-            // commands (navigate, evaluate, snapshot) run immediately without
-            // needing to select the tab.
-            _ = entry.tabStore.renderer(for: tab)
+        guard !entry.tabStore.isClosed, WindowRegistry.shared.entry(for: entry.id) === entry else {
+            if let id = spec.partition { PartitionRegistry.shared.releaseIfUnused(id: id) }
+            return errorResponse(code: "WINDOW_NOT_FOUND", message: "Window closed while preparing the tab.")
         }
+        let tab = callbacks.onNewTab(spec)
+        #if !KELPIE_WEBKIT_ONLY
+        if let id = spec.partition {
+            do {
+                try await PartitionRegistry.shared.sharePartitionCookies(id: id, opening: targetEngine)
+            } catch {
+                callbacks.onCloseTab(tab.id)
+                return errorResponse(code: "PARTITION_IN_USE", message: "Could not read the isolated session.")
+            }
+        }
+        #endif
+        guard entry.tabStore.tabs.contains(where: { $0 === tab }) else {
+            return errorResponse(code: "TAB_NOT_FOUND", message: "Tab closed while preparing its session.")
+        }
+        loadNewTab(tab, urlString: body["url"] as? String, in: entry.tabStore)
         return successResponse([
             "tabId": tab.id.uuidString,
             "tab": tabInfoPayload(for: tab, activeID: entry.tabStore.activeTabID, windowId: entry.id),
             "tabCount": entry.tabStore.tabs.count,
             "windowId": entry.id
         ])
+    }
+
+    @MainActor
+    private func loadNewTab(_ tab: Tab, urlString: String?, in store: TabStore) {
+        if let urlString,
+           let url = URL(string: urlString) {
+            // Clear the Start Page overlay so the loaded page is visible —
+            // without this the renderer stays hidden behind the blank Start
+            // Page even though the navigation succeeds (matches `onWillLoad`).
+            tab.isStartPage = false
+            let target = store.renderer(for: tab)
+            tab.currentURL = url.absoluteString
+            target?.load(url: url)
+        } else if tab.engine == .chromium {
+            // Eagerly attach a background Chromium tab so subsequent tabId
+            // commands (navigate, evaluate, snapshot) run immediately without
+            // needing to select the tab.
+            _ = store.renderer(for: tab)
+        }
     }
 
     @MainActor

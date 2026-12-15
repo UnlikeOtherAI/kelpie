@@ -182,7 +182,13 @@ extension Router {
                 }
                 if mutates, method != "new-tab" { self.invalidateAllBrowserReferences(tabId: params["tabId"] as? String) }
                 let result = await self.browserDispatch(method: method, params: params, pinnedTabId: agent ? pinnedTabId : nil)
-                guard self.browserProfile == profile else { return errorResponse(code: "RENDERER_CHANGED", message: "Renderer changed") }
+                // A successful set-renderer deliberately changes the profile.
+                // Every other request must still finish in its original engine.
+                let switched = !agent && method == "set-renderer" && result["success"] as? Bool == true
+                    && params["engine"] as? String == self.browserProfile && result["engine"] as? String == self.browserProfile
+                guard self.browserProfile == profile || switched else {
+                    return errorResponse(code: "RENDERER_CHANGED", message: "Renderer changed")
+                }
                 guard !agent || self.agentTargetAllowed(tabId: pinnedTabId) else {
                     return errorResponse(code: "TAB_CHANGED", message: "The pinned tab is no longer visible")
                 }

@@ -131,13 +131,13 @@ final class CEFRenderer: RendererEngine {
         guard Self.cefInitialized, !isRetired, containerView.window != nil, !containerView.bounds.isEmpty else { return }
         if bridge == nil {
             let hidden = !surfaceReady
-            let bridge = CEFBridge(
+            guard let bridge = CEFBridge(
                 parentView: containerView,
                 url: "about:blank",
                 identifier: connectionTabID,
                 initiallyHidden: hidden,
                 partition: partition
-            )
+            ) else { return }
             configureBridge(bridge)
             self.bridge = bridge
             bridge.setHidden(hidden)
@@ -152,6 +152,7 @@ final class CEFRenderer: RendererEngine {
     func retire() {
         guard !isRetired else { return }
         isRetired = true
+        certificateWarning = nil
         willDeactivate()
         pendingURL = nil
         onStateChange = nil
@@ -358,7 +359,7 @@ final class CEFRenderer: RendererEngine {
 
     @discardableResult
     func proceedPastCertificateWarning() -> URL? {
-        guard let warning = certificateWarning, let url = URL(string: warning.url) else { return nil }
+        guard !isRetired, let warning = certificateWarning, let url = URL(string: warning.url) else { return nil }
         CertificateTrustStore.shared.allow(
             partition: partition,
             host: warning.host,
