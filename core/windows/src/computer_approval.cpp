@@ -29,6 +29,7 @@ constexpr int kRevokeId = 1001;
 struct ComputerList {
   PeerTrustStore store;
   HWND list = nullptr;
+  HWND revoke = nullptr;
   HFONT font = nullptr;
   UINT dpi = USER_DEFAULT_SCREEN_DPI;
   std::vector<std::string> addresses;
@@ -52,7 +53,10 @@ struct ComputerList {
       ReleaseDC(list, context);
       SendMessageW(list, LB_SETHORIZONTALEXTENT, std::max<LRESULT>(SendMessageW(list, LB_GETHORIZONTALEXTENT, 0, 0), size.cx + Px(16)), 0);
     }
+    UpdateRevoke();
   }
+  // Revoke acts on the selected computer, so it waits for one.
+  void UpdateRevoke() const { EnableWindow(revoke, SendMessageW(list, LB_GETCURSEL, 0, 0) != LB_ERR); }
 };
 
 // A control in the dialog's own font. A control left without one draws in the
@@ -79,9 +83,20 @@ LRESULT CALLBACK ComputersProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lp
                {16, 16, 496, 40}, 0);
     state->list = AddControl(*state, hwnd, L"LISTBOX", L"", WS_VSCROLL | WS_HSCROLL | WS_TABSTOP | LBS_NOTIFY,
                              WS_EX_CLIENTEDGE, {16, 48, 496, 288}, 0);
-    AddControl(*state, hwnd, L"BUTTON", L"Revoke", WS_TABSTOP | BS_PUSHBUTTON, 0, {304, 304, 392, 334}, kRevokeId);
+    state->revoke =
+        AddControl(*state, hwnd, L"BUTTON", L"Revoke", WS_TABSTOP | BS_PUSHBUTTON, 0, {304, 304, 392, 334}, kRevokeId);
     AddControl(*state, hwnd, L"BUTTON", L"Close", WS_TABSTOP | BS_DEFPUSHBUTTON, 0, {408, 304, 496, 334}, IDCANCEL);
     try { state->Refresh(); } catch (...) { MessageBoxW(hwnd, L"Could not read trusted computers.", L"Storage error", MB_OK | MB_ICONERROR); }
+    return 0;
+  }
+  if (message == WM_CTLCOLORSTATIC) {
+    // The sentence sits on the dialog's own background, not on the grey band a
+    // static control paints for itself.
+    SetBkMode(reinterpret_cast<HDC>(wparam), TRANSPARENT);
+    return reinterpret_cast<LRESULT>(GetSysColorBrush(COLOR_WINDOW));
+  }
+  if (message == WM_COMMAND && HIWORD(wparam) == LBN_SELCHANGE && reinterpret_cast<HWND>(lparam) == state->list) {
+    state->UpdateRevoke();
     return 0;
   }
   if (message == WM_COMMAND && LOWORD(wparam) == kRevokeId) {
