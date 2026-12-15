@@ -83,6 +83,7 @@ struct RendererContainerView: NSViewRepresentable {
         context.coordinator.chromeUnderlap = chromeUnderlap
         let container = NSView()
         container.wantsLayer = true
+        tabStore.rendererContainer = container
         attachActiveRenderer(to: container, coordinator: context.coordinator)
         context.coordinator.installEventMonitor(for: container)
         updateHover(in: container, coordinator: context.coordinator)
@@ -92,6 +93,7 @@ struct RendererContainerView: NSViewRepresentable {
     func updateNSView(_ container: NSView, context: Context) {
         context.coordinator.onChromeScroll = onChromeScroll
         context.coordinator.chromeUnderlap = chromeUnderlap
+        tabStore.rendererContainer = container
         attachActiveRenderer(to: container, coordinator: context.coordinator)
         updateHover(in: container, coordinator: context.coordinator)
         let nonCEFCount = container.subviews.filter {
@@ -100,11 +102,10 @@ struct RendererContainerView: NSViewRepresentable {
         if nonCEFCount > tabStore.tabs.count {
             removeClosedTabViews(from: container)
         }
-
     }
 
     private func updateHover(in container: NSView, coordinator: Coordinator) {
-        let webView = rendererState.activeEngine == .webkit &&
+        let webView = tabStore.activeEngine == .webkit &&
             tabStore.activeTab?.isStartPage != true &&
             tabStore.activeTab?.certificateWarning == nil
             ? displayedRenderer?.makeView() as? WKWebView : nil
@@ -144,7 +145,7 @@ struct RendererContainerView: NSViewRepresentable {
         if #available(macOS 26.0, *) {
             for tab in tabStore.tabs {
                 (tab.renderer.makeView() as? WKWebView)?.obscuredContentInsets = NSEdgeInsets(
-                    top: tab.id == tabStore.activeTabID && rendererState.activeEngine == .webkit ? chromeUnderlap : 0,
+                    top: tab.id == tabStore.activeTabID && tab.engine == .webkit ? chromeUnderlap : 0,
                     left: 0,
                     bottom: 0,
                     right: 0
@@ -162,10 +163,8 @@ struct RendererContainerView: NSViewRepresentable {
         }
 
         #if !KELPIE_WEBKIT_ONLY
-        if rendererState.activeEngine == .chromium {
-            for tab in tabStore.tabs where tab.id != tabStore.activeTabID {
-                tab.chromiumRenderer?.attachInBackground(to: container)
-            }
+        for tab in tabStore.tabs where tab.id != tabStore.activeTabID && tab.engine == .chromium {
+            tab.chromiumRenderer?.attachInBackground(to: container)
         }
         #endif
 

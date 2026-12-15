@@ -61,6 +61,7 @@ extension BrowserManagementHandler {
             "windowId": windowId,
             "url": tab.currentURL,
             "title": tab.title,
+            "engine": tab.engine.rawValue,
             "active": tab.id == activeID,
             "isLoading": tab.isLoading
         ]
@@ -87,11 +88,11 @@ extension BrowserManagementHandler {
     }
 
     /// Reads `name`, `partition`, and `persistent` off the request and resolves
-    /// the partition to a data store, or returns the wire error for the first
-    /// problem found. Resolution happens before the tab is created so a bad
-    /// partition never leaves a half-built tab behind.
+    /// the partition to a data store for `targetEngine`, or returns the wire
+    /// error for the first problem found. Resolution happens before the tab is
+    /// created so a bad partition never leaves a half-built tab behind.
     @MainActor
-    func tabSpec(from body: [String: Any]) -> TabSpecOutcome {
+    func tabSpec(from body: [String: Any], targetEngine: RendererState.Engine) async -> TabSpecOutcome {
         let name = body["name"] as? String
         if let name, name.count > PartitionValidator.maxNameLength {
             return .failed(errorResponse(
@@ -100,7 +101,7 @@ extension BrowserManagementHandler {
             ))
         }
 
-        var spec = TabSpec(name: name)
+        var spec = TabSpec(engine: targetEngine, name: name)
         let requestedPersistent = body["persistent"] as? Bool ?? true
         guard let partition = body["partition"] as? String else {
             guard requestedPersistent else {
@@ -113,6 +114,16 @@ extension BrowserManagementHandler {
         }
 
         do {
+            if targetEngine == .chromium {
+                #if !KELPIE_WEBKIT_ONLY
+                let resolved = try await PartitionRegistry.shared.resolveChromium(id: partition, persistent: requestedPersistent)
+                spec.partition = resolved.id
+                spec.persistent = resolved.persistent
+                return .resolved(spec)
+                #else
+                return .failed(errorResponse(code: "ENGINE_UNAVAILABLE", message: "This build does not include the chromium engine"))
+                #endif
+            }
             let resolved = try PartitionRegistry.shared.resolve(id: partition, persistent: requestedPersistent)
             spec.partition = resolved.id
             spec.persistent = resolved.persistent
@@ -128,12 +139,6 @@ extension BrowserManagementHandler {
     @MainActor
     func newTab(_ body: [String: Any]) async -> [String: Any] {
         if let switching = tabMutationBlocked() { return switching }
-        if body["partition"] != nil, let unsupported = chromiumUnsupportedIfActive() { return unsupported }
-        var spec: TabSpec
-        switch tabSpec(from: body) {
-        case .resolved(let value): spec = value
-        case .failed(let error): return error
-        }
         let requestedWindowId = HandlerContext.windowId(from: body)
         guard let entry = WindowRegistry.shared.resolveEntry(windowId: requestedWindowId, tabId: nil),
               let callbacks = entry.callbacks else {
@@ -144,6 +149,24 @@ extension BrowserManagementHandler {
                     : "No window with id \"\(requestedWindowId ?? "")\""
             )
         }
+        let targetEngine: RendererState.Engine
+        if let rawEngine = body["engine"] {
+            guard let engineStr = rawEngine as? String,
+                  let parsed = RendererState.Engine(rawValue: engineStr) else {
+                return errorResponse(code: "INVALID_PARAM", message: "engine must be webkit or chromium")
+            }
+            guard RendererState.Engine.allCases.contains(parsed) else {
+                return errorResponse(code: "ENGINE_UNAVAILABLE", message: "This build does not include the requested engine")
+            }
+            targetEngine = parsed
+        } else {
+            targetEngine = entry.tabStore.engine
+        }
+        var spec: TabSpec
+        switch await tabSpec(from: body, targetEngine: targetEngine) {
+        case .resolved(let value): spec = value
+        case .failed(let error): return error
+        }
         spec.selectOnCreate = ConnectBrowser.selectNewTab
         let tab = callbacks.onNewTab(spec)
         if let urlString = body["url"] as? String,
@@ -152,8 +175,14 @@ extension BrowserManagementHandler {
             // without this the renderer stays hidden behind the blank Start
             // Page even though the navigation succeeds (matches `onWillLoad`).
             tab.isStartPage = false
+            let target = entry.tabStore.renderer(for: tab)
             tab.currentURL = url.absoluteString
-            entry.tabStore.renderer(for: tab)?.load(url: url)
+            target?.load(url: url)
+        } else if tab.engine == .chromium {
+            // Eagerly attach a background Chromium tab so subsequent tabId
+            // commands (navigate, evaluate, snapshot) run immediately without
+            // needing to select the tab.
+            _ = entry.tabStore.renderer(for: tab)
         }
         return successResponse([
             "tabId": tab.id.uuidString,

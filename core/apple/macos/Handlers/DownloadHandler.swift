@@ -30,15 +30,22 @@ struct DownloadHandler {
             if let tabError = tabErrorResponse(from: error) { return tabError }
             return errorResponse(code: "NO_WEBVIEW", message: error.localizedDescription)
         }
-        guard let webKit = renderer as? WKWebViewRenderer else {
-            return errorResponse(code: "WEBKIT_ONLY", message: "Downloads are available with the WebKit renderer")
+        if let webKit = renderer as? WKWebViewRenderer {
+            let tabId = webKit.downloadTabId
+            let tracker = webKit.downloadStore
+            let record = await webKit.startDownload(url: url) { download in
+                tracker.track(download, tabId: tabId, origin: .agent)
+            }
+            return successResponse(["download": record.json])
         }
-        let tabId = webKit.downloadTabId
-        let tracker = webKit.downloadStore
-        let record = await webKit.startDownload(url: url) { download in
-            tracker.track(download, tabId: tabId, origin: .agent)
+        #if !KELPIE_WEBKIT_ONLY
+        if let chromium = renderer as? CEFRenderer {
+            let tracker = downloads ?? .shared
+            let record = await chromium.startDownload(url: url, store: tracker)
+            return successResponse(["download": record.json])
         }
-        return successResponse(["download": record.json])
+        #endif
+        return errorResponse(code: "NO_WEBVIEW", message: "No browser renderer is available")
     }
 
     @MainActor

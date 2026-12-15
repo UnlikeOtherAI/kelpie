@@ -22,7 +22,11 @@ extension HandlerContext {
     /// Most recent main-frame navigation error captured by the targeted renderer.
     func navigationError(windowId: String?, tabId: String?) -> String? {
         guard let renderer = try? resolveRenderer(windowId: windowId, tabId: tabId) else { return nil }
-        return (renderer as? WKWebViewRenderer)?.lastNavigationError
+        if let webKit = renderer as? WKWebViewRenderer { return webKit.lastNavigationError }
+        #if !KELPIE_WEBKIT_ONLY
+        if let chromium = renderer as? CEFRenderer { return chromium.lastNavigationError }
+        #endif
+        return nil
     }
 
     /// Legacy single-window form of `navigationError(windowId:tabId:)`.

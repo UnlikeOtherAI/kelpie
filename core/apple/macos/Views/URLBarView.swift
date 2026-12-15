@@ -5,6 +5,7 @@ struct URLBarView: View {
     @ObservedObject var appearance: BrowserChromeAppearance
     @ObservedObject var browserState: BrowserState
     let progressTabID: UUID?
+    let activeTabEngine: RendererState.Engine
     @ObservedObject var rendererState: RendererState
     @ObservedObject var viewportState: ViewportState
     @ObservedObject var aiState: AIState
@@ -113,7 +114,7 @@ struct URLBarView: View {
                         systemName: is3DActive ? "cube.fill" : "cube.transparent",
                         accessibilityID: "browser.action.snapshot3d",
                         accessibilityLabel: "3D inspector",
-                        isEnabled: rendererState.activeEngine == .webkit && !rendererState.isSwitching,
+                        isEnabled: activeTabEngine == .webkit && !rendererState.isSwitching,
                         isSelected: is3DActive,
                         accessibilityValue: is3DActive ? "On" : "Off",
                         tintColor: appearance.palette.foreground.color,
