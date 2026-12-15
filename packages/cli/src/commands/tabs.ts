@@ -20,6 +20,7 @@ export function registerTabs(program: Command): void {
   tab
     .command("new [url]")
     .description("Open a new tab")
+    .option("--engine <webkit|chromium>", "Browser engine for this tab on macOS ('webkit' or 'chromium')")
     .option("--name <label>", "Display label for the tab (max 200 characters)")
     .option("--partition <id>", "Storage partition to isolate the tab's cookies and local storage")
     .option("--ephemeral", "Keep the partition's storage in memory only (requires --partition)")

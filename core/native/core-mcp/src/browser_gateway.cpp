@@ -171,6 +171,10 @@ json BrowserGateway::Advance(json result) {
           impl_->Finish(Failure(code, false, message));
           return Next();
         }
+        if (code == "ENGINE_UNAVAILABLE") {
+          impl_->Finish(Failure(code, false, result["error"].value("message", std::string("This build or platform does not include the requested engine."))));
+          return Next();
+        }
         if (code == "NO_CERTIFICATE_WARNING") {
           impl_->Finish(Failure(code, false, result["error"].value("message", std::string("No certificate warning is currently showing."))));
           return Next();

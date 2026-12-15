@@ -85,6 +85,12 @@ describe("partition flag validation", () => {
     expect(partitionFlagError({ name: "x".repeat(201) })).toContain("--name");
     expect(partitionFlagError({ name: "x".repeat(200) })).toBeNull();
   });
+
+  it("validates --engine values", () => {
+    expect(partitionFlagError({ engine: "chromium" })).toBeNull();
+    expect(partitionFlagError({ engine: "webkit" })).toBeNull();
+    expect(partitionFlagError({ engine: "gecko" })).toContain("--engine");
+  });
 });
 
 describe("partition request body", () => {
@@ -131,17 +137,26 @@ describe("partition commands over the wire", () => {
     vi.restoreAllMocks();
   });
 
-  it("tab new carries name, partition and persistent into the body", async () => {
+  it("tab new carries engine, name, partition and persistent into the body", async () => {
     mockFetch({ success: true });
-    await run("tab", "new", "https://example.com/", "--name", "Sam (Eng Lead)", "--partition", "sam.eng-lead", "--ephemeral");
+    await run("tab", "new", "https://example.com/", "--engine", "chromium", "--name", "Sam (Eng Lead)", "--partition", "sam.eng-lead", "--ephemeral");
 
     expect(capturedUrl()).toBe("http://192.168.1.42:8420/v1/new-tab");
     expect(capturedBody()).toEqual({
       url: "https://example.com/",
+      engine: "chromium",
       name: "Sam (Eng Lead)",
       partition: "sam.eng-lead",
       persistent: false,
     });
+  });
+
+  it("tab new refuses an invalid --engine without sending a request", async () => {
+    mockFetch({ success: true });
+    await run("tab", "new", "--engine", "gecko");
+
+    expect(fetchMock()).not.toHaveBeenCalled();
+    expect(process.exitCode).toBe(1);
   });
 
   it("tab new without the new flags sends exactly what it always did", async () => {
