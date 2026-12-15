@@ -16,7 +16,7 @@ extension BrowserManagementHandler {
         let target: HandlerContext.CookieTarget
         var scopeURL = body["url"] as? String
         if wholeStore {
-            switch resolveCookieTarget(body) {
+            switch await resolveCookieTarget(body) {
             case .target(let resolved): target = resolved
             case .failure(let response): return response
             }

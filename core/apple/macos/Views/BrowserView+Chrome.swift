@@ -2,7 +2,7 @@ import SwiftUI
 
 extension BrowserView {
     var chromeUnderlap: CGFloat {
-        guard #available(macOS 26.0, *), rendererState.activeEngine == .webkit,
+        guard #available(macOS 26.0, *), tabStore.activeEngine == .webkit,
               viewportState.mode == .full, !serverState.isScriptRecording,
               tabStore.activeTab?.isStartPage != true else { return 0 }
         return BrowserChromeLayout.underlap(collapsed: isChromeCollapsed, hasBookmarks: !bookmarkStore.nodes.isEmpty)

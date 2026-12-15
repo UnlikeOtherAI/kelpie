@@ -245,13 +245,13 @@ void DeleteCookiesComplete(cef_delete_cookies_callback_t *self, int deleted) {
 
 cef_cookie_manager_t *sTestingManager = nullptr;
 
-/// A new reference to the global manager, or nullptr before CEF has initialized.
-cef_cookie_manager_t *CopyGlobalManager() {
-    if (sTestingManager != nullptr) {
+/// A new reference to the global manager or a partition's manager, or nullptr if unavailable.
+cef_cookie_manager_t *CopyCookieManager(NSString *_Nullable partition) {
+    if (partition.length == 0 && sTestingManager != nullptr) {
         sTestingManager->base.add_ref(&sTestingManager->base);
         return sTestingManager;
     }
-    return CEFBridgeIsCEFInitialized() ? cef_cookie_manager_get_global_manager(nullptr) : nullptr;
+    return CEFBridgeCopyPartitionCookieManager(partition);
 }
 
 BOOL VisitWasComplete(CEFCookieOperation *operation) {
@@ -259,9 +259,9 @@ BOOL VisitWasComplete(CEFCookieOperation *operation) {
 }
 
 /// Runs a full visit; `operation.deleteKeys` turns it into an exact delete.
-void StartVisit(CEFCookieOperation *operation) {
+void StartVisit(CEFCookieOperation *operation, NSString *_Nullable partition) {
     operation.verdict = ^BOOL(CEFCookieOperation *op) { return VisitWasComplete(op); };
-    cef_cookie_manager_t *manager = CopyGlobalManager();
+    cef_cookie_manager_t *manager = CopyCookieManager(partition);
     if (manager == nullptr || manager->visit_all_cookies == nullptr) {
         if (manager != nullptr) { manager->base.release(&manager->base); }
         [operation settle];
@@ -319,18 +319,35 @@ void CEFBridgeUseCookieManagerForTesting(cef_cookie_manager_t *manager) {
 
 @implementation CEFBridge (Cookies)
 
-+ (BOOL)isGlobalCookieStoreAvailable {
-    return sTestingManager != nullptr || CEFBridgeIsCEFInitialized();
++ (BOOL)isCookieStoreAvailableForPartition:(nullable NSString *)partition {
+    if (partition.length == 0) {
+        return sTestingManager != nullptr || CEFBridgeIsCEFInitialized();
+    }
+    cef_cookie_manager_t *manager = CEFBridgeCopyPartitionCookieManager(partition);
+    if (manager == nullptr) { return NO; }
+    manager->base.release(&manager->base);
+    return YES;
 }
 
-+ (void)visitGlobalCookiesWithCompletion:(void (^)(BOOL complete, NSArray<NSDictionary<NSString *, id> *> *cookies))completion {
++ (BOOL)isGlobalCookieStoreAvailable {
+    return [self isCookieStoreAvailableForPartition:nil];
+}
+
++ (void)visitCookiesForPartition:(nullable NSString *)partition
+                      completion:(void (^)(BOOL complete, NSArray<NSDictionary<NSString *, id> *> *cookies))completion {
     CEFCookieOperation *operation = [CEFCookieOperation new];
     void (^reply)(BOOL, NSArray<NSDictionary<NSString *, id> *> *) = [completion copy];
     operation.completion = ^(CEFCookieOperation *op, BOOL complete) { reply(complete, [op.cookies copy]); };
-    StartVisit(operation);
+    StartVisit(operation, partition);
 }
 
-+ (void)setGlobalCookie:(NSDictionary<NSString *, id> *)cookie completion:(void (^)(BOOL success))completion {
++ (void)visitGlobalCookiesWithCompletion:(void (^)(BOOL complete, NSArray<NSDictionary<NSString *, id> *> *cookies))completion {
+    [self visitCookiesForPartition:nil completion:completion];
+}
+
++ (void)setCookie:(NSDictionary<NSString *, id> *)cookie
+        partition:(nullable NSString *)partition
+       completion:(void (^)(BOOL success))completion {
     CEFCookieOperation *operation = [CEFCookieOperation new];
     void (^reply)(BOOL) = [completion copy];
     operation.completion = ^(CEFCookieOperation *, BOOL complete) { reply(complete); };
@@ -341,7 +358,7 @@ void CEFBridgeUseCookieManagerForTesting(cef_cookie_manager_t *manager) {
     NSString *path = [cookie[@"path"] isKindOfClass:[NSString class]] ? cookie[@"path"] : @"/";
     cef_cookie_same_site_t sameSite = CEF_COOKIE_SAME_SITE_UNSPECIFIED;
     BOOL secure = Flag(cookie[@"secure"]);
-    cef_cookie_manager_t *manager = CopyGlobalManager();
+    cef_cookie_manager_t *manager = CopyCookieManager(partition);
     if (name.length == 0 || domain.length <= ([domain hasPrefix:@"."] ? 1 : 0) || !SameSiteValue(cookie[@"sameSite"], &sameSite) ||
         manager == nullptr || manager->set_cookie == nullptr) {
         if (manager != nullptr) { manager->base.release(&manager->base); }
@@ -360,8 +377,13 @@ void CEFBridgeUseCookieManagerForTesting(cef_cookie_manager_t *manager) {
     manager->base.release(&manager->base);
 }
 
-+ (void)deleteGlobalCookiesMatching:(NSArray<NSDictionary<NSString *, NSString *> *> *)keys
-                         completion:(void (^)(BOOL complete, NSInteger deleted))completion {
++ (void)setGlobalCookie:(NSDictionary<NSString *, id> *)cookie completion:(void (^)(BOOL success))completion {
+    [self setCookie:cookie partition:nil completion:completion];
+}
+
++ (void)deleteCookiesMatching:(NSArray<NSDictionary<NSString *, NSString *> *> *)keys
+                    partition:(nullable NSString *)partition
+                   completion:(void (^)(BOOL complete, NSInteger deleted))completion {
     CEFCookieOperation *operation = [CEFCookieOperation new];
     NSMutableSet<NSString *> *wanted = [NSMutableSet setWithCapacity:keys.count];
     for (NSDictionary<NSString *, NSString *> *key in keys) {
@@ -373,15 +395,21 @@ void CEFBridgeUseCookieManagerForTesting(cef_cookie_manager_t *manager) {
     operation.deleteKeys = wanted;
     void (^reply)(BOOL, NSInteger) = [completion copy];
     operation.completion = ^(CEFCookieOperation *op, BOOL complete) { reply(complete, op.count); };
-    StartVisit(operation);
+    StartVisit(operation, partition);
 }
 
-+ (void)deleteAllGlobalCookiesWithCompletion:(void (^)(BOOL success, NSInteger deleted))completion {
++ (void)deleteGlobalCookiesMatching:(NSArray<NSDictionary<NSString *, NSString *> *> *)keys
+                         completion:(void (^)(BOOL complete, NSInteger deleted))completion {
+    [self deleteCookiesMatching:keys partition:nil completion:completion];
+}
+
++ (void)deleteAllCookiesForPartition:(nullable NSString *)partition
+                          completion:(void (^)(BOOL success, NSInteger deleted))completion {
     CEFCookieOperation *operation = [CEFCookieOperation new];
     void (^reply)(BOOL, NSInteger) = [completion copy];
     operation.completion = ^(CEFCookieOperation *op, BOOL complete) { reply(complete, op.count); };
     operation.verdict = ^BOOL(CEFCookieOperation *op) { return op.succeeded; };
-    cef_cookie_manager_t *manager = CopyGlobalManager();
+    cef_cookie_manager_t *manager = CopyCookieManager(partition);
     if (manager == nullptr || manager->delete_cookies == nullptr) {
         if (manager != nullptr) { manager->base.release(&manager->base); }
         [operation settle];
@@ -392,6 +420,10 @@ void CEFBridgeUseCookieManagerForTesting(cef_cookie_manager_t *manager) {
     callback->api.on_complete = DeleteCookiesComplete;
     operation.accepted = manager->delete_cookies(manager, nullptr, nullptr, &callback->api) != 0;
     manager->base.release(&manager->base);
+}
+
++ (void)deleteAllGlobalCookiesWithCompletion:(void (^)(BOOL success, NSInteger deleted))completion {
+    [self deleteAllCookiesForPartition:nil completion:completion];
 }
 
 @end

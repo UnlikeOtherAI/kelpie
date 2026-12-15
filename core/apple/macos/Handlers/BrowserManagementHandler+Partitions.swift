@@ -11,13 +11,11 @@ extension BrowserManagementHandler {
 
     @MainActor
     func getPartitions() async -> [String: Any] {
-        if let unsupported = chromiumUnsupportedIfActive() { return unsupported }
-        return successResponse(["partitions": PartitionRegistry.shared.listing()])
+        successResponse(["partitions": PartitionRegistry.shared.listing()])
     }
 
     @MainActor
     func deletePartition(_ body: [String: Any]) async -> [String: Any] {
-        if let unsupported = chromiumUnsupportedIfActive() { return unsupported }
         guard let id = body["id"] as? String else {
             return errorResponse(code: "MISSING_PARAM", message: "id (partition string) required")
         }

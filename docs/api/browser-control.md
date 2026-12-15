@@ -34,9 +34,11 @@ the socket used.
 
 ## Requests
 
-Start with `tabs.list` or `tabs.new {url?}`. Choose `tabId` explicitly for each
-page operation. Direct native control opens the tab in the background. Use
-`tabs.select` only when the person asks to show a tab.
+Start with `tabs.list` or `tabs.new {url?, engine?}`. Choose `tabId` explicitly for each
+page operation. Direct native control opens the tab in the background without stealing focus.
+On macOS, `engine` (`"webkit"` or `"chromium"`) picks that tab's renderer independently so an
+agent can launch and control background Chromium tabs while the person stays on WebKit tabs
+(or vice versa). Use `tabs.select` only when the person asks to show a tab.
 On macOS, `tabs.list` and the `kelpie_get_tabs` extension report
 `rendererVisibility` per tab. `tab.screenshot` and the native screenshot
 extensions return `RENDERER_HIDDEN` without an image when the renderer is
@@ -110,10 +112,10 @@ configuration retains its separate protected key path. Device handlers still
 validate semantic constraints such as partition identities and endpoint URLs.
 Generation refuses unsupported JSON Schema keywords; native tests cover every
 registered extension and forwarded argument shape. `get-links` is a read-only
-macOS WebKit/Chromium extension returning up to 200 href/text pairs. macOS WebKit
-also advertises `kelpie_download` (save a URL through the tab's own session) and
+macOS WebKit/Chromium extension returning up to 200 href/text pairs. macOS (both WebKit
+and Chromium) also advertises `kelpie_download` (save a URL through the tab's own session) and
 read-only `kelpie_get_downloads` (state, local path, size and SHA-256 of page- and
-agent-started downloads); see [downloads](browser.md#downloads-macos-webkit).
+agent-started downloads); see [downloads](browser.md#downloads-macos).
 The browser-control v1 core is unchanged; downloads are extensions.
 
 The Linux fallback advertises only its actual metadata/legacy capabilities. Its

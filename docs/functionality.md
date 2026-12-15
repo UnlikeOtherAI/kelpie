@@ -245,7 +245,7 @@ When a site presents a self-signed, expired, or hostname-mismatched TLS certific
 
 ## Renderer Switching (macOS)
 
-Switch between Safari (WebKit) and Chrome (Chromium/CEF) rendering engines at runtime. Available via the UI segmented control and the `set-renderer` / `get-renderer` HTTP endpoints. Cookies are migrated automatically when switching to preserve login sessions.
+Switch between Safari (WebKit) and Chrome (Chromium/CEF) rendering engines at runtime, either per tab or across a window. Each tab owns its engine (`webkit` or `chromium`), so WebKit and Chromium tabs can stay open simultaneously in the same window. MCP and HTTP callers can open a background Chromium tab (`tabs.new` / `new-tab` with `engine: "chromium"`) and drive it via `tabId` (navigation, snapshots, DOM/JS evaluation, interaction, console/network diagnostics, storage partitions, and agent downloads) without switching the person's active tab or stealing keyboard focus. The URL bar segmented control reflects and switches the active tab's engine without disturbing other tabs; `set-renderer` accepts an optional `tabId` to switch a single tab or omits `tabId` to switch the default engine and open tabs. Cookies are migrated automatically when switching to preserve login sessions.
 
 The current native app exposes WebKit and Chromium. The optional Gecko helper staging script does not provide a callable renderer or control capability.
 

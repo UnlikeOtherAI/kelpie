@@ -21,7 +21,7 @@ const request = <M extends string, S extends z.ZodType>(method: M, params: S) =>
 const empty = z.object({}).strict().default({});
 export const BrowserControlRequestSchema = z.discriminatedUnion("method", [
   request("capabilities", empty), request("documentation", empty), request("tabs.list", empty),
-  request("tabs.new", z.object({ url: z.string().max(8192).optional() }).strict().default({})),
+  request("tabs.new", z.object({ url: z.string().max(8192).optional(), engine: z.enum(["webkit", "chromium"]).optional() }).strict().default({})),
   request("tabs.close", empty), request("tabs.select", empty),
   request("tab.goto", z.object({ url: z.string().min(1).max(8192), timeoutMs }).strict()),
   request("tab.back", z.object({ timeoutMs }).strict().default({})),
@@ -49,7 +49,7 @@ export const BrowserControlRequestSchema = z.discriminatedUnion("method", [
 ]);
 export type BrowserControlRequest = z.infer<typeof BrowserControlRequestSchema>;
 export type BrowserControlMethod = BrowserControlRequest["method"];
-export interface BrowserTabInfo { id: string; url?: string; title?: string }
+export interface BrowserTabInfo { id: string; url?: string; title?: string; engine?: "webkit" | "chromium" }
 export interface BrowserElement { ref: string; role: string; name: string }
 export interface BrowserSnapshot { url: string; title: string; text: string; truncated: boolean; elements?: BrowserElement[] }
 export interface BrowserImage { type: "image"; mimeType: "image/png" | "image/jpeg" | "image/webp"; data: string }

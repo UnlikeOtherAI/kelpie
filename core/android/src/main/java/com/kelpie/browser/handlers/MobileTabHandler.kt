@@ -71,6 +71,15 @@ class MobileTabHandler(
     }
 
     private fun newTab(body: Map<String, Any?>): Map<String, Any?> {
+        if (body.containsKey("engine") && body["engine"] != null) {
+            val engine = body["engine"] as? String
+            if (engine != "webkit" && engine != "chromium") {
+                return errorResponse("INVALID_PARAM", "engine must be webkit or chromium")
+            }
+            if (engine != "chromium") {
+                return errorResponse("ENGINE_UNAVAILABLE", "This platform only supports the chromium engine")
+            }
+        }
         val tabStore = ctx.tabStore ?: return errorResponse("NO_TAB_STORE", "Tab store not available")
         val url = body["url"] as? String
         val tab =

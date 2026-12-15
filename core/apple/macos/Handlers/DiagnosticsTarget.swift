@@ -4,7 +4,7 @@ extension HandlerContext {
     func diagnosticTarget(_ body: [String: Any]) throws -> DiagnosticTarget {
         let tabId = Self.tabId(from: body)
         let windowId = Self.windowId(from: body)
-        if activeEngineIsChromium, let tabId, tabId != "chromium" {
+        if activeEngineIsChromium && !targetsRegisteredTabs, let tabId, tabId != "chromium" {
             throw DiagnosticError.tabNotFound(tabId)
         }
         let selected = tabStore(windowId: windowId, tabId: tabId)?.activeTab?.id.uuidString

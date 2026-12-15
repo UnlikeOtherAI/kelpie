@@ -15,22 +15,43 @@ NS_ASSUME_NONNULL_BEGIN
 /// and `expires` (Unix seconds as a double; absent for a session cookie).
 @interface CEFBridge (Cookies)
 
+/// YES once CEF has initialized (and, when `partition` is non-nil, its context exists).
++ (BOOL)isCookieStoreAvailableForPartition:(nullable NSString *)partition;
+
 /// YES once CEF has initialized. Before that the global store cannot be reached.
 + (BOOL)isGlobalCookieStoreAvailable;
+
+/// Visits every cookie in the global store or a named partition's store.
++ (void)visitCookiesForPartition:(nullable NSString *)partition
+                      completion:(void (^)(BOOL complete, NSArray<NSDictionary<NSString *, id> *> *cookies))completion;
 
 /// Visits every cookie. `complete` is YES only when CEF finished the visit; a refused
 /// visit or a timeout reports NO with whatever was seen, never an invented empty store.
 + (void)visitGlobalCookiesWithCompletion:(void (^)(BOOL complete, NSArray<NSDictionary<NSString *, id> *> *cookies))completion;
 
+/// Sets one cookie in the global store or a named partition's store.
++ (void)setCookie:(NSDictionary<NSString *, id> *)cookie
+        partition:(nullable NSString *)partition
+       completion:(void (^)(BOOL success))completion;
+
 /// Sets one cookie through `SetCookie` with its exact attributes.
 + (void)setGlobalCookie:(NSDictionary<NSString *, id> *)cookie
              completion:(void (^)(BOOL success))completion;
+
+/// Deletes matching cookies in the global store or a named partition's store.
++ (void)deleteCookiesMatching:(NSArray<NSDictionary<NSString *, NSString *> *> *)keys
+                    partition:(nullable NSString *)partition
+                   completion:(void (^)(BOOL complete, NSInteger deleted))completion;
 
 /// Deletes every cookie whose domain (ignoring case), path and name equal one of `keys`
 /// (dictionaries with `domain`, `path` and `name`) in one visit. `complete` is YES only
 /// when CEF finished that visit.
 + (void)deleteGlobalCookiesMatching:(NSArray<NSDictionary<NSString *, NSString *> *> *)keys
                          completion:(void (^)(BOOL complete, NSInteger deleted))completion;
+
+/// Deletes every cookie in the global store or a named partition's store.
++ (void)deleteAllCookiesForPartition:(nullable NSString *)partition
+                          completion:(void (^)(BOOL success, NSInteger deleted))completion;
 
 /// Deletes every cookie in the store.
 + (void)deleteAllGlobalCookiesWithCompletion:(void (^)(BOOL success, NSInteger deleted))completion;

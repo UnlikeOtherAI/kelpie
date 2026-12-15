@@ -11,6 +11,7 @@ import WebKit
 /// have to reach the HTTP response, not a tab constructor.
 struct TabSpec {
     var selectOnCreate = true
+    var engine: RendererState.Engine?
     var name: String?
     var partition: String?
     var persistent = true
@@ -23,11 +24,12 @@ struct TabSpec {
 @MainActor
 final class Tab: ObservableObject, Identifiable {
     let id = UUID()
-    let renderer: WKWebViewRenderer
+    var renderer: WKWebViewRenderer
     let chatSession: AIChatSession
     #if !KELPIE_WEBKIT_ONLY
     var chromiumRenderer: CEFRenderer?
     #endif
+    @Published var engine: RendererState.Engine
 
     /// Storage container this tab is bound to; `nil` means the shared default
     /// store. Immutable: a tab cannot change identity mid-life, and a partition
@@ -62,7 +64,8 @@ final class Tab: ObservableObject, Identifiable {
     private var lastHistoryTitle: String = ""
     private var lastObservedHistoryClearGeneration = HistoryStore.shared.clearGeneration
 
-    init(spec: TabSpec = TabSpec()) {
+    init(spec: TabSpec = TabSpec(), defaultEngine: RendererState.Engine = .webkit) {
+        self.engine = spec.engine ?? defaultEngine
         self.name = spec.name
         self.partition = spec.partition
         self.persistent = spec.persistent
@@ -116,16 +119,21 @@ final class Tab: ObservableObject, Identifiable {
 final class TabStore: ObservableObject {
     @Published private(set) var tabs: [Tab] = []
     @Published private(set) var activeTabID: UUID?
+    /// Default engine for new tabs that do not specify an explicit `engine`.
     private(set) var engine: RendererState.Engine = .webkit
     private(set) var isClosed = false
+    /// Live AppKit view hosting this window's renderers, used to attach background
+    /// Chromium tabs even while the active tab is WebKit or showing the Start Page.
+    weak var rendererContainer: NSView?
 
     var activeTab: Tab? { tabs.first { $0.id == activeTabID } }
+    var activeEngine: RendererState.Engine { activeTab?.engine ?? engine }
     var activeRenderer: (any RendererEngine)? { activeTab.flatMap(renderer(for:)) }
     var isActiveSurfaceVisible: Bool {
         guard let tab = activeTab, !tab.isStartPage else { return false }
         #if !KELPIE_WEBKIT_ONLY
         // A listing must not create a renderer just to check its visibility.
-        if engine == .chromium { return tab.chromiumRenderer?.isSurfaceVisible == true }
+        if tab.engine == .chromium { return tab.chromiumRenderer?.isSurfaceVisible == true }
         #endif
         return tab.renderer.isSurfaceVisible
     }
@@ -157,7 +165,7 @@ final class TabStore: ObservableObject {
             return
         }
 
-        let initial = Tab()
+        let initial = Tab(defaultEngine: engine)
         bind(initial)
         tabs = [initial]
         activeTabID = initial.id
@@ -166,6 +174,7 @@ final class TabStore: ObservableObject {
     /// An isolated renderer harness owns in-memory tabs without touching the
     /// person's browser session or history.
     init(isolatedTab: Tab, tabHost: TabStore? = nil) {
+        self.engine = isolatedTab.engine
         sessionPersistence = false
         self.tabHost = tabHost
         bind(isolatedTab)
@@ -179,21 +188,40 @@ final class TabStore: ObservableObject {
     /// store would fork the identity behind a familiar name).
     private func restore(_ record: SessionStore.TabRecord) -> Tab? {
         guard let url = URL(string: record.url) else { return nil }
-        var spec = TabSpec(name: record.name)
+        let savedEngine = record.engine.flatMap(RendererState.Engine.init(rawValue:))
+        let tabEngine = savedEngine.flatMap { RendererState.Engine.allCases.contains($0) ? $0 : nil } ?? engine
+        var spec = TabSpec(engine: tabEngine, name: record.name)
         if let partition = record.partition {
-            guard record.persistent, let resolved = PartitionRegistry.shared.rebind(id: partition) else {
-                print("[TabStore] dropping restored tab for unavailable partition \"\(partition)\"")
+            guard record.persistent else {
+                print("[TabStore] dropping non-persistent restored tab for partition \"\(partition)\"")
                 return nil
             }
-            spec.partition = resolved.id
-            spec.persistent = resolved.persistent
-            spec.dataStore = resolved.dataStore
+            if tabEngine == .webkit {
+                guard let resolved = PartitionRegistry.shared.rebind(id: partition) else {
+                    print("[TabStore] dropping restored tab for unavailable partition \"\(partition)\"")
+                    return nil
+                }
+                spec.partition = resolved.id
+                spec.persistent = resolved.persistent
+                spec.dataStore = resolved.dataStore
+            } else {
+                #if !KELPIE_WEBKIT_ONLY
+                guard PartitionRegistry.shared.hasChromiumPartition(id: partition) else {
+                    print("[TabStore] dropping restored Chromium tab for unavailable partition \"\(partition)\"")
+                    return nil
+                }
+                spec.partition = partition
+                spec.persistent = true
+                #else
+                return nil
+                #endif
+            }
         }
-        let tab = Tab(spec: spec)
+        let tab = Tab(spec: spec, defaultEngine: tabEngine)
         tab.isStartPage = false
         tab.currentURL = url.absoluteString
         bind(tab)
-        if engine == .webkit { tab.renderer.load(url: url) }
+        if tab.engine == .webkit { tab.renderer.load(url: url) }
         return tab
     }
 
@@ -203,7 +231,7 @@ final class TabStore: ObservableObject {
             NessieConnection.shared.personChangedTab()
             activeRenderer?.willDeactivate()
         }
-        let tab = Tab(spec: spec)
+        let tab = Tab(spec: spec, defaultEngine: engine)
         bind(tab)
         tabs.append(tab)
         if spec.selectOnCreate { activeTabID = tab.id }
@@ -217,7 +245,7 @@ final class TabStore: ObservableObject {
 
         if tabs.count == 1 {
             unbind(tabs[0])
-            let replacement = Tab()
+            let replacement = Tab(defaultEngine: engine)
             bind(replacement)
             tabs = [replacement]
             activeTabID = replacement.id
@@ -249,8 +277,8 @@ final class TabStore: ObservableObject {
     /// single state callback, so whoever installs it (this store, or a window
     /// adopting the tab) must route through here.
     func rendererStateChanged(_ tab: Tab, from renderer: any RendererEngine) {
-        guard renderer.engineName == engine.rawValue else { return }
-        if engine == .chromium, tab.isStartPage { return }
+        guard renderer.engineName == tab.engine.rawValue else { return }
+        if tab.engine == .chromium, tab.isStartPage { return }
         let rawTitle = renderer.currentTitle
         let warning = renderer.certificateWarning
         let nextURL = warning?.url ?? renderer.currentURL?.absoluteString ?? ""
@@ -267,7 +295,7 @@ final class TabStore: ObservableObject {
 
     private func bind(_ tab: Tab) {
         tab.renderer.onOpenWindow = { [weak self, weak tab] configuration, features in
-            guard let self, let tab, self.engine == .webkit else { return nil }
+            guard let self, let tab, tab.engine == .webkit else { return nil }
             switch WebKitWindowPolicy.placement(for: features) {
             case .popup:
                 if tab !== self.activeTab {
@@ -297,9 +325,9 @@ final class TabStore: ObservableObject {
     /// the request into the returned view and keeps the opener relationship it
     /// chose (none for `noopener`).
     private func openPageTab(from opener: Tab, configuration: WKWebViewConfiguration, select: Bool) -> WKWebView? {
-        guard !isClosed, engine == .webkit else { return nil }
+        guard !isClosed, opener.engine == .webkit else { return nil }
         let renderer = WKWebViewRenderer(configuration: configuration)
-        let spec = TabSpec(selectOnCreate: select, partition: opener.partition, persistent: opener.persistent, pageRenderer: renderer)
+        let spec = TabSpec(selectOnCreate: select, engine: .webkit, partition: opener.partition, persistent: opener.persistent, pageRenderer: renderer)
         let callbacks = WindowRegistry.shared.entry(hosting: self)?.callbacks
         let tab = callbacks?.onNewTab(spec) ?? addTab(spec: spec)
         let tabID = tab.id
@@ -313,12 +341,13 @@ final class TabStore: ObservableObject {
     /// Chromium cannot hand its new-window context to a tab, so a clicked
     /// new-window link is replayed as a selected tab for its URL.
     private func openChromiumTab(_ url: URL, from opener: Tab) {
-        guard !isClosed, engine == .chromium else { return }
-        let spec = TabSpec(selectOnCreate: opener === activeTab, partition: opener.partition, persistent: opener.persistent)
+        guard !isClosed, opener.engine == .chromium else { return }
+        let spec = TabSpec(selectOnCreate: opener === activeTab, engine: .chromium, partition: opener.partition, persistent: opener.persistent)
         let tab = WindowRegistry.shared.entry(hosting: self)?.callbacks?.onNewTab(spec) ?? addTab(spec: spec)
         tab.isStartPage = false
+        let target = renderer(for: tab)
         tab.currentURL = url.absoluteString
-        renderer(for: tab)?.load(url: url)
+        target?.load(url: url)
     }
 
     private func openPopup(for opener: Tab, configuration: WKWebViewConfiguration, features: WKWindowFeatures) -> WKWebView {
@@ -336,7 +365,7 @@ final class TabStore: ObservableObject {
     /// Start page screenshots come from the person's own session only, never
     /// from an isolated renderer harness.
     private func capturePreviewIfSettled(_ tab: Tab) {
-        guard sessionPersistence, engine == .webkit else { return }
+        guard sessionPersistence, tab.engine == .webkit else { return }
         SitePreviewCapturer.shared.tabChanged(tab) { [weak self, weak tab] in
             guard let self, let tab else { return false }
             return self.activeTabID == tab.id
@@ -380,14 +409,27 @@ final class TabStore: ObservableObject {
         SessionStore.save(tabs: tabs, activeID: activeTabID)
     }
 
+    #if !KELPIE_WEBKIT_ONLY
+    private func chromiumHostContainer() -> NSView? {
+        if let container = rendererContainer, container.window != nil { return container }
+        if let host = activeTab?.chromiumRenderer?.containerView.superview, host.window != nil { return host }
+        if let host = activeTab?.renderer.makeView().superview, host.window != nil { return host }
+        return rendererContainer ?? activeTab?.chromiumRenderer?.containerView.superview ?? activeTab?.renderer.makeView().superview
+    }
+    #endif
+
     func renderer(for tab: Tab) -> (any RendererEngine)? {
-        if engine == .webkit { return tab.renderer }
+        if tab.engine == .webkit { return tab.renderer }
         #if !KELPIE_WEBKIT_ONLY
-        guard tab.partition == nil else { return nil }
-        if let chromium = tab.chromiumRenderer { return chromium }
-        let chromium = CEFRenderer(tabID: tab.id)
+        if let chromium = tab.chromiumRenderer {
+            if tab !== activeTab, chromium.containerView.superview == nil, let host = chromiumHostContainer() {
+                chromium.attachInBackground(to: host)
+            }
+            return chromium
+        }
+        let chromium = CEFRenderer(tabID: tab.id, partition: tab.partition)
         tab.chromiumRenderer = chromium
-        if tab !== activeTab, let host = activeTab?.chromiumRenderer?.containerView.superview {
+        if tab !== activeTab, let host = chromiumHostContainer() {
             chromium.attachInBackground(to: host)
         }
         chromium.onStateChange = { [weak self, weak tab, weak chromium] in
@@ -407,22 +449,45 @@ final class TabStore: ObservableObject {
         #endif
     }
 
-    /// Reuse each tab's browser when it already holds the same URL. A Chromium
-    /// tab which has never been shown stays lazy until its surface is selected.
-    func selectEngine(_ engine: RendererState.Engine) {
-        guard engine != self.engine else { return }
-        activeRenderer?.willDeactivate()
-        for tab in tabs { closePopups(for: tab.id) }
+    /// Updates the default engine for new tabs in this store without altering existing tabs.
+    func setDefaultEngine(_ engine: RendererState.Engine) {
         self.engine = engine
-        for tab in tabs where !tab.isStartPage {
-            guard !tab.currentURL.isEmpty, let url = URL(string: tab.currentURL) else { continue }
-            let target: (any RendererEngine)?
-            #if !KELPIE_WEBKIT_ONLY
-            target = engine == .webkit ? tab.renderer : tab.chromiumRenderer
-            #else
-            target = tab.renderer
-            #endif
-            if let target, target.currentURL != url { target.load(url: url) }
+    }
+
+    /// Switches one tab's engine without touching other tabs in the window.
+    func setEngine(_ targetEngine: RendererState.Engine, for tab: Tab) {
+        guard tab.engine != targetEngine else { return }
+        if tab === activeTab { activeRenderer?.willDeactivate() }
+        closePopups(for: tab.id)
+        tab.engine = targetEngine
+        syncTabURLAfterEngineChange(tab)
+        persistSession()
+    }
+
+    /// Switches the store's default engine and every open tab. A Chromium tab
+    /// which has never been shown stays lazy until its surface is selected.
+    func selectEngine(_ engine: RendererState.Engine) {
+        let changingDefault = engine != self.engine
+        let tabsToChange = tabs.filter { $0.engine != engine }
+        guard changingDefault || !tabsToChange.isEmpty else { return }
+        activeRenderer?.willDeactivate()
+        self.engine = engine
+        for tab in tabsToChange {
+            closePopups(for: tab.id)
+            tab.engine = engine
+            syncTabURLAfterEngineChange(tab)
         }
+        persistSession()
+    }
+
+    private func syncTabURLAfterEngineChange(_ tab: Tab) {
+        guard !tab.isStartPage, !tab.currentURL.isEmpty, let url = URL(string: tab.currentURL) else { return }
+        let target: (any RendererEngine)?
+        #if !KELPIE_WEBKIT_ONLY
+        target = tab.engine == .webkit ? tab.renderer : tab.chromiumRenderer
+        #else
+        target = tab.renderer
+        #endif
+        if let target, target.currentURL != url { target.load(url: url) }
     }
 }

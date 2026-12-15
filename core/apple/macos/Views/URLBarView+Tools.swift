@@ -75,7 +75,7 @@ extension URLBarView {
 
     @ViewBuilder
     var scaleControl: some View {
-        let scaleSupported = rendererState.activeEngine != .chromium
+        let scaleSupported = activeTabEngine != .chromium
         HStack(spacing: 0) {
             Text("−")
                 .font(.system(size: 17, weight: .medium))
@@ -140,7 +140,7 @@ extension URLBarView {
                     iconSize: 16
                 )
             ],
-            selectedID: rendererState.activeEngine.rawValue,
+            selectedID: activeTabEngine.rawValue,
             accessibilityID: "browser.renderer.switch",
             isEnabled: !rendererState.isSwitching,
             onSelect: { selectedID in

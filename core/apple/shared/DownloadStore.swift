@@ -168,12 +168,58 @@ final class DownloadStore: NSObject, ObservableObject, WKDownloadDelegate {
     }
 
     #if os(macOS)
-    func beginChromium(id: String, url: String, suggestedName: String) -> URL? {
-        records.append(Record(id: id, url: url, tabId: nil, origin: .page, startedAt: Date()))
+    private struct ChromiumDownloadWaiter {
+        let token: UUID
+        let url: String
+        let tabId: String?
+        let continuation: CheckedContinuation<Record?, Never>
+    }
+
+    private var pendingChromiumWaiters: [ChromiumDownloadWaiter] = []
+
+    func beginChromium(
+        id: String,
+        url: String,
+        suggestedName: String,
+        tabId: String? = nil,
+        mimeType: String? = nil,
+        origin: Origin = .page
+    ) -> URL? {
+        records.append(Record(id: id, url: url, tabId: tabId, origin: origin, startedAt: Date()))
         trimFinished()
-        let file = destination(id: id, suggestedName: suggestedName, mimeType: nil, expectedLength: -1)
+        let file = destination(id: id, suggestedName: suggestedName, mimeType: mimeType, expectedLength: -1)
         if file == nil { finish(id, failure: record(id: id)?.error ?? "Cannot save download") }
+        if let created = record(id: id),
+           let waiterIndex = pendingChromiumWaiters.firstIndex(where: {
+               ($0.tabId == nil || $0.tabId == tabId) && ($0.url == url || origin == .agent)
+           }) {
+            let waiter = pendingChromiumWaiters.remove(at: waiterIndex)
+            waiter.continuation.resume(returning: created)
+        }
         return file
+    }
+
+    func awaitChromiumStart(url: String, tabId: String?, trigger: () -> Void) async -> Record {
+        let token = UUID()
+        let matched: Record? = await withCheckedContinuation { continuation in
+            pendingChromiumWaiters.append(
+                ChromiumDownloadWaiter(token: token, url: url, tabId: tabId, continuation: continuation)
+            )
+            trigger()
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                guard let self,
+                      let index = self.pendingChromiumWaiters.firstIndex(where: { $0.token == token }) else { return }
+                let expired = self.pendingChromiumWaiters.remove(at: index)
+                expired.continuation.resume(returning: nil)
+            }
+        }
+        if let matched { return matched }
+        let record = Record(id: UUID().uuidString, url: url, tabId: tabId, origin: .agent, startedAt: Date())
+        records.append(record)
+        finish(record.id, failure: "Download did not start within 3 seconds")
+        trimFinished()
+        return self.record(id: record.id) ?? record
     }
 
     func updateChromium(id: String, received: Int64, total: Int64, complete: Bool, interrupted: Bool) {

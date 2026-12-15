@@ -14,6 +14,7 @@ enum SessionStore {
         var partition: String?
         var persistent = true
         var isActive = false
+        var engine: String?
     }
 
     private static let tabsKey = "sessionTabs"
@@ -37,7 +38,8 @@ enum SessionStore {
                 name: tab.name,
                 partition: tab.partition,
                 persistent: tab.persistent,
-                isActive: tab.id == activeID
+                isActive: tab.id == activeID,
+                engine: tab.engine.rawValue
             )
         }
         guard let data = try? JSONEncoder().encode(records) else {
