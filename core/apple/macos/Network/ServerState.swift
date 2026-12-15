@@ -239,6 +239,16 @@ final class ServerState: ObservableObject {
         rendererState.isSwitching = true
         defer { rendererState.isSwitching = false }
 
+        // Creating the first Chromium renderer opens its global cookie manager.
+        // Copying before that point would silently miss every WebKit cookie.
+        let incoming = renderer(for: engine)
+        #if !KELPIE_WEBKIT_ONLY
+        guard engine != .chromium || CEFGlobalCookies.isAvailable else {
+            showShellToast("Chromium could not start. Your tabs are still in WebKit.")
+            return
+        }
+        #endif
+
         // Stop any background activity on the outgoing renderer before async work
         // so its tasks don't interleave with CEF's main-thread RunLoop source.
         handlerContext.renderer?.willDeactivate()
@@ -249,7 +259,7 @@ final class ServerState: ObservableObject {
         await handlerContext.defaultCookies.switchEngine(to: engine == .chromium ? .chromium : .webkit)
         let entries = WindowRegistry.shared.allEntriesIncludingDetached()
         for entry in entries { entry.tabStore.selectEngine(engine) }
-        handlerContext.renderer = renderer(for: engine)
+        handlerContext.renderer = incoming
         handlerContext.activeEngineIsChromium = (engine == .chromium)
         await handlerContext.cookieSync?.rendererDidSwitch()
 

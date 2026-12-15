@@ -120,6 +120,11 @@ extension BrowserManagementHandler {
                 code: "INVALID_PARTITION",
                 message: "Invalid partition \"\(id)\": \(reason.message)"
             )
+        case .lifetimeMismatch:
+            return errorResponse(
+                code: "INVALID_PARAMS",
+                message: "This partition already has a different lifetime. Omit persistent to join it or use another name."
+            )
         case .deleting:
             return errorResponse(
                 code: "PARTITION_DELETING",

@@ -11,6 +11,7 @@ import { print } from "../output/formatter.js";
 export interface PartitionTabOptions {
   name?: string;
   partition?: string;
+  persistent?: boolean;
   ephemeral?: boolean;
   nonPersistent?: boolean;
 }
@@ -27,6 +28,8 @@ export function partitionFlagError(opts: PartitionTabOptions): string | null {
   if (opts.name !== undefined && opts.name.length > MAX_TAB_NAME_LENGTH) {
     return `--name must be at most ${String(MAX_TAB_NAME_LENGTH)} characters`;
   }
+  if (opts.persistent && ephemeral) return "Choose either --persistent or --ephemeral";
+  if (opts.persistent && opts.partition === undefined) return "--persistent requires --partition";
   if (ephemeral && opts.partition === undefined) {
     return "--ephemeral requires --partition: only a named partition can be made non-persistent";
   }
@@ -37,14 +40,12 @@ export function partitionFlagError(opts: PartitionTabOptions): string | null {
   return null;
 }
 
-/**
- * Body fields for `new-tab`. `persistent` is only sent when explicitly turned
- * off, keeping the request byte-identical to today's for existing callers.
- */
+/** Leave the lifetime to the device unless the caller chooses one explicitly. */
 export function partitionTabBody(opts: PartitionTabOptions): Record<string, unknown> {
   const body: Record<string, unknown> = {};
   if (opts.name !== undefined) body.name = opts.name;
   if (opts.partition !== undefined) body.partition = opts.partition;
+  if (opts.persistent) body.persistent = true;
   if (opts.ephemeral === true || opts.nonPersistent === true) body.persistent = false;
   return body;
 }

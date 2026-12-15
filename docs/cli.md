@@ -689,90 +689,58 @@ The JSON response includes `tabId` for the created tab; `tab.id` contains the sa
 | Flag | Meaning |
 |---|---|
 | `--name <label>` | Display label for the tab, at most 200 characters. Shown in the tab bar instead of the page title and returned by `kelpie tabs`. |
-| `--partition <id>` | Bind the tab to an isolated storage container. |
-| `--ephemeral` | Keep the partition's storage in memory only. Requires `--partition`. |
-| `--non-persistent` | Alias for `--ephemeral`. |
+| `--partition <id>` | Isolate cookies and local storage from the shared session. |
+| `--persistent` | Keep the named partition after its last tab closes. |
+| `--ephemeral` | Request memory-only storage. Alias `--non-persistent`. |
+
+Ordinary tabs share a session. Use the same partition name to share a separate
+login between tabs. Both lifetime flags require `--partition` and are mutually exclusive.
 
 ```bash
-kelpie tab new "https://admin.example.com" --name "Sam (Engineering Lead)" --partition sam.eng-lead
+kelpie tab new "https://admin.example.com" --partition saved --persistent
 kelpie tab new "https://admin.example.com" --partition throwaway --ephemeral
 ```
 
-Storage partitions give one device several independent logins on the same
-origin. Tabs created with the same `--partition` string share cookies and
-local storage; tabs with different strings are fully isolated from each other
-and from the default container. Omitting `--partition` leaves the tab in the
-shared default container, exactly as before.
+- On macOS WebKit, a new partition defaults to temporary. Closing its last tab
+  across all windows discards its session. Omit the lifetime to join an open or
+  saved profile. A conflicting lifetime returns `INVALID_PARAMS`. macOS Chromium
+  returns `PARTITION_UNSUPPORTED` for isolated tabs. Switch with `kelpie renderer set webkit`.
+- On Windows and Linux, new partitions default to persistent. Windows stores
+  them under `<profile>/cache/partition-<id>` and restores them on restart.
+- iOS 17+ and Android WebViews with multiple profiles support persistent partitions only.
 
-Named persistent partitions also work on iOS 17+ and Android WebViews with
-multiple-profile support. Mobile rejects `--ephemeral` and `--non-persistent`
-before creating a tab. Partition deletion accepts listed `orphan:` IDs for cleanup.
-
-Partition identifiers are 1-128 characters drawn from `[A-Za-z0-9._-]`, must
-contain at least one letter or digit, and must not be `.`, `..`, `default`
-(case-insensitive) or start with `ephemeral-`. The CLI rejects a bad value
-before sending the request; the device validates independently.
-
-**Isolation is not parallelism.** Twelve partitions give you twelve
-independent identities on one device, driven one command at a time — requests
-still serialise on the app's main thread.
-
-Supported on macOS with the WebKit engine and on Windows and Linux with the Chromium
-(CEF) engine. On the macOS Chromium engine the request fails with
-`PARTITION_UNSUPPORTED` and `reason: "chromium-engine"`; switch back with
-`kelpie renderer set webkit`. iOS and Android do not support partitions
-yet and answer with `reason: "platform-single-tab"`.
-
-On Windows a persistent partition is stored under
-`<profile>/cache/partition-<id>` and is rebound when the session is restored,
-so its logins survive a restart.
+Names must use 1–128 characters from `[A-Za-z0-9._-]` and contain a letter or digit.
+`default` (any case) and the `ephemeral-` prefix are reserved. Requests run serially
+on one device, even across partitions.
 
 ---
 
 ## Partition Commands
 
 ### `kelpie partitions`
-List storage partitions and how many tabs each holds.
+List each partition's ID, open tab count and persistence. Temporary partitions
+appear while open. macOS WebKit and Windows Chromium omit `sizeBytes`.
 
 ```bash
 kelpie partitions --device "My Mac"
 ```
 
-```json
-{
-  "success": true,
-  "partitions": [
-    {"id": "sam.eng-lead", "tabCount": 2, "persistent": true},
-    {"id": "morgan.product", "tabCount": 1, "persistent": false}
-  ]
-}
-```
-
-Non-persistent partitions are listed too — they live as long as their tabs do.
-`sizeBytes` is included only where the engine can report it cheaply; neither
-macOS WebKit nor Windows Chromium can, so it is omitted on both.
-
 ### `kelpie partition delete <id>`
-Delete a storage partition: close every tab bound to it, then wipe its cookies
-and local storage.
+Close the partition's tabs and wipe its cookies and local storage. Listed
+`orphan:` IDs are accepted for cleanup.
 
 ```bash
-kelpie partition delete sam.eng-lead --device "My Mac"
+kelpie partition delete saved --device "My Mac"
 ```
 
 ```json
-{"success": true, "deleted": "sam.eng-lead", "tabsClosed": 2, "existed": true}
+{"success": true, "deleted": "saved", "tabsClosed": 2, "existed": true}
 ```
 
-Idempotent — deleting an unknown id succeeds with `existed: false` and
-`tabsClosed: 0`. A `kelpie tab new --partition <id>` that arrives while the
-same id is being torn down fails with `PARTITION_DELETING`; retry once the
-delete returns.
-
-On Windows, a store Chromium still has open when the delete runs is renamed
-into `<profile>/cache/.kelpie-partition-trash/` and purged on the next launch. That call
-reports `PARTITION_IN_USE` rather than claiming a deletion that did not
-happen; the id is free to reuse immediately either way.
+An unknown ID returns `existed: false` and `tabsClosed: 0`. If opening a tab
+returns `PARTITION_DELETING`, retry after deletion completes. On Windows, a
+store still held by Chromium moves to `<profile>/cache/.kelpie-partition-trash/`
+for removal on next launch. The call reports `PARTITION_IN_USE` and frees the ID.
 
 ### `kelpie tab switch <id>`
 Switch to a tab.

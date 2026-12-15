@@ -101,9 +101,15 @@ extension BrowserManagementHandler {
         }
 
         var spec = TabSpec(name: name)
-        let requestedPersistent = body["persistent"] as? Bool ?? true
+        if let flag = body["persistent"], CFGetTypeID(flag as CFTypeRef) != CFBooleanGetTypeID() {
+            return .failed(errorResponse(code: "INVALID_PARAMS", message: "persistent must be a boolean"))
+        }
+        let requestedPersistent = body["persistent"] as? Bool
         guard let partition = body["partition"] as? String else {
-            guard requestedPersistent else {
+            if body["partition"] != nil {
+                return .failed(errorResponse(code: "INVALID_PARTITION", message: "partition must be a string"))
+            }
+            guard requestedPersistent != false else {
                 return .failed(errorResponse(
                     code: "INVALID_PARAMS",
                     message: "persistent: false is only meaningful alongside a partition"
@@ -129,11 +135,6 @@ extension BrowserManagementHandler {
     func newTab(_ body: [String: Any]) async -> [String: Any] {
         if let switching = tabMutationBlocked() { return switching }
         if body["partition"] != nil, let unsupported = chromiumUnsupportedIfActive() { return unsupported }
-        var spec: TabSpec
-        switch tabSpec(from: body) {
-        case .resolved(let value): spec = value
-        case .failed(let error): return error
-        }
         let requestedWindowId = HandlerContext.windowId(from: body)
         guard let entry = WindowRegistry.shared.resolveEntry(windowId: requestedWindowId, tabId: nil),
               let callbacks = entry.callbacks else {
@@ -143,6 +144,11 @@ extension BrowserManagementHandler {
                     ? "Tab store not initialised"
                     : "No window with id \"\(requestedWindowId ?? "")\""
             )
+        }
+        var spec: TabSpec
+        switch tabSpec(from: body) {
+        case .resolved(let value): spec = value
+        case .failed(let error): return error
         }
         spec.selectOnCreate = ConnectBrowser.selectNewTab
         let tab = callbacks.onNewTab(spec)

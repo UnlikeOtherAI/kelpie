@@ -32,6 +32,7 @@ final class PartitionRegistry {
         case invalid(PartitionValidator.Failure)
         /// A `delete-partition` for this id is mid-flight. The caller retries.
         case deleting
+        case lifetimeMismatch
     }
 
     /// The engine refused to remove the store even after every tab was closed.
@@ -83,24 +84,20 @@ final class PartitionRegistry {
     /// Resolve a partition string to the data store a new tab should use,
     /// creating the partition the first time it is named.
     ///
-    /// The first resolve in a session fixes the partition's persistence: a
-    /// later tab naming the same id joins the existing store and gets the
-    /// existing flag, whatever it asked for. That is deliberate — two tabs in
-    /// one partition must share storage, and there is no coherent way to share
-    /// a store that is on disk for one tab and in memory for the other. The
-    /// caller is not left guessing: `Resolution.persistent` reports what it
-    /// actually got, and `get-tabs` echoes it back.
-    func resolve(id: String, persistent: Bool) throws -> Resolution {
+    /// An omitted lifetime joins a live or saved identity. Only a new name
+    /// defaults to temporary storage. Never silently save a temporary request.
+    func resolve(id: String, persistent: Bool?) throws -> Resolution {
         if let failure = PartitionValidator.validate(id) {
             throw ResolveFailure.invalid(failure)
         }
         guard !deletingIds.contains(id) else { throw ResolveFailure.deleting }
-        if let existing = entries[id] {
-            return Resolution(id: id, dataStore: existing.dataStore, persistent: existing.persistent)
+        if let existing = rebind(id: id) {
+            if let persistent, persistent != existing.persistent { throw ResolveFailure.lifetimeMismatch }
+            return existing
         }
 
         let entry: Entry
-        if persistent {
+        if persistent == true {
             let identifier = map.makeIdentifier(for: id)
             persistMap()
             entry = Entry(
@@ -178,6 +175,14 @@ final class PartitionRegistry {
             .reduce(0) { total, entry in
                 total + entry.tabStore.tabs.filter { $0.partition == id }.count
             }
+    }
+
+    /// Run after the closing tab leaves its store. Popups and other windows
+    /// can still own the same session. Explicit deletion owns its own cleanup.
+    func releaseIfUnused(id: String) {
+        guard entries[id]?.persistent == false, !deletingIds.contains(id), tabCount(for: id) == 0 else { return }
+        entries.removeValue(forKey: id)
+        CertificateTrustStore.shared.clearPartition(id)
     }
 
     // MARK: - Deletion

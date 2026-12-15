@@ -141,6 +141,8 @@ final class WKWebViewRenderer: NSObject, RendererEngine, WKScriptMessageHandler,
     func invalidate() {
         // Stop receiving new panels before dismissing the one WebKit is waiting on.
         webView.uiDelegate = nil
+        webView.navigationDelegate = nil
+        certificateWarning = nil
         dialogState.cancelCurrent()
         let ucc = webView.configuration.userContentController
         ucc.removeScriptMessageHandler(forName: "kelpieNetwork")

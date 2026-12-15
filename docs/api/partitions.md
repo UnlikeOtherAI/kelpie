@@ -77,11 +77,16 @@ Response:
 }
 ```
 
-The first `new-tab` in a session fixes a partition's persistence. A later tab
-naming the same `partition` joins the existing store and reports the existing
-`persistent` value even if it asked for the other one — two tabs in one
-partition must share storage, and a store cannot be on disk for one and in
-memory for the other. `get-tabs` always reports what the tab actually got.
+Omit `partition` to use the shared session. On macOS WebKit, a new name
+defaults to `persistent: false`. Closing the last tab or window using a temporary
+partition releases its store and clears its certificate exceptions. Reusing the
+name starts a clean session. Use `persistent: true` when creating a saved profile.
+Omitting the lifetime joins an open or previously saved profile, including ones
+created before this change. A conflicting explicit lifetime returns `INVALID_PARAMS`.
+Browser history remains separate from this storage lifetime.
+
+Other platforms default to persistent storage. `get-tabs` reports the actual
+lifetime of a named partition.
 
 `tabCount` is rebuilt from the live tab list, never trusted from persisted
 state. `sizeBytes` is best-effort and omitted when the engine cannot report it
@@ -211,8 +216,9 @@ those IDs remain invalid for creating tabs.
 
 ### Cookie endpoints and partitioned tabs
 
-On macOS, a renderer switch copies the default store's cookies directly between
-the WebKit default store and Chromium's global cookie store. Partitioned tabs
+On macOS, a renderer switch starts the incoming engine before copying cookies
+between the WebKit default store and Chromium's global cookie store. If Chromium
+cannot start, the switch returns `ENGINE_UNAVAILABLE` and WebKit stays active. Partitioned tabs
 never take part in that copy. `get-cookies`, `set-cookie`, and `delete-cookies`
 targeting a partitioned tab operate directly on that tab's own cookie store.
 

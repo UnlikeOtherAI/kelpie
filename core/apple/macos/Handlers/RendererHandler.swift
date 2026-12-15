@@ -32,6 +32,9 @@ struct RendererHandler {
         if engine == .chromium, let blocked = partitionedTabsBlockSwitch() { return blocked }
 
         await onSwitch(engine)
+        guard rendererState.activeEngine == engine else {
+            return errorResponse(code: "ENGINE_UNAVAILABLE", message: "The requested engine could not start.")
+        }
 
         return successResponse(["engine": engine.rawValue, "changed": true])
     }
