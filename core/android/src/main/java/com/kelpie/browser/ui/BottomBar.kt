@@ -38,6 +38,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,10 +46,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -85,6 +89,16 @@ fun BottomBar(
     var editing by remember { mutableStateOf(false) }
     var more by remember { mutableStateOf(false) }
     val compact = isCollapsed && !editing && !more
+    var requestAddressFocus by remember { mutableStateOf(false) }
+    val addressFocus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(compact, requestAddressFocus) {
+        if (!compact && requestAddressFocus) {
+            addressFocus.requestFocus()
+            keyboard?.show()
+            requestAddressFocus = false
+        }
+    }
     val height by animateDpAsState(if (compact) 34.dp else 62.dp, tween(250), label = "Toolbar height")
     val focus = LocalFocusManager.current
     val density = LocalDensity.current.density
@@ -123,8 +137,10 @@ fun BottomBar(
                                 .then(loadOutline)
                                 .clip(CircleShape)
                                 .background(MaterialTheme.colorScheme.surfaceVariant)
-                                .clickable(onClick = onExpand)
-                                .padding(horizontal = 16.dp, vertical = 5.dp),
+                                .clickable {
+                                    requestAddressFocus = true
+                                    onExpand()
+                                }.padding(horizontal = 16.dp, vertical = 5.dp),
                             fontSize = 12.sp,
                             maxLines = 1,
                         )
@@ -141,6 +157,7 @@ fun BottomBar(
                                 .widthIn(max = 620.dp)
                                 .fillMaxWidth()
                                 .height(44.dp)
+                                .focusRequester(addressFocus)
                                 .then(loadOutline),
                             shape = CircleShape,
                             textStyle = MaterialTheme.typography.bodySmall,
