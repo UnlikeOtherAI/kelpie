@@ -24,8 +24,8 @@ bool Win32Shell::RefreshTabs() {
     const std::string id = entry.value("id", "");
     if (id.empty()) continue;
     std::string title = entry.value("title", "");
-    // The start page is named, never shown by its internal address.
-    if (title.empty() && entry.value("isStartPage", false)) title = "Start Page";
+    // The start page has one name on every platform, whatever its document is titled.
+    if (entry.value("isStartPage", false)) title = kStartPageTitle;
     if (title.empty()) title = entry.value("url", "");
     if (title.empty()) title = "New tab";
     // A named tab prints its name: the point of naming one is that the page

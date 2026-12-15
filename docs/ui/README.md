@@ -101,8 +101,8 @@ The Downloads control appears in the toolbar when a transfer starts. Select a co
   launch options (control port, profile folder), and a footer with Local AI,
   Trusted computers, Cancel and Save. The custom user agent field appears only
   while Custom is chosen.
-- A start page tab is titled Start Page and its address field shows the prompt,
-  not `kelpie://start`.
+- A start page reads Start Page on its tab and in the window title, and its
+  address field shows the prompt, not `kelpie://start`.
 - Bookmarks, History and Network are resizable windows with a minimum size.
   Closing one hides it, so its toolbar button opens it again; Escape closes it
   and Tab moves between its controls. Opening a bookmark or history entry
