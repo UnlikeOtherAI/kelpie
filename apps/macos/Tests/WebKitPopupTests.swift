@@ -49,6 +49,41 @@ final class WebKitPopupTests: XCTestCase {
         XCTAssertEqual(store.tabs.count, 1)
     }
 
+    func testClosingOrDeletingOpenerReleasesTemporaryPopupSession() async throws {
+        for delete in [false, true] {
+            let id = "popup-\(UUID().uuidString)"
+            let registry = PartitionRegistry.shared
+            let resolved = try registry.resolve(id: id, persistent: nil)
+            let opener = Tab(spec: TabSpec(partition: id, persistent: resolved.persistent, dataStore: resolved.dataStore))
+            let store = TabStore(isolatedTab: opener)
+            let windows = WindowRegistry.shared
+            windows.register(id: id, window: nil, tabStore: store)
+            windows.installCallbacks(for: id, callbacks: .init(
+                onNewTab: { store.addTab(spec: $0) }, onSwitchTab: { store.selectTab(id: $0) },
+                onCloseTab: { store.closeTab(id: $0) }, onWillLoad: {}
+            ))
+            defer {
+                store.closeAll()
+                windows.unregister(id: id)
+            }
+
+            let view = opener.renderer.webView
+            view.loadHTMLString("<script>window.ready = true</script>", baseURL: URL(string: "https://fixture.test"))
+            try await waitFor { (try? await view.evaluateJavaScript("window.ready === true")) as? Bool == true }
+            _ = try await view.evaluateJavaScript("window.open('about:blank', 'sign-in', 'width=480,height=640'); 0")
+            try await waitFor { registry.tabCount(for: id) == 2 }
+            if delete {
+                let handler = BrowserManagementHandler(context: HandlerContext(), viewportState: ViewportState())
+                let result = await handler.deletePartition(["id": id])
+                XCTAssertEqual(result["success"] as? Bool, true)
+            } else {
+                store.closeAll()
+            }
+            XCTAssertEqual(registry.tabCount(for: id), 0)
+            XCTAssertNil(registry.rebind(id: id))
+        }
+    }
+
     private func waitFor(_ condition: () async -> Bool) async throws {
         for _ in 0..<100 {
             if await condition() { return }

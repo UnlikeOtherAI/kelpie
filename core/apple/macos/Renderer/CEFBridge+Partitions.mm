@@ -80,7 +80,7 @@ namespace {
 struct PartitionContextHandler {
     cef_request_context_handler_t api;
     std::atomic<int> references;
-    void *entry;  // Retained CEFPartitionEntry.
+    __weak CEFPartitionEntry *entry;  // The entry already owns this context.
 };
 
 PartitionContextHandler *HandlerFromBase(cef_base_ref_counted_t *base) {
@@ -94,11 +94,6 @@ void HandlerAddRef(cef_base_ref_counted_t *base) {
 int HandlerRelease(cef_base_ref_counted_t *base) {
     PartitionContextHandler *handler = HandlerFromBase(base);
     if (handler->references.fetch_sub(1, std::memory_order_acq_rel) != 1) { return 0; }
-    if (handler->entry != nullptr) {
-        CEFPartitionEntry *released = (__bridge_transfer CEFPartitionEntry *)handler->entry;
-        (void)released;
-        handler->entry = nullptr;
-    }
     delete handler;
     return 1;
 }
@@ -113,7 +108,7 @@ int HandlerHasAtLeastOneRef(cef_base_ref_counted_t *base) {
 
 void OnRequestContextInitialized(cef_request_context_handler_t *self, cef_request_context_t *context) {
     PartitionContextHandler *handler = reinterpret_cast<PartitionContextHandler *>(self);
-    CEFPartitionEntry *entry = (__bridge CEFPartitionEntry *)handler->entry;
+    CEFPartitionEntry *entry = handler->entry;
     if (context != nullptr) {
         context->base.base.release(&context->base.base);
     }
@@ -134,7 +129,7 @@ PartitionContextHandler *CreatePartitionContextHandler(CEFPartitionEntry *entry)
     handler->api.base.has_at_least_one_ref = HandlerHasAtLeastOneRef;
     handler->api.on_request_context_initialized = OnRequestContextInitialized;
     handler->references.store(1, std::memory_order_relaxed);
-    handler->entry = (__bridge_retained void *)entry;
+    handler->entry = entry;
     return handler;
 }
 
@@ -255,13 +250,15 @@ cef_cookie_manager_t *_Nullable CEFBridgeCopyPartitionCookieManager(NSString *_N
 
     BeginPartitionPumpBoost();
     [entry.waiters addObject:[completion copy]];
+    __weak CEFPartitionEntry *pending = entry;
     dispatch_after(
         dispatch_time(DISPATCH_TIME_NOW, (int64_t)(kPartitionInitTimeout * NSEC_PER_SEC)),
         dispatch_get_main_queue(),
         ^{
-            if (!entry.ready) {
+            CEFPartitionEntry *entry = pending;
+            if (entry != nil && !entry.ready) {
                 NSLog(@"[CEFBridge] partition context init timed out for %@", partitionId);
-                [entry finishWaitersWithReady:NO];
+                [CEFBridge releasePartition:partitionId];
             }
         }
     );

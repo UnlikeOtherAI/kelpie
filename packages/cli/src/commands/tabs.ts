@@ -23,6 +23,7 @@ export function registerTabs(program: Command): void {
     .option("--engine <webkit|chromium>", "Browser engine for this tab on macOS ('webkit' or 'chromium')")
     .option("--name <label>", "Display label for the tab (max 200 characters)")
     .option("--partition <id>", "Storage partition to isolate the tab's cookies and local storage")
+    .option("--persistent", "Save a named partition after its last tab closes (requires --partition)")
     .option("--ephemeral", "Keep the partition's storage in memory only (requires --partition)")
     .option("--non-persistent", "Alias for --ephemeral")
     .action(async (url: string | undefined, opts: PartitionTabOptions) => {

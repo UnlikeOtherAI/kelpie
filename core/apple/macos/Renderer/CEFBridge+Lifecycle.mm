@@ -53,14 +53,18 @@ cef_app_t* MessagePumpApplication() {
 }
 
 static BOOL gCEFInitialized = NO;
-static NSString *gCEFCacheRootPath = nil;
 
 BOOL CEFBridgeIsCEFInitialized(void) {
     return gCEFInitialized;
 }
 
 NSString *_Nullable CEFBridgeCacheRootPath(void) {
-    return gCEFCacheRootPath;
+    NSString *identifier = [NSBundle mainBundle].bundleIdentifier ?: @"kelpie-host";
+    BOOL standalone = [identifier isEqualToString:@"com.kelpie.browser.macos"];
+    NSString *cacheBase = standalone ? NSTemporaryDirectory() :
+        [[[NSFileManager defaultManager] URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject.path
+            stringByAppendingPathComponent:identifier];
+    return [cacheBase stringByAppendingPathComponent:@"kelpie-cef-cache"];
 }
 static const void *kCEFHandlingSendEventKey = &kCEFHandlingSendEventKey;
 
@@ -139,14 +143,8 @@ static const void *kCEFHandlingSendEventKey = &kCEFHandlingSendEventKey;
     cef_string_t bundlePathCEF = CEFBridgeStringCreate(bundlePath);
     settings.main_bundle_path = bundlePathCEF;
 
-    NSString *identifier = [NSBundle mainBundle].bundleIdentifier ?: @"kelpie-host";
-    BOOL standalone = [identifier isEqualToString:@"com.kelpie.browser.macos"];
-    NSString *cacheBase = standalone ? NSTemporaryDirectory() :
-        [[[NSFileManager defaultManager] URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject.path
-            stringByAppendingPathComponent:identifier];
-    NSString *cachePath = [cacheBase stringByAppendingPathComponent:@"kelpie-cef-cache"];
+    NSString *cachePath = CEFBridgeCacheRootPath();
     [[NSFileManager defaultManager] createDirectoryAtPath:cachePath withIntermediateDirectories:YES attributes:nil error:nil];
-    gCEFCacheRootPath = [cachePath copy];
     CEFBridgePurgePartitionTrash(cachePath);
     cef_string_t rootCachePathCEF = CEFBridgeStringCreate(cachePath);
     cef_string_t cachePathCEF = CEFBridgeStringCreate(cachePath);

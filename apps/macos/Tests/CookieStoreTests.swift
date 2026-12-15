@@ -80,6 +80,32 @@ final class CookieStoreTests: XCTestCase {
         withExtendedLifetime(targetData) {}
     }
 
+    func testMixedEngineTabsShareChangesAndRespectLogout() async throws {
+        let first = WKWebsiteDataStore.nonPersistent()
+        let second = WKWebsiteDataStore.nonPersistent()
+        let wk = first.httpCookieStore
+        let cef = second.httpCookieStore
+        let exchange = EngineCookieExchange()
+        func reconcile() async throws {
+            try await exchange.reconcile(webKit: .webKit(wk), chromium: .webKit(cef), primary: .webkit)
+        }
+        await wk.setCookie(try cookie("login", domain: "example.test"))
+        await cef.setCookie(try cookie("login", domain: "example.test", value: "old"))
+        try await reconcile()
+        let initial = await cef.allCookies().first?.value
+        XCTAssertEqual(initial, "v")
+        await cef.setCookie(try cookie("login", domain: "example.test", value: "rotated"))
+        await wk.setCookie(try cookie("other", domain: "other.test"))
+        try await reconcile()
+        let updated = await wk.allCookies().first { $0.name == "login" }
+        XCTAssertEqual(updated?.value, "rotated")
+        await wk.deleteCookie(try XCTUnwrap(updated))
+        try await reconcile()
+        let remaining = await cef.allCookies().map(\.name)
+        XCTAssertEqual(remaining, ["other"])
+        withExtendedLifetime((first, second)) {}
+    }
+
     func testNoPeriodicCookieWriterRemains() {
         let context = HandlerContext()
         func timerProperties(_ subject: Any) -> [String] {

@@ -142,6 +142,7 @@ final class TabStore: ObservableObject {
     private var tabSinks: [UUID: AnyCancellable] = [:]
     private var popups: [UUID: [UUID: WKPopupWindow]] = [:]
     private var sessionPersistence = true
+    private let partitionsRegistry = PartitionRegistry.shared
     /// The browser store that receives tabs this store's pages open. A pop-up's
     /// isolated store hands them to its root browser window, so closing the
     /// pop-up does not close them.
@@ -243,22 +244,20 @@ final class TabStore: ObservableObject {
         if id == activeTabID { NessieConnection.shared.personChangedTab() }
         guard let idx = tabs.firstIndex(where: { $0.id == id }) else { return }
 
+        let closing = tabs[idx]
+        unbind(closing)
         if tabs.count == 1 {
-            unbind(tabs[0])
             let replacement = Tab(defaultEngine: engine)
             bind(replacement)
             tabs = [replacement]
             activeTabID = replacement.id
-            persistSession()
-            return
+        } else {
+            tabs.remove(at: idx)
+            if activeTabID == id {
+                activeTabID = tabs[min(idx, tabs.count - 1)].id
+            }
         }
-
-        unbind(tabs[idx])
-        tabs.remove(at: idx)
-        if activeTabID == id {
-            let newIdx = min(idx, tabs.count - 1)
-            activeTabID = tabs[newIdx].id
-        }
+        if let id = closing.partition { partitionsRegistry.releaseIfUnused(id: id) }
         persistSession()
     }
 
@@ -397,11 +396,13 @@ final class TabStore: ObservableObject {
         isClosed = true
         persistSession()
         sessionPersistence = false
+        let partitions = Set(tabs.compactMap(\.partition))
         for tab in tabs {
             unbind(tab)
         }
         tabs = []
         activeTabID = nil
+        for id in partitions { partitionsRegistry.releaseIfUnused(id: id) }
     }
 
     private func persistSession() {

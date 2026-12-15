@@ -88,6 +88,8 @@ static const NSTimeInterval kEvalTimeoutSeconds = 30.0;
     NSResponder *previousResponder = hostWindow.firstResponder;
 
     cef_request_context_t *requestContext = CEFBridgeCopyPartitionRequestContext(partition);
+    // CEF interprets a null request context as the ordinary browser session.
+    if (partition.length > 0 && requestContext == nullptr) { return nil; }
     cef_string_t initialURL = CEFBridgeStringCreate(_currentURL);
     cef_browser_t *createdBrowser =
         cef_browser_host_create_browser_sync(&windowInfo, CEFBridgeClientHandle(_client), &initialURL, &settings, nullptr, requestContext);

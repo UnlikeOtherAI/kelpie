@@ -44,6 +44,9 @@ struct RendererHandler {
             } else {
                 entry.tabStore.setEngine(engine, for: tab)
             }
+            guard tab.engine == engine else {
+                return errorResponse(code: "ENGINE_UNAVAILABLE", message: "The requested engine could not start.")
+            }
             return successResponse(["engine": engine.rawValue, "tabId": tab.id.uuidString, "changed": true])
         }
 
@@ -54,6 +57,10 @@ struct RendererHandler {
         }
 
         await onSwitch(engine)
+        guard rendererState.activeEngine == engine,
+              !WindowRegistry.shared.allEntriesIncludingDetached().contains(where: { $0.tabStore.tabs.contains { $0.engine != engine } }) else {
+            return errorResponse(code: "ENGINE_UNAVAILABLE", message: "The requested engine could not start.")
+        }
 
         return successResponse(["engine": engine.rawValue, "changed": true])
     }

@@ -82,9 +82,13 @@ extension BrowserView {
     func handleNewTabCommand() {
         isChromeCollapsed = false
         guard !serverState.isScriptRecording, !rendererState.isSwitching else { return }
-        let tab = tabStore.addTab()
-        connectNewTab(tab)
-        addressFocusRequested = true
+        Task { @MainActor in
+            await serverState.handlerContext.defaultCookies.prepareForTab(tabStore.engine)
+            guard !rendererState.isSwitching, !tabStore.tabs.isEmpty else { return }
+            let tab = tabStore.addTab()
+            connectNewTab(tab)
+            addressFocusRequested = true
+        }
     }
 
     /// Cmd+W handler. Routed per-window by `BrowserCommandRouter`. Closes the

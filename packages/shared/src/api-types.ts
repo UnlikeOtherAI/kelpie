@@ -772,8 +772,8 @@ export interface NewTabRequest {
    */
   partition?: string;
   /**
-   * Defaults to `true`. When `false` the partition's data is in-memory only
-   * and discarded when its last tab closes. Only meaningful with `partition`.
+   * New macOS partitions default to memory-only until their last tab
+   * closes. Saved names reopen their store. Other platforms default to true.
    */
   persistent?: boolean;
 }

@@ -368,7 +368,7 @@ Response:
 | `windowId` | string | no | Target window (macOS, multi-window only) |
 | `name` | string, max 200 chars | no | Free-form display label, shown in the tab bar and echoed by `get-tabs` |
 | `partition` | string, 1-128 chars | no | Storage container id. Tabs sharing a string share storage; different strings are isolated. Omit for the default container. |
-| `persistent` | boolean, default `true` | no | `false` makes the partition's storage in-memory only on supported desktop engines; mobile rejects it. Only meaningful alongside `partition`. |
+| `persistent` | boolean | no | New macOS partitions default to memory-only and end on last close. Set `true` to save one. Omit to reuse an existing lifetime. Other platforms default to `true`. Mobile rejects `false`. See [partitions](partitions.md). |
 
 ```json
 POST /v1/new-tab
