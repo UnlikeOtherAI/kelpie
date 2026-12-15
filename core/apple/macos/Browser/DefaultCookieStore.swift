@@ -121,7 +121,7 @@ final class EngineCookieExchange {
         var toWebKit = Set<BrowserCookie.Key>()
         var toChromium = Set<BrowserCookie.Key>()
         for key in keys where wk[key] != cef[key] {
-            // On first use, only import from the live default engine. An old
+            // On first use, only import from the original engine. An old
             // secondary store must never restore an earlier signed-out login.
             let wkChanged = wk[key]?.hashValue != lastWebKit[key] && (initialized || primary == .webkit)
             let cefChanged = cef[key]?.hashValue != lastChromium[key] && (initialized || primary == .chromium)

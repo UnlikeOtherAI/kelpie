@@ -57,7 +57,8 @@ struct RendererHandler {
         }
 
         await onSwitch(engine)
-        guard rendererState.activeEngine == engine else {
+        guard rendererState.activeEngine == engine,
+              !WindowRegistry.shared.allEntriesIncludingDetached().contains(where: { $0.tabStore.tabs.contains { $0.engine != engine } }) else {
             return errorResponse(code: "ENGINE_UNAVAILABLE", message: "The requested engine could not start.")
         }
 

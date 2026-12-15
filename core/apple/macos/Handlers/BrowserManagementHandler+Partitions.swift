@@ -1,11 +1,6 @@
 import Foundation
 
 /// Storage-partition endpoints and the shared partition error shapes.
-///
-/// Partitions are WebKit-only: the macOS CEF browser uses the shared request
-/// context, so every endpoint here
-/// refuses while Chromium is active — with the discriminating `reason` field
-/// rather than a generic failure, so a caller can recover by switching engines.
 extension BrowserManagementHandler {
     // MARK: - Endpoints
 

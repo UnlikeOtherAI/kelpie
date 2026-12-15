@@ -58,6 +58,7 @@ final class PartitionRegistry {
     #if !KELPIE_WEBKIT_ONLY
     /// Live Chromium partitions created during this session (`id -> persistent`).
     private var chromiumEntries: [String: Bool] = [:]
+    private var exchanges: [String: EngineCookieExchange] = [:]
     #endif
     private var map: PartitionMap
     /// Engine stores with no map entry, surfaced by `get-partitions` under
@@ -177,6 +178,19 @@ final class PartitionRegistry {
         return (id, actualPersistent)
     }
 
+    /// Only link the two stores bound to this exact name. Neither side may
+    /// fall back to the ordinary session if a store disappeared during setup.
+    func sharePartitionCookies(id: String, opening engine: RendererState.Engine) async throws {
+        guard let webKit = entries[id], chromiumEntries[id] != nil else { return }
+        let exchange = exchanges[id] ?? EngineCookieExchange()
+        exchanges[id] = exchange
+        try await exchange.reconcile(
+            webKit: .webKit(webKit.dataStore.httpCookieStore),
+            chromium: .chromiumPartition(id),
+            primary: engine == .chromium ? .webkit : .chromium
+        )
+    }
+
     func hasChromiumPartition(id: String) -> Bool {
         guard !deletingIds.contains(id) else { return false }
         return chromiumEntries[id] != nil || CEFBridge.diskPartitionIdentifiers().contains(id)
@@ -245,6 +259,7 @@ final class PartitionRegistry {
         #if !KELPIE_WEBKIT_ONLY
         if chromiumEntries[id] == false {
             chromiumEntries.removeValue(forKey: id)
+            exchanges.removeValue(forKey: id)
             CEFBridge.releasePartition(id)
             temporary = true
         }
@@ -314,6 +329,7 @@ final class PartitionRegistry {
         CertificateTrustStore.shared.clearPartition(id)
 
         #if !KELPIE_WEBKIT_ONLY
+        exchanges.removeValue(forKey: id)
         let hadChromium = chromiumEntries.removeValue(forKey: id) != nil || CEFBridge.diskPartitionIdentifiers().contains(id)
         if hadChromium {
             CEFBridge.releasePartition(id)

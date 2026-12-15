@@ -35,7 +35,7 @@ NSString *CEFBridgeJSONStringForValue(id _Nullable value);
 cef_basetime_t CEFBridgeBaseTimeFromDate(NSDate * _Nullable value);
 /// YES once cef_initialize succeeded; CEF globals are unusable before that.
 BOOL CEFBridgeIsCEFInitialized(void);
-/// Resolved CEF cache root directory (`root_cache_path`), or nil before initialization.
+/// Resolved CEF cache root directory (`root_cache_path`), also used to discover saved profiles before initialization.
 NSString *_Nullable CEFBridgeCacheRootPath(void);
 /// Purges any deferred `.kelpie-partition-trash` directory under `cacheRoot`.
 void CEFBridgePurgePartitionTrash(NSString *cacheRoot);

@@ -212,8 +212,10 @@ those IDs remain invalid for creating tabs.
 
 ### Cookie endpoints and partitioned tabs
 
-On macOS, a renderer switch starts the incoming engine before copying cookies
-between the WebKit default store and Chromium's global cookie store. If Chromium
+On macOS, opening an ordinary tab or switching engines reconciles login cookies
+between WebKit and Chromium. The first transfer uses the current default engine
+as its source. Subsequent transfers include changes and sign-outs from either
+engine. Local storage stays with each engine. If Chromium
 cannot start, the switch returns `ENGINE_UNAVAILABLE` and WebKit stays active. Partitioned tabs
 never take part in that copy. `get-cookies`, `set-cookie`, and `delete-cookies`
 targeting a partitioned tab operate directly on that tab's own cookie store.
@@ -223,7 +225,7 @@ so an agent can read or fill a partition's store, or copy the default store's
 cookies into it, without going through a tab. See [cookies.md](cookies.md).
 Partitions never take part in peer-to-peer cookie sync.
 
-When a partitioned tab changes engine on macOS, its cookies move between the two stores for that partition. Local storage stays with its engine.
+When both Mac engines use a named partition, opening a tab or changing engines shares cookies only between the two stores for that name.
 
 ### `switchTab`
 Switch the active tab by UUID.

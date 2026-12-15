@@ -131,13 +131,13 @@ final class CEFRenderer: RendererEngine {
         guard Self.cefInitialized, !isRetired, containerView.window != nil, !containerView.bounds.isEmpty else { return }
         if bridge == nil {
             let hidden = !surfaceReady
-            let bridge = CEFBridge(
+            guard let bridge = CEFBridge(
                 parentView: containerView,
                 url: "about:blank",
                 identifier: connectionTabID,
                 initiallyHidden: hidden,
                 partition: partition
-            )
+            ) else { return }
             configureBridge(bridge)
             self.bridge = bridge
             bridge.setHidden(hidden)

@@ -54,7 +54,7 @@ extension ServerState {
         }
 
         if tab.partition != nil {
-            await migratePartitionCookiesIfNeeded(for: tab, to: engine)
+            guard await preparePartition(for: tab, to: engine) else { return }
         } else if isActiveTab && engine != rendererState.activeEngine {
             await handlerContext.cookieSync?.rendererWillSwitch()
             await handlerContext.defaultCookies.switchEngine(to: engine == .chromium ? .chromium : .webkit)
@@ -98,7 +98,7 @@ extension ServerState {
         let entries = WindowRegistry.shared.allEntriesIncludingDetached()
         for entry in entries {
             for tab in entry.tabStore.tabs where tab.engine != engine && tab.partition != nil {
-                await migratePartitionCookiesIfNeeded(for: tab, to: engine)
+                guard await preparePartition(for: tab, to: engine) else { return }
             }
         }
 
@@ -133,24 +133,25 @@ extension ServerState {
         startMDNS()
     }
 
-    private func migratePartitionCookiesIfNeeded(
-        for tab: Tab,
-        to targetEngine: RendererState.Engine
-    ) async {
+    private func preparePartition(for tab: Tab, to targetEngine: RendererState.Engine) async -> Bool {
         #if !KELPIE_WEBKIT_ONLY
-        guard let partition = tab.partition, tab.engine != targetEngine else { return }
-        if targetEngine == .chromium {
-            guard (try? await PartitionRegistry.shared.resolveChromium(id: partition, persistent: tab.persistent)) != nil else { return }
-            if let wk = PartitionRegistry.shared.rebind(id: partition) {
-                _ = await CookieCopier.copyAll(from: .webKit(wk.dataStore.httpCookieStore), to: .chromiumPartition(partition))
+        guard let partition = tab.partition else { return true }
+        let registry = PartitionRegistry.shared
+        do {
+            if targetEngine == .chromium {
+                _ = try await registry.resolveChromium(id: partition, persistent: tab.persistent)
+            } else {
+                guard await registry.ensureChromiumCookieStore(id: partition) else { return false }
+                let wk = try registry.resolve(id: partition, persistent: tab.persistent)
+                tab.replaceWebKitRenderer(with: wk.dataStore)
             }
-        } else {
-            guard let wk = try? PartitionRegistry.shared.resolve(id: partition, persistent: tab.persistent) else { return }
-            tab.replaceWebKitRenderer(with: wk.dataStore)
-            if await PartitionRegistry.shared.ensureChromiumCookieStore(id: partition) {
-                _ = await CookieCopier.copyAll(from: .chromiumPartition(partition), to: .webKit(wk.dataStore.httpCookieStore))
-            }
+            try await registry.sharePartitionCookies(id: partition, opening: targetEngine)
+            return true
+        } catch {
+            return false
         }
+        #else
+        return false
         #endif
     }
 

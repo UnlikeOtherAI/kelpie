@@ -32,7 +32,7 @@ typedef void (^CEFBridgeMicrophoneHandler)(
 /// Create a new browser instance with explicit initial visibility and optional
 /// storage partition. When `initiallyHidden` is YES, the browser is created
 /// hidden without stealing first-responder focus from the active tab.
-- (instancetype)initWithParentView:(NSView *)parentView
+- (nullable instancetype)initWithParentView:(NSView *)parentView
                                url:(NSString *)url
                         identifier:(NSString *)identifier
                    initiallyHidden:(BOOL)initiallyHidden
