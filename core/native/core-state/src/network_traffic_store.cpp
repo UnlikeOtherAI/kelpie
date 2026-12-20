@@ -71,14 +71,8 @@ void NetworkTrafficStore::Append(const TrafficEntry& entry) {
   }
   normalized.duration = std::max<std::int32_t>(0, normalized.duration);
   normalized.size = std::max<std::int64_t>(0, normalized.size);
-  if (normalized.request_body.size() > kMaxBodyBytes) {
-    normalized.request_body.resize(kMaxBodyBytes);
-    normalized.request_body.shrink_to_fit();
-  }
-  if (normalized.response_body.size() > kMaxBodyBytes) {
-    normalized.response_body.resize(kMaxBodyBytes);
-    normalized.response_body.shrink_to_fit();
-  }
+  store_support::TruncateUtf8(normalized.request_body, kMaxBodyBytes);
+  store_support::TruncateUtf8(normalized.response_body, kMaxBodyBytes);
 
   entries_.push_back(std::move(normalized));
   if (entries_.size() > kMaxEntries) {
@@ -158,9 +152,9 @@ void NetworkTrafficStore::LoadJson(const std::string& json_text) {
         continue;
       }
       std::string req_body = store_support::StringOrDefault(item, {"request_body", "requestBody"});
-      if (req_body.size() > kMaxBodyBytes) req_body.resize(kMaxBodyBytes);
+      store_support::TruncateUtf8(req_body, kMaxBodyBytes);
       std::string res_body = store_support::StringOrDefault(item, {"response_body", "responseBody"});
-      if (res_body.size() > kMaxBodyBytes) res_body.resize(kMaxBodyBytes);
+      store_support::TruncateUtf8(res_body, kMaxBodyBytes);
       loaded.push_back(TrafficEntry{
           store_support::StringOrDefault(item, {"id"}, store_support::GenerateUuidV4()),
           NormalizeMethod(method),

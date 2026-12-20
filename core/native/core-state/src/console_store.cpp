@@ -44,13 +44,9 @@ void ConsoleStore::Append(const ConsoleEntry& entry) {
   }
   normalized.line = std::max<std::int32_t>(0, normalized.line);
   normalized.column = std::max<std::int32_t>(0, normalized.column);
-  if (normalized.text.size() > kMaxFieldBytes) {
-    normalized.text.resize(kMaxFieldBytes);
-    normalized.text.shrink_to_fit();
-  }
-  if (normalized.stack_trace && normalized.stack_trace->size() > kMaxFieldBytes) {
-    normalized.stack_trace->resize(kMaxFieldBytes);
-    normalized.stack_trace->shrink_to_fit();
+  store_support::TruncateUtf8(normalized.text, kMaxFieldBytes);
+  if (normalized.stack_trace) {
+    store_support::TruncateUtf8(*normalized.stack_trace, kMaxFieldBytes);
   }
 
   entries_.push_back(std::move(normalized));
@@ -79,9 +75,9 @@ void ConsoleStore::LoadJson(const std::string& json_text) {
         continue;
       }
       std::string text = store_support::StringOrDefault(item, {"text"});
-      if (text.size() > kMaxFieldBytes) text.resize(kMaxFieldBytes);
+      store_support::TruncateUtf8(text, kMaxFieldBytes);
       std::optional<std::string> stack = store_support::OptionalValue<std::string>(item, "stack_trace");
-      if (stack && stack->size() > kMaxFieldBytes) stack->resize(kMaxFieldBytes);
+      if (stack) store_support::TruncateUtf8(*stack, kMaxFieldBytes);
       loaded.push_back(ConsoleEntry{
           store_support::StringOrDefault(item, {"id"}, store_support::GenerateUuidV4()),
           *level,

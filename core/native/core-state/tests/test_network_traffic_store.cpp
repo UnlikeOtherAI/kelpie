@@ -178,6 +178,33 @@ void TestBodyBoundsAndClear() {
   assert(entries[0]["response_body"].get<std::string>().size() ==
          kelpie::NetworkTrafficStore::kMaxBodyBytes);
 
+  // Truncation must preserve UTF-8 boundaries across request and response bodies.
+  std::string utf8_req(kelpie::NetworkTrafficStore::kMaxBodyBytes - 1, 'r');
+  utf8_req.append("\xE2\x82\xAC");
+  std::string utf8_res(kelpie::NetworkTrafficStore::kMaxBodyBytes - 3, 'p');
+  utf8_res.append("\xE2\x82\xAC");
+  utf8_res.push_back('z');
+  store.Append(kelpie::TrafficEntry{
+      "",
+      "POST",
+      "https://example.com/utf8",
+      200,
+      "application/json",
+      {},
+      {},
+      utf8_req,
+      utf8_res,
+      "2026-04-01T12:00:01Z",
+      5,
+      static_cast<std::int64_t>(utf8_res.size()),
+  });
+  const json utf8_entries = json::parse(store.ToJson());
+  assert(utf8_entries.size() == 2);
+  assert(utf8_entries[1]["request_body"].get<std::string>().size() ==
+         kelpie::NetworkTrafficStore::kMaxBodyBytes - 1);
+  assert(utf8_entries[1]["response_body"].get<std::string>().size() ==
+         kelpie::NetworkTrafficStore::kMaxBodyBytes);
+
   store.Clear();
   assert(store.Count() == 0);
 }

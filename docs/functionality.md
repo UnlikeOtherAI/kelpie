@@ -257,7 +257,7 @@ Every platform keeps a persisted home page URL. Fresh launches load that URL ins
 
 ### Memory Management & Lazy Session Restore (Desktop)
 
-On macOS, Windows, and Linux, session restore materializes only the active tab on launch while keeping inactive restored tabs dormant until selected or targeted by automation/MCP, preserving tab identity, URL, title, and storage partition isolation. During browsing, Kelpie keeps the active tab and two most-recently-used background tabs warm for instant switching, purges idle JavaScript heaps in the background, and hibernates excess untouched background tabs (tightening to active plus one warm tab after deep idle, window minimize/hide, or OS memory pressure, while skipping tabs that are loading, showing dialogs or certificate warnings, owning pop-ups, playing media on WebKit, or pinned by Nessie). Selecting or automating a dormant tab re-materializes it transparently.
+On macOS, Windows, and Linux, session restore materializes only the active tab on launch while keeping inactive restored tabs dormant until selected or targeted by automation/MCP, preserving tab identity, URL, title, and storage partition isolation. During browsing, Kelpie keeps the active tab and two most-recently-used background tabs warm for instant switching, purges idle JavaScript heaps in the background, and hibernates excess untouched background tabs (tightening to active plus one warm tab after deep idle, window minimize/hide, or OS memory pressure, while skipping tabs that are loading, showing dialogs or certificate warnings, owning pop-ups, playing media or using camera/microphone, or pinned by Nessie). Selecting or automating a dormant tab re-materializes it transparently.
 
 ### Untrusted HTTPS certificates
 

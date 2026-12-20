@@ -66,6 +66,10 @@ class DesktopPartitionRegistry {
 
   Entry* Find(const std::string& id);
   const Entry* Find(const std::string& id) const;
+  // Registers partition metadata without creating a CefRequestContext yet, so
+  // dormant restored tabs stay visible in GetPartitions() and deletable in
+  // DeletePartition() until a tab materializes the context via Acquire().
+  Entry* RegisterDormant(const std::string& id, bool persistent);
   // First-resolve-wins: an existing entry is returned unchanged whatever
   // persistence the caller asked for. Returns nullptr when CEF refused to
   // create the context.

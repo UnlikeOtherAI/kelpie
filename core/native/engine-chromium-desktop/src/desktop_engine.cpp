@@ -172,6 +172,9 @@ bool DesktopEngine::Impl::Initialize(const DesktopEngine::Config& next_config) {
       initialized = false;
       return false;
     }
+    // Register dormant partition metadata immediately so GetPartitions() and
+    // DeletePartition() see inactive restored partitions before materialization.
+    partitions.RegisterDormant(*restored.partition, restored.persistent);
   }
   if (!config.restored_tabs.empty() && config.restored_tabs[active_index].partition) {
     const auto& active_restored = config.restored_tabs[active_index];
@@ -247,6 +250,11 @@ bool DesktopEngine::Impl::Initialize(const DesktopEngine::Config& next_config) {
         tab.name = restored.name;
         tab.partition = restored.partition;
         tab.persistent = restored.persistent;
+        if (restored.partition) {
+          if (const auto* entry = partitions.Find(*restored.partition)) {
+            tab.persistent = entry->persistent;
+          }
+        }
         if (i == active_index) {
           tab.browser = browser;
           tab.devtools = NewDevToolsSession(browser, tab.id);

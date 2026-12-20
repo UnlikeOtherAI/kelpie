@@ -114,6 +114,26 @@ void TestPayloadBoundsAndClear() {
   assert(entries[0]["text"].get<std::string>().size() == kelpie::ConsoleStore::kMaxFieldBytes);
   assert(entries[0]["stack_trace"].get<std::string>().size() == kelpie::ConsoleStore::kMaxFieldBytes);
 
+  // Truncation must preserve UTF-8 code-point boundaries so strict JSON dumping never throws.
+  std::string boundary_euro(kelpie::ConsoleStore::kMaxFieldBytes - 1, 'a');
+  boundary_euro.append("\xE2\x82\xAC");  // U+20AC Euro sign (3 bytes)
+  std::string boundary_emoji(kelpie::ConsoleStore::kMaxFieldBytes - 2, 'b');
+  boundary_emoji.append("\xF0\x9F\x98\x80");  // U+1F600 emoji (4 bytes)
+  store.Append(kelpie::ConsoleEntry{
+      "",
+      kelpie::ConsoleLevel::kLog,
+      boundary_euro,
+      "utf8.js",
+      1,
+      1,
+      "2026-04-01T12:00:01Z",
+      boundary_emoji,
+  });
+  const json utf8_entries = json::parse(store.ToJson());
+  assert(utf8_entries.size() == 2);
+  assert(utf8_entries[1]["text"].get<std::string>().size() == kelpie::ConsoleStore::kMaxFieldBytes - 1);
+  assert(utf8_entries[1]["stack_trace"].get<std::string>().size() == kelpie::ConsoleStore::kMaxFieldBytes - 2);
+
   store.Clear();
   assert(store.Count() == 0);
 }

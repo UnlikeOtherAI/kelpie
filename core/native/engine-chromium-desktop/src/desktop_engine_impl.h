@@ -88,6 +88,8 @@ class DesktopEngine::Impl : public std::enable_shared_from_this<DesktopEngine::I
     // True while CloseBrowser(true) is hibernating this tab back to dormant
     // state rather than closing it permanently.
     bool discarding = false;
+    bool media_access_active = false;
+    bool media_probe_in_flight = false;
     std::chrono::steady_clock::time_point last_active_at = std::chrono::steady_clock::now();
     bool memory_purged = false;
     std::shared_ptr<TabChatSession> chat_session = std::make_shared<TabChatSession>();

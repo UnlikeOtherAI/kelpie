@@ -194,4 +194,19 @@ inline std::string NormalizeUrl(std::string_view url) {
   return result;
 }
 
+inline void TruncateUtf8(std::string& value, std::size_t max_bytes) {
+  if (value.size() <= max_bytes) return;
+  std::size_t cut = max_bytes;
+  // If `max_bytes` lands on a UTF-8 continuation byte (10xxxxxx), walk back to
+  // the lead byte of the split code point so strict UTF-8 JSON encoders never
+  // see an incomplete multi-byte sequence.
+  if ((static_cast<unsigned char>(value[cut]) & 0xC0U) == 0x80U) {
+    while (cut > 0 && (static_cast<unsigned char>(value[cut]) & 0xC0U) == 0x80U) {
+      --cut;
+    }
+  }
+  value.resize(cut);
+  value.shrink_to_fit();
+}
+
 }  // namespace kelpie::store_support

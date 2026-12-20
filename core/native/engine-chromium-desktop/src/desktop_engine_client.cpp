@@ -153,6 +153,8 @@ void DesktopCefClient::OnBeforeClose(CefRefPtr<CefBrowser> browser) {
         tab.browser = nullptr;
         tab.devtools = nullptr;
         tab.discarding = false;
+        tab.media_access_active = false;
+        tab.media_probe_in_flight = false;
         tab.loading = false;
         tab.load_progress = 0;
         tab.memory_purged = false;
@@ -241,6 +243,7 @@ void DesktopCefClient::OnLoadStart(CefRefPtr<CefBrowser> browser,CefRefPtr<CefFr
       }
       tab->document_version = NextDocumentVersion();
       tab->inspector = {};
+      tab->media_access_active = false;
     }
   }
 }
@@ -303,6 +306,14 @@ void DesktopCefClient::OnAddressChange(CefRefPtr<CefBrowser> browser,
 
 void DesktopCefClient::OnLoadingProgressChange(CefRefPtr<CefBrowser> browser, double progress) {
   if (auto* tab = owner_->FindTab(browser)) tab->load_progress = progress;
+}
+
+void DesktopCefClient::OnMediaAccessChange(CefRefPtr<CefBrowser> browser,
+                                           bool has_video_access,
+                                           bool has_audio_access) {
+  if (auto* tab = owner_->FindTab(browser)) {
+    tab->media_access_active = has_video_access || has_audio_access;
+  }
 }
 
 void DesktopCefClient::OnTitleChange(CefRefPtr<CefBrowser> browser, const CefString& title) {

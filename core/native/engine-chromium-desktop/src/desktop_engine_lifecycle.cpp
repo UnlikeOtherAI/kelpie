@@ -27,6 +27,35 @@ constexpr auto kDeepIdleDiscardDelay = std::chrono::seconds(25);
 constexpr std::size_t kWarmBackgroundTabLimit = 2;
 constexpr std::size_t kDeepIdleWarmTabLimit = 1;
 
+// Probe whether a background Chromium tab is actively playing audio or video
+// before hibernating it, matching WebKit's WKMediaPlaybackState guard.
+constexpr const char* kMediaPlaybackProbeJs =
+    "(() => {"
+    "if (navigator.mediaSession && navigator.mediaSession.playbackState === 'playing') return true;"
+    "const hasPlaying = (root) => {"
+    "  if (!root || !root.querySelectorAll) return false;"
+    "  const media = root.querySelectorAll('audio,video');"
+    "  for (let i = 0; i < media.length; i++) {"
+    "    const el = media[i];"
+    "    if (!el.paused && !el.ended && el.readyState > 1) return true;"
+    "  }"
+    "  const nodes = root.querySelectorAll('*');"
+    "  const limit = Math.min(nodes.length, 2000);"
+    "  for (let i = 0; i < limit; i++) {"
+    "    if (nodes[i].shadowRoot && hasPlaying(nodes[i].shadowRoot)) return true;"
+    "  }"
+    "  return false;"
+    "};"
+    "if (hasPlaying(document)) return true;"
+    "try {"
+    "  const frames = document.querySelectorAll('iframe');"
+    "  for (let i = 0; i < frames.length; i++) {"
+    "    try { if (frames[i].contentDocument && hasPlaying(frames[i].contentDocument)) return true; } catch (_) {}"
+    "  }"
+    "} catch (_) {}"
+    "return false;"
+    "})()";
+
 void TrimBrowserProcessMemory() {
 #if defined(_WIN32)
   _heapmin();
@@ -131,6 +160,8 @@ BrowserControlResult DesktopEngine::Impl::MaterializeTabOnUi(Tab& tab, bool visi
   tab.loading = true;
   tab.load_progress = 0;
   tab.memory_purged = false;
+  tab.media_access_active = false;
+  tab.media_probe_in_flight = false;
   tab.last_active_at = std::chrono::steady_clock::now();
   SetTabVisible(created, visible);
   RecountPartitions();
@@ -164,7 +195,9 @@ BrowserControlResult DesktopEngine::Impl::EnsureTabMaterialized(TabLease lease, 
 
 bool DesktopEngine::Impl::CanDiscardTab(const Tab& tab) const {
   if (!tab.browser || tab.closing || tab.discarding || IsTabActive(tab)) return false;
-  if (tab.loading || tab.inspector.active || tab.certificate_warning.has_value()) return false;
+  if (tab.loading || tab.media_access_active || tab.inspector.active || tab.certificate_warning.has_value()) {
+    return false;
+  }
   if (tab.dialogs.Current(tab.browser).value("showing", false)) return false;
   const int browser_id = tab.browser->GetIdentifier();
   for (const auto& popup : popups) {
@@ -207,19 +240,55 @@ void DesktopEngine::Impl::RunTabMemoryMaintenanceOnUi() {
     const bool deep_idle_excess =
         i >= kDeepIdleWarmTabLimit && (window_hidden || idle >= kDeepIdleDiscardDelay);
     if ((over_warm_budget || deep_idle_excess) && CanDiscardTab(*tab)) {
-      tab->discarding = true;
-      tab->memory_purged = false;
-      if (tab->devtools) tab->devtools->CancelAll();
-      if (CefRefPtr<CefBrowserHost> host = tab->browser->GetHost()) {
-        host->CloseBrowser(true);
+      if (!tab->media_probe_in_flight && tab->devtools) {
+        tab->media_probe_in_flight = true;
+        const std::weak_ptr<Impl> weak_self = weak_from_this();
+        const TabLease lease{tab->id, tab->generation};
+        tab->devtools->Begin(
+            tab->browser, "Runtime.evaluate",
+            {{"expression", kMediaPlaybackProbeJs}, {"awaitPromise", false}, {"returnByValue", true}},
+            /*fences_actions=*/false,
+            [weak_self, lease](const DesktopDevToolsSession::Result& res) {
+              auto self = weak_self.lock();
+              if (!self || !CefCurrentlyOn(TID_UI) || self->shutting_down.load()) return;
+              auto* target = self->FindTab(lease);
+              if (!target) return;
+              target->media_probe_in_flight = false;
+              // Fail closed: keep the tab alive if playback state cannot be confirmed.
+              bool playing = true;
+              if (res.ok && res.value.is_object() && !res.value.contains("exceptionDetails")) {
+                const auto it = res.value.find("result");
+                if (it != res.value.end() && it->is_object()) {
+                  const auto val = it->find("value");
+                  if (val != it->end() && val->is_boolean()) {
+                    playing = val->get<bool>();
+                  }
+                }
+              }
+              if (playing) {
+                target->last_active_at = std::chrono::steady_clock::now();
+                return;
+              }
+              if (!self->CanDiscardTab(*target)) return;
+              target->discarding = true;
+              target->memory_purged = false;
+              if (target->devtools) target->devtools->CancelAll();
+              if (CefRefPtr<CefBrowserHost> host = target->browser->GetHost()) {
+                host->CloseBrowser(true);
+              }
+              TrimBrowserProcessMemory();
+            });
       }
-      reclaimed = true;
       continue;
     }
     if (!tab->memory_purged && idle >= kBackgroundPurgeIdleDelay && !tab->loading &&
         !tab->inspector.active && !tab->certificate_warning) {
-      if (CefRefPtr<CefBrowserHost> host = tab->browser->GetHost()) {
-        host->ExecuteDevToolsMethod(0, "Memory.forciblyPurgeJavaScriptMemory", nullptr);
+      if (tab->devtools) {
+        // Route through DesktopDevToolsSession so message IDs stay synchronized,
+        // and use HeapProfiler.collectGarbage rather than Memory.forciblyPurgeJavaScriptMemory
+        // (which detaches Blink's WindowProxy and breaks subsequent JS evaluation).
+        tab->devtools->Begin(tab->browser, "HeapProfiler.collectGarbage", nlohmann::json::object(),
+                             /*fences_actions=*/false);
       }
       tab->memory_purged = true;
       reclaimed = true;
@@ -245,8 +314,9 @@ void DesktopEngine::SetWindowHidden(bool hidden) {
             tab.inspector.active || tab.certificate_warning) {
           continue;
         }
-        if (CefRefPtr<CefBrowserHost> host = tab.browser->GetHost()) {
-          host->ExecuteDevToolsMethod(0, "Memory.forciblyPurgeJavaScriptMemory", nullptr);
+        if (tab.devtools) {
+          tab.devtools->Begin(tab.browser, "HeapProfiler.collectGarbage", nlohmann::json::object(),
+                              /*fences_actions=*/false);
         }
         tab.memory_purged = true;
       }
