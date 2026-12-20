@@ -189,6 +189,8 @@ On the visible page, links that open a new window (`target="_blank"`) and calls 
 
 Sign-in providers and other pages that ask for a window size open a pop-up instead: a separate window on macOS, Windows and Linux, or a dismissible sheet on iOS and Android. The pop-up inherits the original tab's storage profile and existing sign-in session. The site can return its result to the original tab and close the pop-up, and you can also dismiss it with the close control. Linux requires the graphical app for native pop-up windows.
 
+On all five platforms, open pop-up windows are exposed to MCP and HTTP browser control (`tabs.list` / `get-tabs`) with their own `tabId`, `isPopup: true`, and `openerTabId`, without cluttering the browser tab strip. Agents can observe and interact with pop-ups by `tabId`, focus them with `tabs.select` / `switch-tab`, and dismiss them with `tabs.close` / `close-tab`.
+
 With WebKit (macOS, iOS) and on Android, a page keeps a handle to a tab it opened with `window.open()` and can close it; links that drop the opener (`noopener`, and `target="_blank"` links by default) do not. With Chromium on macOS, Windows and Linux the new tab loads its address fresh, so the opening page cannot script or close it, and a form posted to a new window arrives as a plain page load. A blank window a page opens to fill in later stays a pop-up there.
 
 ### Links that open other apps

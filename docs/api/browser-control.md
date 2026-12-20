@@ -36,6 +36,9 @@ the socket used.
 
 Start with `tabs.list` or `tabs.new {url?, engine?}`. Choose `tabId` explicitly for each
 page operation. Direct native control opens the tab in the background without stealing focus.
+Open website pop-ups (such as OAuth sign-in windows) are also returned by `tabs.list` with
+`isPopup: true` and `openerTabId` (when known) and support full `tab.*`, `page.*`,
+`tabs.select`, `tabs.close`, and extension targeting by `tabId`.
 On macOS, `engine` (`"webkit"` or `"chromium"`) picks that tab's renderer independently so an
 agent can launch and control background Chromium tabs while the person stays on WebKit tabs
 (or vice versa). Use `tabs.select` only when the person asks to show a tab.
