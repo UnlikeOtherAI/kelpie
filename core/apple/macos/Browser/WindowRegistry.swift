@@ -39,13 +39,21 @@ final class WindowRegistry {
         let tabStore: TabStore
         var callbacks: Callbacks?
         var ownsWindowChrome: Bool
+        var isPopupWindow: Bool
         var ownedWindow: NSWindow? { ownsWindowChrome ? window : nil }
 
-        init(id: String, window: NSWindow?, tabStore: TabStore, ownsWindowChrome: Bool) {
+        init(
+            id: String,
+            window: NSWindow?,
+            tabStore: TabStore,
+            ownsWindowChrome: Bool,
+            isPopupWindow: Bool = false
+        ) {
             self.id = id
             self.window = window
             self.tabStore = tabStore
             self.ownsWindowChrome = ownsWindowChrome
+            self.isPopupWindow = isPopupWindow
         }
     }
 
@@ -58,13 +66,26 @@ final class WindowRegistry {
     /// call repeatedly with the same id; subsequent calls refresh the weak
     /// window reference but preserve any installed callbacks.
     @discardableResult
-    func register(id: String, window: NSWindow?, tabStore: TabStore, ownsWindowChrome: Bool = true) -> String {
+    func register(
+        id: String,
+        window: NSWindow?,
+        tabStore: TabStore,
+        ownsWindowChrome: Bool = true,
+        isPopupWindow: Bool = false
+    ) -> String {
         if let existing = entries[id] {
             existing.window = window
             existing.ownsWindowChrome = ownsWindowChrome
+            existing.isPopupWindow = isPopupWindow
             return id
         }
-        entries[id] = Entry(id: id, window: window, tabStore: tabStore, ownsWindowChrome: ownsWindowChrome)
+        entries[id] = Entry(
+            id: id,
+            window: window,
+            tabStore: tabStore,
+            ownsWindowChrome: ownsWindowChrome,
+            isPopupWindow: isPopupWindow
+        )
         registrationOrder.append(id)
         return id
     }
@@ -115,6 +136,41 @@ final class WindowRegistry {
             }
         }
         return registrationOrder.last.flatMap { entries[$0] }
+    }
+
+    /// Resolves the non-popup host window that owns a pop-up window, if registered.
+    func hostEntry(for entry: Entry) -> Entry? {
+        guard entry.isPopupWindow else { return entry }
+        if let hostStore = entry.tabStore.tabHost,
+           let host = self.entry(hosting: hostStore),
+           !host.isPopupWindow {
+            return host
+        }
+        return nil
+    }
+
+    /// Non-popup browser window to target for operations such as `new-tab` when no
+    /// `windowId` is supplied, even while a pop-up window is currently key.
+    func defaultHostEntry() -> Entry? {
+        if let current = defaultEntry() {
+            if !current.isPopupWindow { return current }
+            if let host = hostEntry(for: current) { return host }
+        }
+        if let main = NSApplication.shared.mainWindow,
+           let entry = entries.values.first(where: { !$0.isPopupWindow && $0.window === main }) {
+            return entry
+        }
+        for id in registrationOrder.reversed() {
+            if let entry = entries[id], !entry.isPopupWindow, entry.window != nil {
+                return entry
+            }
+        }
+        for id in registrationOrder.reversed() {
+            if let entry = entries[id], !entry.isPopupWindow {
+                return entry
+            }
+        }
+        return defaultEntry()
     }
 
     /// Resolve `(windowId?, tabId?)` to a registry entry, applying the same

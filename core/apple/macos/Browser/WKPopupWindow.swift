@@ -5,20 +5,30 @@ import WebKit
 /// A secondary WebKit browsing context tied to its opener, with the actual
 /// origin in native window chrome and a tab ID for browser control.
 @MainActor
-final class WKPopupWindow: NSObject, NSWindowDelegate {
+final class WKPopupWindow: NSObject, NSWindowDelegate, BrowserPopupWindow {
     let id = UUID()
     let webView: WKWebView
     var onClose: (() -> Void)?
 
     private let window: NSWindow
+    private let renderer: WKWebViewRenderer
     private let tabStore: TabStore
+    private weak var tabHost: TabStore?
     private weak var openerWindow: NSWindow?
     private var urlObservation: AnyCancellable?
 
     init(opener: Tab, configuration: WKWebViewConfiguration, features: WKWindowFeatures, tabHost: TabStore) {
         let renderer = WKWebViewRenderer(configuration: configuration)
-        let spec = TabSpec(partition: opener.partition, persistent: opener.persistent, pageRenderer: renderer)
+        let spec = TabSpec(
+            partition: opener.partition,
+            persistent: opener.persistent,
+            pageRenderer: renderer,
+            isPopup: true,
+            openerTabID: opener.id
+        )
         let tab = Tab(spec: spec)
+        self.renderer = renderer
+        self.tabHost = tabHost
         tabStore = TabStore(isolatedTab: tab, tabHost: tabHost)
         webView = renderer.webView
 
@@ -42,6 +52,14 @@ final class WKPopupWindow: NSObject, NSWindowDelegate {
         window.setFrameOrigin(NSPoint(x: available.midX - width / 2, y: available.midY - window.frame.height / 2))
         window.contentView = webView
         window.delegate = self
+        let openerScriptMessage = opener.renderer.onScriptMessage
+        renderer.onScriptMessage = { name, body in
+            if let openerScriptMessage {
+                openerScriptMessage(name, body)
+            } else if name == "kelpieNetwork" {
+                HandlerContext.recordNetworkScriptMessage(body)
+            }
+        }
         renderer.onClose = { [weak self] in self?.close() }
         urlObservation = tab.$currentURL.sink { [weak self] url in
             self?.setWindowTitle(url)
@@ -49,7 +67,25 @@ final class WKPopupWindow: NSObject, NSWindowDelegate {
     }
 
     func show() {
-        WindowRegistry.shared.register(id: id.uuidString, window: window, tabStore: tabStore)
+        WindowRegistry.shared.register(id: id.uuidString, window: window, tabStore: tabStore, isPopupWindow: true)
+        WindowRegistry.shared.installCallbacks(
+            for: id.uuidString,
+            callbacks: WindowRegistry.Callbacks(
+                onNewTab: { [weak self] spec in
+                    guard let host = self?.tabHost else {
+                        return self?.tabStore.addTab(spec: spec) ?? Tab(spec: spec)
+                    }
+                    return WindowRegistry.shared.entry(hosting: host)?.callbacks?.onNewTab(spec) ?? host.addTab(spec: spec)
+                },
+                onSwitchTab: { [weak self] _ in
+                    self?.window.makeKeyAndOrderFront(nil)
+                },
+                onCloseTab: { [weak self] _ in
+                    self?.close()
+                },
+                onWillLoad: {}
+            )
+        )
         window.makeKeyAndOrderFront(nil)
     }
 
@@ -57,10 +93,14 @@ final class WKPopupWindow: NSObject, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         let restoreFocus = window.isKeyWindow
+        renderer.onScriptMessage = nil
+        renderer.onClose = nil
         WindowRegistry.shared.unregister(id: id.uuidString)
         tabStore.closeAll()
         if restoreFocus, openerWindow?.isVisible == true { openerWindow?.makeKeyAndOrderFront(nil) }
-        onClose?()
+        let closeCallback = onClose
+        onClose = nil
+        closeCallback?()
     }
 
     private func setWindowTitle(_ address: String) {

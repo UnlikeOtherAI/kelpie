@@ -36,6 +36,9 @@ struct RendererHandler {
                   let tab = entry.tabStore.tabs.first(where: { $0.id == uuid }) else {
                 return errorResponse(code: "TAB_NOT_FOUND", message: "No tab with id \"\(tabIdStr)\"")
             }
+            if tab.isPopup {
+                return errorResponse(code: "UNSUPPORTED", message: "Cannot switch renderer engine on a pop-up window.")
+            }
             if tab.engine == engine {
                 return successResponse(["engine": engine.rawValue, "tabId": tab.id.uuidString, "changed": false])
             }
@@ -51,14 +54,15 @@ struct RendererHandler {
         }
 
         let hasTabsOnOtherEngine = WindowRegistry.shared.allEntriesIncludingDetached()
-            .contains { entry in entry.tabStore.tabs.contains { $0.engine != engine } }
+            .contains { entry in !entry.isPopupWindow && entry.tabStore.tabs.contains { $0.engine != engine } }
         if engine == rendererState.activeEngine && !hasTabsOnOtherEngine {
             return successResponse(["engine": engine.rawValue, "changed": false])
         }
 
         await onSwitch(engine)
         guard rendererState.activeEngine == engine,
-              !WindowRegistry.shared.allEntriesIncludingDetached().contains(where: { $0.tabStore.tabs.contains { $0.engine != engine } }) else {
+              !WindowRegistry.shared.allEntriesIncludingDetached()
+                  .contains(where: { !$0.isPopupWindow && $0.tabStore.tabs.contains { $0.engine != engine } }) else {
             return errorResponse(code: "ENGINE_UNAVAILABLE", message: "The requested engine could not start.")
         }
 
