@@ -20,27 +20,30 @@ final class BrowserChromeSampler {
     private var currentURL: URL?
     private var onSample: (ChromeRGB?) -> Void = { _ in }
 
-    func navigationStarted() {
+    private func invalidateSample() {
         generation += 1
         settledSample?.cancel()
         pending?.cancel()
         pending = nil
+        needsSample = false
+        webView?.underPageBackgroundColor = nil
     }
 
     func update(webView: WKWebView?, onSample: @escaping (ChromeRGB?) -> Void) {
         self.onSample = onSample
         if webView == nil { onSample(nil) }
         if self.webView !== webView {
-            generation += 1
-            settledSample?.cancel()
-            pending?.cancel()
-            pending = nil
+            invalidateSample()
             loadingObservation = nil
             self.webView = webView
             currentURL = webView?.url
-            loadingObservation = webView?.observe(\.isLoading, options: [.new]) { [weak self] _, change in
-                guard change.newValue == false else { return }
-                Task { @MainActor in self?.requestSample() }
+            loadingObservation = webView?.observe(\.isLoading, options: [.new]) { [weak self] webView, change in
+                guard let loading = change.newValue else { return }
+                Task { @MainActor in
+                    guard let self, webView === self.webView else { return }
+                    if loading { self.invalidateSample() }
+                    if !webView.isLoading { self.requestSample() }
+                }
             }
             if webView != nil { requestSample() }
         } else if currentURL != webView?.url {
@@ -76,16 +79,27 @@ final class BrowserChromeSampler {
     private func capture() {
         guard let webView, !webView.isHidden, webView.bounds.width > 0, webView.bounds.height > 0 else { return }
         needsSample = false
+        guard !webView.isLoading else { return }
+        let top: CGFloat
+        #if os(iOS)
+        // The viewport can start above the document during a pull. Sample the page edge beneath the gap.
+        top = ceil(max(0, -webView.scrollView.contentOffset.y))
+        #else
+        top = 0
+        #endif
+        let height = min(12, webView.bounds.height - top)
+        guard height > 0 else { return }
         sampling = true
         let request = generation
         let configuration = WKSnapshotConfiguration()
-        configuration.rect = CGRect(x: 0, y: 0, width: webView.bounds.width, height: min(12, webView.bounds.height))
+        configuration.rect = CGRect(x: 0, y: top, width: webView.bounds.width, height: height)
         configuration.snapshotWidth = 64
         webView.takeSnapshot(with: configuration) { [weak self, weak webView] image, _ in
             guard let self else { return }
             self.sampling = false
-            if request == self.generation, webView === self.webView,
+            if request == self.generation, let webView, webView === self.webView, !webView.isLoading,
                let image, let sample = Self.backgroundColor(image) {
+                webView.underPageBackgroundColor = sample.color
                 self.onSample(sample)
             }
             if self.needsSample { self.requestSample() }
