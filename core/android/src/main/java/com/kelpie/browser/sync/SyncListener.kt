@@ -9,6 +9,8 @@ import io.ktor.server.application.call
 import io.ktor.server.engine.ApplicationEngine
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.netty.Netty
+import io.netty.buffer.UnpooledByteBufAllocator
+import io.netty.channel.ChannelOption
 import io.ktor.server.plugins.origin
 import io.ktor.server.request.receiveChannel
 import io.ktor.server.response.header
@@ -61,6 +63,13 @@ class SyncListener(
             port = 0,
             host = host,
             configure = {
+                connectionGroupSize = 1
+                workerGroupSize = 1
+                callGroupSize = 2
+                configureBootstrap = {
+                    option(ChannelOption.ALLOCATOR, UnpooledByteBufAllocator.DEFAULT)
+                    childOption(ChannelOption.ALLOCATOR, UnpooledByteBufAllocator.DEFAULT)
+                }
                 maxInitialLineLength = 4096
                 maxHeaderSize = 16 * 1024
                 maxChunkSize = 64 * 1024

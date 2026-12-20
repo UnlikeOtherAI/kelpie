@@ -28,6 +28,8 @@ internal class WebPopupPresenter(
 
     private val popups = mutableMapOf<WebView, Popup>()
 
+    fun hasPopupFor(opener: WebView): Boolean = popups.values.any { it.opener === opener }
+
     @SuppressLint("SetJavaScriptEnabled")
     fun open(
         opener: WebView,
@@ -125,6 +127,13 @@ internal class WebPopupPresenter(
             popups.remove(view)
             closeFor(view)
             content.removeView(view)
+            view.stopLoading()
+            view.onPause()
+            view.setDownloadListener(null)
+            view.webChromeClient = null
+            view.webViewClient = WebViewClient()
+            view.loadUrl("about:blank")
+            view.removeAllViews()
             view.destroy()
         }
         popups[view] = Popup(opener, dialog)

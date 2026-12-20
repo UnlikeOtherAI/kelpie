@@ -43,7 +43,10 @@ object NessieConnection {
     private val mutableState = MutableStateFlow(State())
     val state = mutableState.asStateFlow()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val client = OkHttpClient.Builder().build()
+    private val client =
+        com.kelpie.browser.network.KelpieHttpClient.shared
+            .newBuilder()
+            .build()
     private var appContext: Context? = null
     private var host: HandlerContext? = null
     private var browser: ConnectBrowser? = null
@@ -111,6 +114,8 @@ object NessieConnection {
     fun claimTab(tabId: String) {
         controlledTab = tabId
     }
+
+    fun isTabPinned(tabId: String): Boolean = controlledTab == tabId
 
     fun personChangedTab() {
         personTookControl("The person changed tabs")

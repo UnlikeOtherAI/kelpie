@@ -67,7 +67,7 @@ class HandlerContext(
         tabStore
             ?.tabs
             ?.value
-            ?.firstOrNull { it.webView === view }
+            ?.firstOrNull { it.liveWebView === view }
             ?.diagnostics
 
     private val _activePanel = MutableStateFlow<String?>(null)

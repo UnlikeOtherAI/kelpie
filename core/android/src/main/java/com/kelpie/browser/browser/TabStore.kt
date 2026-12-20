@@ -2,8 +2,12 @@ package com.kelpie.browser.browser
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.view.View.MeasureSpec
+import android.graphics.Bitmap
+import android.os.SystemClock
+import android.util.LruCache
+import android.view.ViewGroup
 import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
 import com.kelpie.browser.connect.NessieConnection
 import com.kelpie.browser.handlers.HandlerContext
@@ -12,10 +16,14 @@ import com.kelpie.browser.kelpieActivity
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
-/** Manages the set of open browser tabs. Creates configured WebViews for new tabs. */
+/**
+ * Manages the set of open browser tabs. Lazily materializes WebViews for
+ * dormant restored tabs and start-page tabs, and delegates background
+ * hibernation to [TabMemoryManager].
+ */
 class TabStore(
-    private val context: Context,
-    private val handlerContext: HandlerContext,
+    internal val context: Context,
+    internal val handlerContext: HandlerContext,
     private val browserState: BrowserState,
 ) {
     private val previewSampler = context.kelpieActivity()?.window?.let(::ChromeSampler)
@@ -27,27 +35,51 @@ class TabStore(
     internal val fileChooser = (context.kelpieActivity() as? ComponentActivity)?.let(::WebFileChooser)
     internal val microphonePermission =
         (context.kelpieActivity() as? ComponentActivity)?.let { activity ->
-            WebMicrophonePermission(activity) { activeTab?.webView === it && it.isShown }
+            WebMicrophonePermission(activity) { activeTab?.liveWebView === it && it.isShown }
         }
-    private val previewTabs = mutableListOf<String>()
+
+    private val previewCache =
+        object : LruCache<String, Bitmap>(MAX_PREVIEW_CACHE_BYTES) {
+            override fun sizeOf(
+                key: String,
+                value: Bitmap,
+            ): Int = value.allocationByteCount.coerceAtLeast(1)
+
+            override fun entryRemoved(
+                evicted: Boolean,
+                key: String,
+                oldValue: Bitmap,
+                newValue: Bitmap?,
+            ) {
+                if (evicted && oldValue !== newValue) {
+                    _tabs.value.firstOrNull { it.id == key }?.let { tab ->
+                        if (tab.preview === oldValue) tab.preview = null
+                    }
+                }
+            }
+        }
+
+    internal val memoryManager = TabMemoryManager(this)
 
     fun captureActivePreview() {
         val tab = activeTab ?: return
+        val wv = tab.liveWebView ?: return
         if (tab.isStartPage) return
-        previewTabs.remove(tab.id)
-        previewTabs.add(tab.id)
-        while (previewTabs.size > 12) {
-            val oldest = previewTabs.removeAt(0)
-            _tabs.value.firstOrNull { it.id == oldest }?.preview = null
-        }
         val url = tab.currentUrl
-        previewSampler?.capture(tab.webView) { preview ->
-            if (_tabs.value.any { it === tab } && tab.currentUrl == url && tab.id in previewTabs) tab.preview = preview
+        previewSampler?.capture(wv) { preview ->
+            if (preview != null) {
+                if (_tabs.value.any { it === tab } && tab.currentUrl == url) {
+                    previewCache.put(tab.id, preview)
+                    tab.preview = preview
+                } else {
+                    preview.recycle()
+                }
+            }
         }
     }
 
     fun discardPreviews() {
-        previewTabs.clear()
+        previewCache.evictAll()
         _tabs.value.forEach { it.preview = null }
     }
 
@@ -67,8 +99,13 @@ class TabStore(
             if (restoredTabs.isNotEmpty()) {
                 _tabs.value = restoredTabs
                 val activeRecord = session.tabs.getOrNull(session.activeIndex)
-                _activeTabId.value = restoredTabs.firstOrNull { activeRecord != null && it.currentUrl == activeRecord.url && it.partition == activeRecord.partition }?.id
-                    ?: restoredTabs.first().id
+                val selected =
+                    restoredTabs.firstOrNull {
+                        activeRecord != null && it.currentUrl == activeRecord.url && it.partition == activeRecord.partition
+                    } ?: restoredTabs.first()
+                _activeTabId.value = selected.id
+                selected.lastActiveAtMs = SystemClock.elapsedRealtime()
+                selected.ensureWebView()
             }
         }
         if (_tabs.value.isEmpty()) {
@@ -76,13 +113,15 @@ class TabStore(
                 !context
                     .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                     .getBoolean(KEY_HIDE_WELCOME, false)
-            val tab = createTab(isStartPage = showStartPage)
+            val tab = createLazyTab(isStartPage = showStartPage)
             _tabs.value = listOf(tab)
             _activeTabId.value = tab.id
             if (!showStartPage) {
+                tab.currentUrl = HomeStore.url
                 tab.webView.loadUrl(HomeStore.url)
             }
         }
+        memoryManager.start()
     }
 
     fun addTab(
@@ -94,26 +133,24 @@ class TabStore(
         val profile = partition?.let { PartitionRegistry.resolve(it) }
         if (select) {
             NessieConnection.personChangedTab()
-            activeTab?.webView?.let { microphonePermission?.cancel(it) }
+            activeTab?.liveWebView?.let { microphonePermission?.cancel(it) }
             captureActivePreview()
+            activeTab?.let { previous ->
+                previous.lastActiveAtMs = SystemClock.elapsedRealtime()
+                previous.suspendForBackground()
+            }
         }
-        val tab = createTab(partition = partition, profile = profile, name = name)
+        val tab = createLazyTab(isStartPage = url == null, partition = partition, profile = profile, name = name)
         _tabs.value = _tabs.value + tab
         if (select) {
             _activeTabId.value = tab.id
-        } else {
-            activeTab?.webView?.let { visible ->
-                tab.webView.measure(
-                    MeasureSpec.makeMeasureSpec(visible.width, MeasureSpec.EXACTLY),
-                    MeasureSpec.makeMeasureSpec(visible.height, MeasureSpec.EXACTLY),
-                )
-                tab.webView.layout(0, 0, visible.width, visible.height)
-            }
+            tab.lastActiveAtMs = SystemClock.elapsedRealtime()
         }
         if (url != null) {
             tab.isStartPage = false
             tab.currentUrl = url
             tab.webView.loadUrl(url)
+            if (!select) tab.suspendForBackground()
         }
         persistSession()
         return tab
@@ -136,13 +173,19 @@ class TabStore(
                 return false
             }
         NessieConnection.personChangedTab()
-        activeTab?.webView?.let { microphonePermission?.cancel(it) }
+        activeTab?.liveWebView?.let { microphonePermission?.cancel(it) }
         captureActivePreview()
-        val tab = createTab(isStartPage = false, partition = partition, profile = profile)
+        activeTab?.let { previous ->
+            previous.lastActiveAtMs = SystemClock.elapsedRealtime()
+            previous.suspendForBackground()
+        }
+        val tab = createLazyTab(isStartPage = false, partition = partition, profile = profile)
+        val wv = tab.ensureWebView()
         _tabs.value = _tabs.value + tab
         _activeTabId.value = tab.id
+        tab.lastActiveAtMs = SystemClock.elapsedRealtime()
         persistSession()
-        transport.webView = tab.webView
+        transport.webView = wv
         result.sendToTarget()
         return true
     }
@@ -151,12 +194,12 @@ class TabStore(
         if (id == _activeTabId.value) {
             NessieConnection.personChangedTab()
         }
-        previewTabs.remove(id)
+        previewCache.remove(id)
         val index = _tabs.value.indexOfFirst { it.id == id }
         if (index < 0) return
 
         if (_tabs.value.size == 1) {
-            val replacement = createTab()
+            val replacement = createLazyTab()
             val currentTab = _tabs.value.first()
             destroyTab(currentTab)
             _tabs.value = listOf(replacement)
@@ -169,7 +212,10 @@ class TabStore(
         _tabs.value = _tabs.value.filterNot { it.id == id }
         destroyTab(removed)
         if (_activeTabId.value == id) {
-            _activeTabId.value = _tabs.value[minOf(index, _tabs.value.size - 1)].id
+            val next = _tabs.value[minOf(index, _tabs.value.size - 1)]
+            _activeTabId.value = next.id
+            next.lastActiveAtMs = SystemClock.elapsedRealtime()
+            next.resumeForForeground()
         }
         persistSession()
     }
@@ -178,14 +224,19 @@ class TabStore(
         if (id != _activeTabId.value) {
             NessieConnection.personChangedTab()
         }
-        if (_tabs.value.any { it.id == id }) {
-            if (id != _activeTabId.value) {
-                activeTab?.webView?.let { microphonePermission?.cancel(it) }
-                captureActivePreview()
+        val next = _tabs.value.firstOrNull { it.id == id } ?: return
+        if (id != _activeTabId.value) {
+            activeTab?.liveWebView?.let { microphonePermission?.cancel(it) }
+            captureActivePreview()
+            activeTab?.let { previous ->
+                previous.lastActiveAtMs = SystemClock.elapsedRealtime()
+                previous.suspendForBackground()
             }
-            _activeTabId.value = id
-            persistSession()
         }
+        _activeTabId.value = id
+        next.lastActiveAtMs = SystemClock.elapsedRealtime()
+        next.resumeForForeground()
+        persistSession()
     }
 
     /**
@@ -193,6 +244,7 @@ class TabStore(
      * JavaScript interface, and WebChromeClient references do not leak across Activity recreation.
      */
     fun destroyAllTabs() {
+        memoryManager.stop()
         discardPreviews()
         previewSampler?.cancel()
         val snapshot = _tabs.value
@@ -203,13 +255,25 @@ class TabStore(
         microphonePermission?.close()
     }
 
-    @SuppressLint("SetJavaScriptEnabled")
-    private fun createTab(
+    private fun createLazyTab(
         isStartPage: Boolean = true,
         partition: String? = null,
         profile: String? = null,
         name: String? = null,
-    ): BrowserTab {
+        initialUrl: String = "",
+    ): BrowserTab =
+        BrowserTab(
+            partition = partition,
+            name = name,
+            isStartPage = isStartPage,
+            initialUrl = initialUrl,
+        ) { tab -> buildConfiguredWebView(tab, profile) }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun buildConfiguredWebView(
+        tab: BrowserTab,
+        profile: String?,
+    ): WebView {
         val webView =
             WebView(context).apply {
                 PartitionRegistry.bind(this, profile)
@@ -223,16 +287,27 @@ class TabStore(
                 BrowserUserAgent.applyTo(settings)
                 WebSocketHandler.installBridge(this)
             }
-        val tab = BrowserTab(webView = webView, isStartPage = isStartPage, partition = partition, name = name)
         webView.addJavascriptInterface(JsBridge(handlerContext, tab.diagnostics), JS_BRIDGE_NAME)
         installTabWebViewClients(webView, tab, this, browserState, handlerContext)
-        return tab
+        return webView
     }
 
     private fun destroyTab(tab: BrowserTab) {
-        val webView = tab.webView
-        webView.webChromeClient = null
+        tab.preview = null
         handlerContext.dialogState.dismissPending(tab.id)
+        val webView = tab.detachForHibernation(preserveState = false) ?: return
+        teardownWebView(webView)
+    }
+
+    internal fun teardownWebView(webView: WebView) {
+        (webView.parent as? ViewGroup)?.removeView(webView)
+        webView.stopLoading()
+        webView.onPause()
+        webView.setDownloadListener(null)
+        webView.setOnTouchListener(null)
+        webView.setOnScrollChangeListener(null)
+        webView.webChromeClient = null
+        webView.webViewClient = WebViewClient()
         popupPresenter?.closeFor(webView)
         fileChooser?.cancel(webView)
         microphonePermission?.cancel(webView)
@@ -240,18 +315,29 @@ class TabStore(
             webView.removeJavascriptInterface(JS_BRIDGE_NAME)
         } catch (_: Exception) {
         }
+        try {
+            webView.loadUrl("about:blank")
+            webView.clearHistory()
+            webView.removeAllViews()
+        } catch (_: Exception) {
+        }
         webView.destroy()
         handlerContext.browserRetirement.retireTarget(webView)
+        if (handlerContext.webView === webView) handlerContext.webView = null
+        if (browserState.webView === webView) browserState.webView = null
     }
 
     private fun restoredTabs(records: List<SessionStore.TabRecord>): List<BrowserTab> =
         records.mapNotNull { record ->
             try {
                 val profile = record.partition?.let { PartitionRegistry.resolve(it, restoring = true) }
-                createTab(isStartPage = false, partition = record.partition, profile = profile, name = record.name).also {
-                    it.currentUrl = record.url
-                    it.webView.loadUrl(record.url)
-                }
+                createLazyTab(
+                    isStartPage = false,
+                    partition = record.partition,
+                    profile = profile,
+                    name = record.name,
+                    initialUrl = record.url,
+                )
             } catch (failure: PartitionRegistry.Failure) {
                 android.util.Log.w("TabStore", "Skipped unavailable isolated tab: ${failure.code}")
                 null
@@ -266,5 +352,6 @@ class TabStore(
         private const val PREFS_NAME = "kelpie_prefs"
         private const val KEY_HIDE_WELCOME = "hide_welcome_card"
         private const val JS_BRIDGE_NAME = "KelpieBridge"
+        private const val MAX_PREVIEW_CACHE_BYTES = 6 * 1024 * 1024
     }
 }

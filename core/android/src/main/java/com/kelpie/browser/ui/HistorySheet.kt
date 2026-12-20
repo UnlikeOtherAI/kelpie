@@ -18,6 +18,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -54,8 +55,9 @@ fun HistorySheet(
                 modifier = Modifier.weight(1f).padding(horizontal = SheetGutter, vertical = 24.dp),
             )
         } else {
+            val reversedEntries = remember(entries) { entries.asReversed() }
             LazyColumn(Modifier.weight(1f)) {
-                items(entries.reversed(), key = { it.id }) { entry ->
+                items(reversedEntries, key = { it.id }) { entry ->
                     HistoryRow(entry) {
                         onNavigate(entry.url)
                         onDismiss()

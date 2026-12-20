@@ -22,6 +22,7 @@ internal data class BrowserDownload(
     val id: String,
     val name: String,
     val mime: String,
+    val tabId: String? = null,
     val uri: Uri? = null,
     val error: String? = null,
 ) {
@@ -31,15 +32,24 @@ internal data class BrowserDownload(
 internal object BrowserDownloads {
     val items = mutableStateListOf<BrowserDownload>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val client = OkHttpClient.Builder().followRedirects(false).build()
+    private val client =
+        com.kelpie.browser.network.KelpieHttpClient.shared
+            .newBuilder()
+            .followRedirects(false)
+            .build()
 
-    fun attach(view: WebView) {
+    fun hasActiveDownload(tabId: String): Boolean = items.any { !it.finished && it.tabId == tabId }
+
+    fun attach(
+        view: WebView,
+        tabId: String? = null,
+    ) {
         view.setDownloadListener { url, agent, disposition, mime, _ ->
             val suggested = disposition?.let(URLUtilCompat::getFilenameFromContentDisposition) ?: URLUtilCompat.guessFileName(url, null, mime)
             val name = safeDownloadName(suggested)
             val extensionType = MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase())
             val type = mime?.takeUnless { it.isBlank() || it == "application/octet-stream" } ?: extensionType ?: "application/octet-stream"
-            val item = BrowserDownload(UUID.randomUUID().toString(), name, type)
+            val item = BrowserDownload(UUID.randomUUID().toString(), name, type, tabId = tabId)
             val cookies = PartitionRegistry.cookies(view)
             val context = view.context.applicationContext
             items.add(0, item)

@@ -171,8 +171,8 @@ class UOASettingsStream(
 
     companion object {
         private val client =
-            OkHttpClient
-                .Builder()
+            com.kelpie.browser.network.KelpieHttpClient.shared
+                .newBuilder()
                 .followRedirects(false)
                 .followSslRedirects(false)
                 .pingInterval(20, TimeUnit.SECONDS)

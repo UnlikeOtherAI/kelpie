@@ -17,6 +17,6 @@ open class KelpieBrowserActivity : ComponentActivity() {
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (::browser.isInitialized) browser.trimMemory()
+        if (::browser.isInitialized) browser.trimMemory(level)
     }
 }

@@ -19,8 +19,8 @@ import java.util.concurrent.TimeUnit
  */
 class SyncHttpTransport : SyncTransport {
     private val base =
-        OkHttpClient
-            .Builder()
+        com.kelpie.browser.network.KelpieHttpClient.shared
+            .newBuilder()
             .followRedirects(false)
             .followSslRedirects(false)
             .retryOnConnectionFailure(false)

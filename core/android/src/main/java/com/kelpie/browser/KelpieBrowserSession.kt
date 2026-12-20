@@ -1,6 +1,10 @@
 package com.kelpie.browser
 
+import android.content.ComponentCallbacks2
+import android.content.res.Configuration
 import android.view.View
+import android.content.ComponentCallbacks2
+import android.content.res.Configuration
 import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.platform.ComposeView
@@ -69,6 +73,19 @@ class KelpieBrowserSession(
     val connectionInstallationId: String get() = deviceInfo.id
     private var closed = false
     private val browserView: ComposeView
+    private val memoryCallbacks =
+        object : ComponentCallbacks2 {
+            override fun onConfigurationChanged(newConfig: Configuration) = Unit
+
+            @Deprecated("Deprecated in Java")
+            override fun onLowMemory() {
+                trimMemory(ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL)
+            }
+
+            override fun onTrimMemory(level: Int) {
+                trimMemory(level)
+            }
+        }
     private val lifecycleObserver =
         LifecycleEventObserver { _, event ->
             when (event) {
@@ -165,6 +182,7 @@ class KelpieBrowserSession(
         com.kelpie.browser.connect.NessieConnection
             .start(browserContext, handlerContext)
         if (localControlEnabled) startServer(deviceInfo)
+        applicationContext.registerComponentCallbacks(memoryCallbacks)
         activity.lifecycle.addObserver(lifecycleObserver)
     }
 
@@ -173,10 +191,14 @@ class KelpieBrowserSession(
             .refreshAccountBookmarks()
         com.kelpie.browser.connect.NessieConnection
             .setForeground(true)
+        com.kelpie.browser.ai.openai.OpenAIRuntime.monitor
+            .setForeground(true)
     }
 
     private fun onPause() {
         com.kelpie.browser.connect.NessieConnection
+            .setForeground(false)
+        com.kelpie.browser.ai.openai.OpenAIRuntime.monitor
             .setForeground(false)
     }
 
@@ -287,24 +309,30 @@ class KelpieBrowserSession(
         KelpieNetworkService.start(applicationContext)
     }
 
-    fun trimMemory() {
-        handlerContext.tabStore?.discardPreviews()
+    fun trimMemory(level: Int = ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+        if (closed) return
+        handlerContext.tabStore?.memoryManager?.handleTrimMemory(level)
     }
 
     private fun onStop() {
         com.kelpie.browser.browser.NetworkTrafficStore
             .flush()
+        HistoryStore.flush()
+        handlerContext.tabStore?.memoryManager?.handleBackgrounded()
     }
 
     fun close() {
         if (closed) return
         closed = true
+        runCatching { applicationContext.unregisterComponentCallbacks(memoryCallbacks) }
         activity.lifecycle.removeObserver(lifecycleObserver)
         accountLogin.unregister()
         com.kelpie.browser.connect.NessieConnection
             .detach(handlerContext)
         com.kelpie.browser.account.UOAAccount
             .detach(activity)
+        com.kelpie.browser.ai.openai.OpenAIRuntime.monitor
+            .setForeground(false)
         handlerContext.dialogState.dismissPending()
         val tabs = handlerContext.tabStore
         browserView.disposeComposition()
@@ -317,8 +345,12 @@ class KelpieBrowserSession(
             NetworkServiceState.clearIf(it)
         }
         networkStage = null
+        val gateway = router.browserGateway
+        router.clear()
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
-            router.browserGateway?.close()
+            gateway?.close()
+            com.kelpie.browser.ai.LocalInference
+                .unloadImmediately()
         }
         if (!activity.isChangingConfigurations) KelpieNetworkService.stop(applicationContext)
         httpServer = null
