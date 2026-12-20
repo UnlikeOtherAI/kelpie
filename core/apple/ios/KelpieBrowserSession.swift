@@ -98,6 +98,7 @@ public final class KelpieBrowserSession: ObservableObject {
         serverState.router.retire()
         NetworkTrafficStore.shared.flush()
         tabStore.closeAll()
+        serverState.handlerContext.tabStore = nil
         if externalDisplaysEnabled { ExternalDisplayManager.shared.detach() }
     }
 

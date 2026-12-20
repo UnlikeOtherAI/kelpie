@@ -29,6 +29,9 @@ final class TabMemoryEfficiencyTests: XCTestCase {
         XCTAssertTrue(bg2.hasLiveWebView)
         XCTAssertTrue(bg3.hasLiveWebView)
 
+        bg1.webView.stopLoading()
+        bg2.webView.stopLoading()
+        bg3.webView.stopLoading()
         bg1.isLoading = false
         bg2.isLoading = false
         bg3.isLoading = false

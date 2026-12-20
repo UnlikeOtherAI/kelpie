@@ -105,7 +105,7 @@ final class HandlerContext: NSObject, WKScriptMessageHandler {
     func navigationIssued(_ navigation: AnyObject?) {
         if let webView { ConnectDocument.issued(webView, navigation: navigation) }
     }
-    weak var tabStore: TabStore?
+    var tabStore: TabStore?
     func targetView(tabId: String?) -> WKWebView? {
         if let tabStore {
             guard let tabId else { return tabStore.activeBrowserTab?.webView }
