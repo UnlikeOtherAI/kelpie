@@ -25,6 +25,7 @@ namespace kelpie::windows {
 namespace {
 
 constexpr UINT_PTR kCefPumpTimerId = 0x4B50;
+constexpr UINT_PTR kMemoryMaintenanceTimerId = 0x4B52;
 // WM_APP spans 0x8000-0xBFFF. Both pump messages have to stay inside that
 // range; past 0xBFFF they collide with the RegisterWindowMessage space.
 constexpr UINT kScheduleCefPumpMessage = WM_APP + 0x4B;
@@ -120,7 +121,10 @@ bool WindowsApp::InitializeDesktopRuntime() {
   }
   if (!CreateCefPumpWindow(instance_)) {
     startup_diagnostics_.Fail(StartupStage::kNativeHost, "Chromium message pump could not be created");
-    native_control_.Shutdown();
+    if (shell_ && shell_->hwnd() != nullptr) {
+    KillTimer(shell_->hwnd(), kMemoryMaintenanceTimerId);
+  }
+  native_control_.Shutdown();
     return false;
   }
 #if defined(HAS_CEF)
@@ -342,7 +346,8 @@ bool WindowsApp::InitializeDesktopRuntime() {
     return false;
   }
   browser_view_->ShowFallback(false);
-  SetTimer(shell_->hwnd(), 3, 300, nullptr);
+  // Drive periodic idle background tab memory maintenance without hammering the UI loop.
+  SetTimer(shell_->hwnd(), kMemoryMaintenanceTimerId, 2000, nullptr);
   if (config_.uoa_session) account_->UseHostSession(config_.uoa_session);
   account_->RestoreSession();
   connection_=std::make_unique<connect::Client>(*account_,config_.profile_dir,"windows",runtime.device_id,
@@ -376,6 +381,9 @@ bool WindowsApp::ShutdownDesktopRuntime() {
     account_.reset();
     desktop_app_.reset();
   }
+  if (shell_ && shell_->hwnd() != nullptr) {
+    KillTimer(shell_->hwnd(), kMemoryMaintenanceTimerId);
+  }
   native_control_.Shutdown();
 #if defined(HAS_CEF)
   SetDesktopCefMessagePumpScheduler({});
@@ -392,15 +400,28 @@ bool WindowsApp::ShutdownDesktopRuntime() {
 
 void WindowsApp::UpdateBrowserStateFromRuntime() {
   if (!desktop_app_) return;
+  const std::uint64_t now = GetTickCount64();
+  const std::uint64_t interval_ms = window_minimized_ ? 1000 : 120;
+  if (!force_state_refresh_ && last_runtime_poll_ms_ != 0 && now - last_runtime_poll_ms_ < interval_ms) {
+    return;
+  }
+  force_state_refresh_ = false;
+  last_runtime_poll_ms_ = now;
   const auto inspector = desktop_app_->engine().Active3DInspector();
   shell_->Set3DInspectorState(inspector.enabled, inspector.active);
   if (account_ && !close_lifecycle_.requested()) {
     account_->Poll();
     TickCookieSync();
-    if(connection_) {
-      const auto model=inference_->Execute("ai-status");
-      if(model.value("success",false)) { connect_model_ready_=model.value("loaded",false) && model.value("backend","")=="native";connect_model_installed_=model.value("modelInstalled",false); }
-      connection_->Update(connect_model_ready_,connect_model_installed_);
+    if (connection_) {
+      if (last_ai_status_poll_ms_ == 0 || now - last_ai_status_poll_ms_ >= 2000) {
+        last_ai_status_poll_ms_ = now;
+        const auto model = inference_->Execute("ai-status");
+        if (model.value("success", false)) {
+          connect_model_ready_ = model.value("loaded", false) && model.value("backend", "") == "native";
+          connect_model_installed_ = model.value("modelInstalled", false);
+        }
+      }
+      connection_->Update(connect_model_ready_, connect_model_installed_);
     }
     const auto state = account_->State();
     if (!state.signing_in) CloseAccountLoginWindow();
@@ -410,8 +431,8 @@ void WindowsApp::UpdateBrowserStateFromRuntime() {
   if (!desktop_app_->engine().GetTabs(&tabs, std::chrono::milliseconds(20)).ok) return;
   for (const auto& tab : tabs) {
     if (tab.active) {
-      if (!close_lifecycle_.requested()) {
-        const auto color = page_color_sampler_.Poll(desktop_app_->engine(), tab, GetTickCount64());
+      if (!close_lifecycle_.requested() && !window_minimized_) {
+        const auto color = page_color_sampler_.Poll(desktop_app_->engine(), tab, now);
         if (color) shell_->SetPageColor(*color);
       }
       OnBrowserStateChanged({tab.url, tab.title, tab.is_loading, tab.can_go_back, tab.can_go_forward,

@@ -39,6 +39,7 @@ class PanelWindow {
   // Re-applies `font_` and the palette after a DPI or theme change.
   virtual void ApplyTheme() = 0;
   virtual void OnShown() {}
+  virtual void OnHidden() {}
   // Messages the panel handles itself. Return true when handled.
   virtual bool HandlePanelMessage(UINT message, WPARAM wparam, LPARAM lparam, LRESULT* result) {
     (void)message;

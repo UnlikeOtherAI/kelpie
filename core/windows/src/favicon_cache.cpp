@@ -247,9 +247,17 @@ bool FaviconCache::Update(const TabIcon& tab) {
     return false;
   }
 
+  std::uint64_t source_hash = 14695981039346656037ULL;
+  for (unsigned char byte : tab.favicon_png_base64) {
+    source_hash ^= byte;
+    source_hash *= 1099511628211ULL;
+  }
+  const std::size_t source_size = tab.favicon_png_base64.size();
+
   const auto existing = index_.find(host);
   if (existing != index_.end()) {
-    if (existing->second->source == tab.favicon_png_base64) {
+    if (existing->second->source_size == source_size &&
+        existing->second->source_hash == source_hash) {
       entries_.splice(entries_.begin(), entries_, existing->second);
       return existing->second->bitmap != nullptr;
     }
@@ -269,7 +277,7 @@ bool FaviconCache::Update(const TabIcon& tab) {
     return false;
   }
 
-  entries_.push_front(Entry{host, tab.favicon_png_base64, bitmap, width, height});
+  entries_.push_front(Entry{host, source_hash, source_size, bitmap, width, height});
   index_.emplace(host, entries_.begin());
   while (entries_.size() > capacity_) {
     EraseLocked(std::prev(entries_.end()));

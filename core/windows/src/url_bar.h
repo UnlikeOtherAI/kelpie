@@ -81,7 +81,8 @@ class UrlBar {
   HWND inspector_3d_button_ = nullptr;
   bool inspector_3d_active_ = false;
   HBITMAP account_avatar_ = nullptr;
-  std::string account_avatar_source_;
+  std::uint64_t account_avatar_hash_ = 0;
+  std::size_t account_avatar_size_ = 0;
   std::wstring account_label_;
   bool account_error_ = false, account_busy_ = false;
   HWND home_button_ = nullptr;

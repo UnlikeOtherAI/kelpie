@@ -57,6 +57,11 @@ void LinkListPanel::ApplyTheme() {
   }
 }
 
+void LinkListPanel::OnHidden() {
+  if (list_ != nullptr) ListView_SetItemCountEx(list_, 0, 0);
+  std::vector<Row>().swap(rows_);
+}
+
 void LinkListPanel::Layout(const RECT& client) {
   if (list_ == nullptr) return;
   // The empty message is centred, so a new size moves it.

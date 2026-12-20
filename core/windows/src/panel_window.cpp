@@ -18,6 +18,7 @@ void PanelWindow::Toggle(HINSTANCE instance, HWND owner) {
 void PanelWindow::Hide() {
   if (hwnd_ == nullptr) return;
   ShowWindow(hwnd_, SW_HIDE);
+  OnHidden();
   // Hiding an owned window can leave activation nowhere; give it back to the
   // browser the person came from.
   if (owner_ != nullptr && IsWindowVisible(owner_)) SetForegroundWindow(owner_);
