@@ -3,8 +3,6 @@ package com.kelpie.browser
 import android.content.ComponentCallbacks2
 import android.content.res.Configuration
 import android.view.View
-import android.content.ComponentCallbacks2
-import android.content.res.Configuration
 import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.platform.ComposeView

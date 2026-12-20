@@ -123,7 +123,7 @@ class TabMemoryManager(
         if (tab.id == tabStore.activeTabId.value) return false
         if (tab.isLoading || tab.certificateWarning != null) return false
         if (NessieConnection.isTabPinned(tab.id)) return false
-        if (tabStore.handlerContext.dialogState.current.value?.tabId == tab.id) return false
+        if (tabStore.handlerContext.dialogState.current?.tabId == tab.id) return false
         if (tabStore.popupPresenter?.hasPopupFor(wv) == true) return false
         if (BrowserDownloads.hasActiveDownload(tab.id)) return false
         if (tabStore.microphonePermission?.hasPendingFor(wv) == true) return false
