@@ -54,10 +54,17 @@ void Win32BrowserView::Resize(const RECT& bounds) {
   if (hwnd_ == nullptr) {
     return;
   }
-  SetWindowPos(hwnd_, nullptr, bounds.left, bounds.top, bounds.right - bounds.left,
-               bounds.bottom - bounds.top, SWP_NOZORDER);
+  const int width = bounds.right - bounds.left;
+  const int height = bounds.bottom - bounds.top;
+  SetWindowPos(hwnd_, nullptr, bounds.left, bounds.top, width, height, SWP_NOZORDER);
+  // Resize only the visible browser child (and fallback label); hidden background
+  // tabs sync their rect when activated so dragging the window never forces
+  // synchronous layout and software rasterization across every hidden tab.
   for (HWND child = GetWindow(hwnd_, GW_CHILD); child != nullptr; child = GetWindow(child, GW_HWNDNEXT)) {
-    SetWindowPos(child, nullptr, 0, 0, bounds.right - bounds.left, bounds.bottom - bounds.top, SWP_NOZORDER);
+    if (child != fallback_label_ && (GetWindowLongPtrW(child, GWL_STYLE) & WS_VISIBLE) == 0) {
+      continue;
+    }
+    SetWindowPos(child, nullptr, 0, 0, width, height, SWP_NOZORDER);
   }
 }
 

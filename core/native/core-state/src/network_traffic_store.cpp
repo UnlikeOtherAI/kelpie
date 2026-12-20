@@ -71,11 +71,13 @@ void NetworkTrafficStore::Append(const TrafficEntry& entry) {
   }
   normalized.duration = std::max<std::int32_t>(0, normalized.duration);
   normalized.size = std::max<std::int64_t>(0, normalized.size);
+  store_support::TruncateUtf8(normalized.request_body, kMaxBodyBytes);
+  store_support::TruncateUtf8(normalized.response_body, kMaxBodyBytes);
 
   entries_.push_back(std::move(normalized));
   if (entries_.size() > kMaxEntries) {
     const std::size_t removed = entries_.size() - kMaxEntries;
-    entries_.erase(entries_.begin(), entries_.begin() + static_cast<long>(removed));
+    for (std::size_t i = 0; i < removed; ++i) entries_.pop_front();
     ClampAfterTrimLocked(removed);
   }
 }
@@ -106,7 +108,7 @@ void NetworkTrafficStore::AppendDocumentNavigation(const std::string& url,
 
 void NetworkTrafficStore::Clear() {
   std::lock_guard<std::mutex> lock(mutex_);
-  entries_.clear();
+  std::deque<TrafficEntry>().swap(entries_);
   selected_index_.reset();
 }
 
@@ -138,7 +140,7 @@ std::optional<std::size_t> NetworkTrafficStore::SelectedIndex() const {
 void NetworkTrafficStore::LoadJson(const std::string& json_text) {
   const json parsed = store_support::ParseJson(json_text);
 
-  std::vector<TrafficEntry> loaded;
+  std::deque<TrafficEntry> loaded;
   if (parsed.is_array()) {
     for (const auto& item : parsed) {
       if (!item.is_object()) {
@@ -149,6 +151,10 @@ void NetworkTrafficStore::LoadJson(const std::string& json_text) {
       if (url.empty() || method.empty()) {
         continue;
       }
+      std::string req_body = store_support::StringOrDefault(item, {"request_body", "requestBody"});
+      store_support::TruncateUtf8(req_body, kMaxBodyBytes);
+      std::string res_body = store_support::StringOrDefault(item, {"response_body", "responseBody"});
+      store_support::TruncateUtf8(res_body, kMaxBodyBytes);
       loaded.push_back(TrafficEntry{
           store_support::StringOrDefault(item, {"id"}, store_support::GenerateUuidV4()),
           NormalizeMethod(method),
@@ -157,8 +163,8 @@ void NetworkTrafficStore::LoadJson(const std::string& json_text) {
           store_support::StringOrDefault(item, {"content_type", "contentType"}),
           ParseHeaders(item, {"request_headers", "requestHeaders"}),
           ParseHeaders(item, {"response_headers", "responseHeaders"}),
-          store_support::StringOrDefault(item, {"request_body", "requestBody"}),
-          store_support::StringOrDefault(item, {"response_body", "responseBody"}),
+          std::move(req_body),
+          std::move(res_body),
           store_support::StringOrDefault(item, {"start_time", "startTime"},
                                          store_support::CurrentIso8601Utc()),
           std::max<std::int32_t>(0, store_support::IntOrDefault(item, {"duration"})),
@@ -170,11 +176,10 @@ void NetworkTrafficStore::LoadJson(const std::string& json_text) {
           store_support::StringOrDefault(item, {"failure"}),
           store_support::OptionalValue<std::string>(item, "request_method"),
       });
+      if (loaded.size() > kMaxEntries) {
+        loaded.pop_front();
+      }
     }
-  }
-
-  if (loaded.size() > kMaxEntries) {
-    loaded.erase(loaded.begin(), loaded.begin() + static_cast<long>(loaded.size() - kMaxEntries));
   }
 
   std::lock_guard<std::mutex> lock(mutex_);

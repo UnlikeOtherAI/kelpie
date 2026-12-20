@@ -1,17 +1,33 @@
 #include "url_bar.h"
+#include <cstdint>
+#include <string_view>
 #include <commctrl.h>
 #include <objidl.h>
 #include <gdiplus.h>
 #include "theme/theme.h"
 
 namespace kelpie::windows {
+namespace {
+std::uint64_t HashBytes(std::string_view data) {
+  std::uint64_t hash = 14695981039346656037ULL;
+  for (unsigned char byte : data) {
+    hash ^= byte;
+    hash *= 1099511628211ULL;
+  }
+  return hash;
+}
+}  // namespace
+
 void UrlBar::SetAccount(const std::string& avatar,const std::wstring& label,bool error,bool busy) {
-  const bool changed=avatar!=account_avatar_source_ || account_error_!=error || account_busy_!=busy;
-  account_error_=error; account_busy_=busy;
-  if (avatar!=account_avatar_source_) {
-    account_avatar_source_=avatar;
+  const std::uint64_t hash = avatar.empty() ? 0 : HashBytes(avatar);
+  const bool avatar_changed = avatar.size() != account_avatar_size_ || hash != account_avatar_hash_;
+  const bool changed = avatar_changed || account_error_ != error || account_busy_ != busy;
+  account_error_ = error; account_busy_ = busy;
+  if (avatar_changed) {
+    account_avatar_hash_ = hash;
+    account_avatar_size_ = avatar.size();
     if (account_avatar_) DeleteObject(account_avatar_);
-    account_avatar_=nullptr;
+    account_avatar_ = nullptr;
     if (!avatar.empty() && avatar.size()<=2*1024*1024) {
       HGLOBAL memory=GlobalAlloc(GMEM_MOVEABLE,avatar.size());
       if (memory) {

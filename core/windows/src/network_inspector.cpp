@@ -187,6 +187,17 @@ void NetworkInspector::OnShown() {
   SetTimer(hwnd_, kRefreshTimer, 1000, nullptr);
 }
 
+void NetworkInspector::OnHidden() {
+  if (hwnd_ != nullptr) KillTimer(hwnd_, kRefreshTimer);
+  if (list_ != nullptr) ListView_SetItemCountEx(list_, 0, 0);
+  if (detail_ != nullptr) SetWindowTextW(detail_, L"");
+  std::string().swap(json_);
+  std::vector<NetworkRow>().swap(rows_);
+  std::vector<std::size_t>().swap(visible_);
+  std::wstring().swap(detail_text_);
+  std::wstring().swap(detail_name_);
+}
+
 void NetworkInspector::Refresh() {
   if (hwnd_ == nullptr || !supplier_) return;
   std::string next = supplier_();

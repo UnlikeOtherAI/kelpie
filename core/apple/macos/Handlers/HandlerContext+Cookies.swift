@@ -24,7 +24,7 @@ extension HandlerContext {
         return WindowRegistry.shared.allEntriesIncludingDetached().contains { entry in
             entry.tabStore.tabs.contains { tab in
                 guard tab.partition != nil else { return false }
-                if tab.renderer === renderer { return true }
+                if tab.webkitRenderer === renderer { return true }
                 #if !KELPIE_WEBKIT_ONLY
                 if tab.chromiumRenderer === renderer { return true }
                 #endif
@@ -58,7 +58,7 @@ extension HandlerContext {
             return CookieTarget(jar: .webKit(KelpieWebsiteData.store.httpCookieStore), partition: nil, identity: identity)
         }
         let partition = WindowRegistry.shared.allEntriesIncludingDetached()
-            .lazy.flatMap(\.tabStore.tabs).first { $0.renderer === webKit }?.partition
+            .lazy.flatMap(\.tabStore.tabs).first { $0.webkitRenderer === webKit }?.partition
         let identity = partition.map { "partition:\($0)" } ?? "store:\(ObjectIdentifier(webKit.websiteDataStore).hashValue)"
         return CookieTarget(jar: .webKit(webKit.websiteDataStore.httpCookieStore), partition: partition, identity: identity)
     }

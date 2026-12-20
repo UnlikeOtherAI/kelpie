@@ -255,6 +255,10 @@ The Windows shell places curved tabs in the title bar, a new-tab plus at the top
 
 Every platform keeps a persisted home page URL. Fresh launches load that URL instead of a hard-coded blank tab, and automation can change it remotely with `set-home` / `get-home` or the matching CLI commands `kelpie home set` / `kelpie home get`.
 
+### Memory Management & Lazy Session Restore (Desktop)
+
+On macOS, Windows, and Linux, session restore materializes only the active tab on launch while keeping inactive restored tabs dormant until selected or targeted by automation/MCP, preserving tab identity, URL, title, and storage partition isolation. During browsing, Kelpie keeps the active tab and two most-recently-used background tabs warm for instant switching, purges idle JavaScript heaps in the background, and hibernates excess untouched background tabs (tightening to active plus one warm tab after deep idle, window minimize/hide, or OS memory pressure, while skipping tabs that are loading, showing dialogs or certificate warnings, owning pop-ups, playing media or using camera/microphone, or pinned by Nessie). Selecting or automating a dormant tab re-materializes it transparently.
+
 ### Untrusted HTTPS certificates
 
 When a site presents a self-signed, expired, or hostname-mismatched TLS certificate (for example a local device on `https://192.168.1.105/`), Kelpie pauses the navigation and displays a per-tab certificate warning naming the URL, host, error reason, subject, issuer, and SHA-256 fingerprint on macOS (WebKit and Chromium), Windows, Linux, iOS, and Android. Choose **Continue Anyway (Unsafe)** to trust that exact leaf certificate for that host and port for the current session (scoped to the tab's storage partition) and reload the page including its subresources and WebSockets, or **Go Back** to cancel. Automation and MCP agents receive `CERTIFICATE_WARNING` from `navigate` / `tab.goto` and can inspect or dismiss the warning via `get-certificate-warning` / `handle-certificate-warning` (`kelpie_get_certificate_warning`, `kelpie_handle_certificate_warning`, CLI `kelpie certificate check|proceed|cancel`).
@@ -271,7 +275,7 @@ When an iPhone or iPad running Kelpie connects to an Apple TV via AirPlay, the a
 
 ## Screenshots
 
-Capture viewport or full-page screenshots on demand in PNG or JPEG. Full-page mode now works across iOS, Android, and macOS, each using its renderer's native mechanism: iOS takes an unclipped `WKWebView` snapshot of the full content, Android paints the whole document into a full-height bitmap via `WebView.draw`, and macOS scrolls-and-stitches the page viewport-by-viewport (covering both the WebKit and Chromium renderers). Quality is adjustable for JPEG. Screenshot responses now include explicit viewport-mapping metadata: viewport width and height, device pixel ratio, and computed image-to-viewport scale factors. That makes the coordinate space visible to LLMs instead of forcing them to guess from image size alone.
+Capture viewport or full-page screenshots on demand in PNG or JPEG. Full-page mode now works across iOS, Android, and macOS, each using its renderer's native mechanism: iOS takes an unclipped `WKWebView` snapshot of the full content, Android paints the whole document into a full-height bitmap via `WebView.draw`, and macOS scrolls-and-stitches the page viewport-by-viewport (covering both the WebKit and Chromium renderers, bounded to 16,384 CSS px tall and setting `truncated: true` when clamped to avoid unbounded bitmap allocation). Quality is adjustable for JPEG. Screenshot responses now include explicit viewport-mapping metadata: viewport width and height, device pixel ratio, and computed image-to-viewport scale factors. That makes the coordinate space visible to LLMs instead of forcing them to guess from image size alone.
 
 On macOS, WebKit and Chromium can pause animation frames and WebGL painting
 while the selected tab's window is fully covered. Tab listings report native

@@ -49,12 +49,24 @@ const DesktopPartitionRegistry::Entry* DesktopPartitionRegistry::Find(const std:
   return found == entries_.end() ? nullptr : &found->second;
 }
 
+DesktopPartitionRegistry::Entry* DesktopPartitionRegistry::RegisterDormant(
+    const std::string& id, bool persistent) {
+  if (Entry* existing = Find(id)) return existing;
+  Entry entry;
+  entry.id = id;
+  entry.persistent = persistent && !root_.empty();
+  auto inserted = entries_.emplace(id, std::move(entry));
+  return &inserted.first->second;
+}
+
 DesktopPartitionRegistry::Entry* DesktopPartitionRegistry::Acquire(const std::string& id,
                                                                    bool persistent) {
-  if (Entry* existing = Find(id)) return existing;
+  Entry* existing = Find(id);
+  if (existing != nullptr && existing->context != nullptr) return existing;
 
   CefRequestContextSettings settings;
-  const bool on_disk = persistent && !root_.empty();
+  const bool effective_persistent = existing != nullptr ? existing->persistent : persistent;
+  const bool on_disk = effective_persistent && !root_.empty();
   if (on_disk) {
     std::error_code error;
     std::filesystem::create_directories(DirectoryFor(id), error);
@@ -67,6 +79,13 @@ DesktopPartitionRegistry::Entry* DesktopPartitionRegistry::Acquire(const std::st
   CefRefPtr<CefRequestContext> context = CefRequestContext::CreateContext(settings, handler);
   if (!context) return nullptr;
   RegisterCertificateWarningSchemeHandler(context);
+
+  if (existing != nullptr) {
+    existing->context = context;
+    existing->handler = handler;
+    existing->persistent = on_disk;
+    return existing;
+  }
 
   Entry entry;
   entry.id = id;

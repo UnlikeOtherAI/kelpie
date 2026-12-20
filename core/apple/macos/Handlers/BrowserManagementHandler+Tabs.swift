@@ -213,11 +213,6 @@ extension BrowserManagementHandler {
             let target = store.renderer(for: tab)
             tab.currentURL = url.absoluteString
             target?.load(url: url)
-        } else if tab.engine == .chromium {
-            // Eagerly attach a background Chromium tab so subsequent tabId
-            // commands (navigate, evaluate, snapshot) run immediately without
-            // needing to select the tab.
-            _ = store.renderer(for: tab)
         }
     }
 

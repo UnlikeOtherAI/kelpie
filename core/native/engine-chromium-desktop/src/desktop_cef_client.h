@@ -110,6 +110,9 @@ class DesktopCefClient final : public CefClient,
                        const CefString& url) override;
   void OnLoadingProgressChange(CefRefPtr<CefBrowser> browser, double progress) override;
   void OnTitleChange(CefRefPtr<CefBrowser> browser, const CefString& title) override;
+  void OnMediaAccessChange(CefRefPtr<CefBrowser> browser,
+                           bool has_video_access,
+                           bool has_audio_access) override;
   void OnFaviconURLChange(CefRefPtr<CefBrowser> browser,
                           const std::vector<CefString>& icon_urls) override;
   bool OnConsoleMessage(CefRefPtr<CefBrowser> browser,

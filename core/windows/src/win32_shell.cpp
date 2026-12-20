@@ -86,7 +86,11 @@ void Win32Shell::UpdateBrowserState(const BrowserState& state) {
 }
 
 void Win32Shell::ShowToast(const std::wstring& message) {
-  if (hwnd_ != nullptr) PostMessageW(hwnd_, kToastMessage, 0, reinterpret_cast<LPARAM>(new std::wstring(message)));
+  if (hwnd_ == nullptr) return;
+  auto* payload = new std::wstring(message);
+  if (!PostMessageW(hwnd_, kToastMessage, 0, reinterpret_cast<LPARAM>(payload))) {
+    delete payload;
+  }
 }
 
 void Win32Shell::Close() { if (hwnd_ != nullptr) DestroyWindow(hwnd_); }
@@ -238,10 +242,16 @@ LRESULT Win32Shell::HandleMessage(UINT message, WPARAM wparam, LPARAM lparam) {
       info->ptMinTrackSize.y = ui::Dip(hwnd_, 480);
       return 0;
     }
-    case WM_SIZE:
-      if (wparam != SIZE_MINIMIZED) LayoutChildren(LOWORD(lparam), HIWORD(lparam));
+    case WM_SIZE: {
+      const bool now_minimized = wparam == SIZE_MINIMIZED;
+      if (now_minimized != minimized_) {
+        minimized_ = now_minimized;
+        if (delegate_ != nullptr) delegate_->OnWindowMinimizedChanged(minimized_);
+      }
+      if (!now_minimized) LayoutChildren(LOWORD(lparam), HIWORD(lparam));
       window_chrome_.UpdateDwmFrame();
       return 0;
+    }
     case ui::kDpiChangedMessage: {
       const auto* suggested = reinterpret_cast<RECT*>(lparam);
       SetWindowPos(hwnd_, nullptr, suggested->left, suggested->top, suggested->right - suggested->left,

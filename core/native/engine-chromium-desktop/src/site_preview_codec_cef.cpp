@@ -20,27 +20,34 @@ bool IsPng(const std::vector<std::uint8_t>& bytes) {
 // CefImage may be used on any browser-process thread, which is what lets the
 // capture worker decode and encode without hopping to the CEF UI thread.
 std::optional<std::string> EncodePreview(const std::string& capture_base64) {
-  const auto encoded = DecodeBase64(capture_base64);
-  if (!encoded || encoded->empty()) return std::nullopt;
   CefRefPtr<CefImage> capture = CefImage::CreateImage();
-  const bool added = IsPng(*encoded) ? capture->AddPNG(1.0F, encoded->data(), encoded->size())
-                                     : capture->AddJPEG(1.0F, encoded->data(), encoded->size());
-  if (!added) return std::nullopt;
+  {
+    const auto encoded = DecodeBase64(capture_base64);
+    if (!encoded || encoded->empty()) return std::nullopt;
+    const bool added = IsPng(*encoded) ? capture->AddPNG(1.0F, encoded->data(), encoded->size())
+                                       : capture->AddJPEG(1.0F, encoded->data(), encoded->size());
+    if (!added) return std::nullopt;
+  }
 
   int width = 0;
   int height = 0;
-  const CefRefPtr<CefBinaryValue> bitmap =
-      capture->GetAsBitmap(1.0F, CEF_COLOR_TYPE_BGRA_8888, CEF_ALPHA_TYPE_OPAQUE, width, height);
-  if (!bitmap || width <= 0 || height <= 0 ||
-      bitmap->GetSize() != static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4U) {
-    return std::nullopt;
+  std::vector<std::uint8_t> pixels;
+  {
+    const CefRefPtr<CefBinaryValue> bitmap =
+        capture->GetAsBitmap(1.0F, CEF_COLOR_TYPE_BGRA_8888, CEF_ALPHA_TYPE_OPAQUE, width, height);
+    capture = nullptr;
+    if (!bitmap || width <= 0 || height <= 0 ||
+        bitmap->GetSize() != static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4U) {
+      return std::nullopt;
+    }
+    pixels.resize(bitmap->GetSize());
+    if (bitmap->GetData(pixels.data(), pixels.size(), 0) != pixels.size()) return std::nullopt;
   }
-  std::vector<std::uint8_t> pixels(bitmap->GetSize());
-  if (bitmap->GetData(pixels.data(), pixels.size(), 0) != pixels.size()) return std::nullopt;
 
   const PixelRect crop = PreviewCrop(width, height);
   const PixelRect size = PreviewSize(crop);
   const auto scaled = Downscale(pixels, width, height, crop, size.width, size.height);
+  std::vector<std::uint8_t>().swap(pixels);
   if (scaled.empty() || LooksBlank(scaled, size.width, size.height)) return std::nullopt;
 
   CefRefPtr<CefImage> preview = CefImage::CreateImage();

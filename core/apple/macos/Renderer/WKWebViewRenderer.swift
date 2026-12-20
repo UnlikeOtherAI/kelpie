@@ -45,12 +45,7 @@ final class WKWebViewRenderer: NSObject, RendererEngine, WKScriptMessageHandler,
     nonisolated private static let operationTimeoutSeconds: TimeInterval = 8
 
     let webView: WKWebView
-    private var progressObservation: NSKeyValueObservation?
-    private var titleObservation: NSKeyValueObservation?
-    private var urlObservation: NSKeyValueObservation?
-    private var loadingObservation: NSKeyValueObservation?
-    private var backObservation: NSKeyValueObservation?
-    private var forwardObservation: NSKeyValueObservation?
+    private var observations: [NSKeyValueObservation] = []
     private var documentNavigationStart: Date?
     private var capturedDocumentResponseURL: String?
 
@@ -136,18 +131,25 @@ final class WKWebViewRenderer: NSObject, RendererEngine, WKScriptMessageHandler,
 
     func makeView() -> NSView { webView }
 
-    /// Breaks the retain cycle between the renderer and WKUserContentController.
-    /// Must be called before the owning Tab is released.
+    /// Breaks the retain cycle between the renderer and WKUserContentController
+    /// and releases KVO observers, delegates, and view-hierarchy ownership.
+    /// Must be called before the owning Tab is released or hibernated.
     func invalidate() {
+        // Stop active loads and release KVO observers first.
+        webView.stopLoading()
+        observations.forEach { $0.invalidate() }
+        observations.removeAll()
         // Stop receiving new panels before dismissing the one WebKit is waiting on.
         webView.uiDelegate = nil
         webView.navigationDelegate = nil
+        webView.removeFromSuperview()
         certificateWarning = nil
         dialogState.cancelCurrent()
         let ucc = webView.configuration.userContentController
         ucc.removeScriptMessageHandler(forName: "kelpieNetwork")
         ucc.removeScriptMessageHandler(forName: "kelpieConsole")
         ucc.removeScriptMessageHandler(forName: "kelpie3DSnapshot")
+        BrowserDiagnostics.clear(forTarget: self)
     }
 
     func load(url: URL) {
@@ -254,42 +256,44 @@ final class WKWebViewRenderer: NSObject, RendererEngine, WKScriptMessageHandler,
     // MARK: - KVO
 
     private func setupObservations() {
-        progressObservation = webView.observe(\.estimatedProgress) { [weak self] wv, _ in
-            Task { @MainActor in
-                self?.estimatedProgress = wv.estimatedProgress
-                self?.onStateChange?()
+        observations = [
+            webView.observe(\.estimatedProgress) { [weak self] wv, _ in
+                Task { @MainActor in
+                    self?.estimatedProgress = wv.estimatedProgress
+                    self?.onStateChange?()
+                }
+            },
+            webView.observe(\.title) { [weak self] wv, _ in
+                Task { @MainActor in
+                    self?.currentTitle = wv.title ?? ""
+                    self?.onStateChange?()
+                }
+            },
+            webView.observe(\.url) { [weak self] wv, _ in
+                Task { @MainActor in
+                    self?.currentURL = wv.url
+                    self?.onStateChange?()
+                }
+            },
+            webView.observe(\.isLoading) { [weak self] wv, _ in
+                Task { @MainActor in
+                    self?.isLoading = wv.isLoading
+                    self?.onStateChange?()
+                }
+            },
+            webView.observe(\.canGoBack) { [weak self] wv, _ in
+                Task { @MainActor in
+                    self?.canGoBack = wv.canGoBack
+                    self?.onStateChange?()
+                }
+            },
+            webView.observe(\.canGoForward) { [weak self] wv, _ in
+                Task { @MainActor in
+                    self?.canGoForward = wv.canGoForward
+                    self?.onStateChange?()
+                }
             }
-        }
-        titleObservation = webView.observe(\.title) { [weak self] wv, _ in
-            Task { @MainActor in
-                self?.currentTitle = wv.title ?? ""
-                self?.onStateChange?()
-            }
-        }
-        urlObservation = webView.observe(\.url) { [weak self] wv, _ in
-            Task { @MainActor in
-                self?.currentURL = wv.url
-                self?.onStateChange?()
-            }
-        }
-        loadingObservation = webView.observe(\.isLoading) { [weak self] wv, _ in
-            Task { @MainActor in
-                self?.isLoading = wv.isLoading
-                self?.onStateChange?()
-            }
-        }
-        backObservation = webView.observe(\.canGoBack) { [weak self] wv, _ in
-            Task { @MainActor in
-                self?.canGoBack = wv.canGoBack
-                self?.onStateChange?()
-            }
-        }
-        forwardObservation = webView.observe(\.canGoForward) { [weak self] wv, _ in
-            Task { @MainActor in
-                self?.canGoForward = wv.canGoForward
-                self?.onStateChange?()
-            }
-        }
+        ]
     }
 
     // MARK: - WKScriptMessageHandler

@@ -53,13 +53,23 @@ public final class KelpieBrowserSession: ObservableObject {
     public func start() {
         guard !started, !closed else { return }
         started = true
-        _ = AIState.shared
+        Self.configureSharedURLCacheIfNeeded()
         serverState.startHTTPServer(rendererState: rendererState, listen: localControlEnabled)
         UOALoginCookies.context = serverState.handlerContext
         startCookieSync()
         NessieConnection.shared.acceptsPersonEvent = { [weak self] event in self?.contains(event) == true }
         NessieConnection.shared.start(context: serverState.handlerContext)
         UOAAccount.shared.restoreSession()
+    }
+
+    private static var configuredSharedURLCache = false
+    private static func configureSharedURLCacheIfNeeded() {
+        guard !configuredSharedURLCache else { return }
+        configuredSharedURLCache = true
+        URLCache.shared = URLCache(
+            memoryCapacity: 8 * 1024 * 1024,
+            diskCapacity: 32 * 1024 * 1024
+        )
     }
 
     /// Cookie sync belongs to the standalone app; embedded hosts never run it. It follows
@@ -74,6 +84,11 @@ public final class KelpieBrowserSession: ObservableObject {
     public func setForeground(_ foreground: Bool) {
         guard !closed else { return }
         NessieConnection.shared.setForeground(foreground)
+        if !foreground {
+            for surface in surfaces.compactMap({ $0.value }) {
+                surface.tabs.runMemoryMaintenance(underPressure: false)
+            }
+        }
     }
 
     public func makeSurface(ownsWindowChrome: Bool = false) -> KelpieBrowserSurface {
@@ -98,6 +113,9 @@ public final class KelpieBrowserSession: ObservableObject {
         _ = serverState.scriptPlaybackState.requestAbort()
         serverState.router.retire()
         NetworkTrafficStore.shared.flush()
+        SitePreviewCache.shared.trimMemory()
+        FaviconCache.shared.trimMemory()
+        Task { await InferenceEngine.shared.unload() }
         for surface in surfaces.compactMap({ $0.value }) {
             surface.tabs.closeAll()
             WindowRegistry.shared.unregister(id: surface.windowID)

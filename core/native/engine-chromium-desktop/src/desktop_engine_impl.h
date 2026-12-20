@@ -1,6 +1,7 @@
 #pragma once
 
 #include <atomic>
+#include <chrono>
 #include <functional>
 #include <map>
 #include <memory>
@@ -25,6 +26,7 @@ namespace kelpie {
 // whose store is still loading, and DesktopEngine::CreateTab either retries
 // past it or rewrites it into a real error.
 inline constexpr const char* kPartitionNotReady = "PARTITION_NOT_READY";
+inline constexpr const char* kTabDiscarding = "TAB_DISCARDING";
 
 class DesktopCefClient;
 
@@ -62,6 +64,7 @@ class DesktopEngine::Impl : public std::enable_shared_from_this<DesktopEngine::I
     // tab in the default shared store.
     std::optional<std::string> name;
     std::optional<std::string> partition;
+    bool persistent = true;
     bool loading = false;
     double load_progress = 0;
     bool can_go_back = false;
@@ -82,6 +85,13 @@ class DesktopEngine::Impl : public std::enable_shared_from_this<DesktopEngine::I
     // erase this owner early, otherwise cancellation and shutdown can leave a
     // live callback pointing at destroyed state.
     bool closing = false;
+    // True while CloseBrowser(true) is hibernating this tab back to dormant
+    // state rather than closing it permanently.
+    bool discarding = false;
+    bool media_access_active = false;
+    bool media_probe_in_flight = false;
+    std::chrono::steady_clock::time_point last_active_at = std::chrono::steady_clock::now();
+    bool memory_purged = false;
     std::shared_ptr<TabChatSession> chat_session = std::make_shared<TabChatSession>();
   };
 
@@ -124,10 +134,19 @@ class DesktopEngine::Impl : public std::enable_shared_from_this<DesktopEngine::I
   CefRect popup_rect;
   unsigned input_modifiers = 0;
   bool page_focused = false;
+  bool window_hidden = false;
+  bool startup_memory_trimmed = false;
+  std::chrono::steady_clock::time_point last_memory_maintenance = std::chrono::steady_clock::now();
   std::mutex mutex;
 
   Tab* FindTab(const TabLease& lease);
   Tab* FindTab(CefRefPtr<CefBrowser> browser);
+  bool IsTabActive(const Tab& tab) const;
+  void SetTabVisible(CefRefPtr<CefBrowser> target, bool visible);
+  BrowserControlResult MaterializeTabOnUi(Tab& tab, bool visible);
+  BrowserControlResult EnsureTabMaterialized(TabLease lease, bool visible, Timeout timeout);
+  bool CanDiscardTab(const Tab& tab) const;
+  void RunTabMemoryMaintenanceOnUi();
   // A tab's DevTools session, attached so its Network events reach network_sink.
   CefRefPtr<DesktopDevToolsSession> NewDevToolsSession(CefRefPtr<CefBrowser> browser, std::string tab_id);
   Tab* ActiveTab();

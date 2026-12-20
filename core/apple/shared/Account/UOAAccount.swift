@@ -1,5 +1,6 @@
 import Foundation
 import Combine
+import ImageIO
 
 /// UOA is the identity authority. Profile, avatar and access tokens live only in memory; the only
 /// persisted material is UOA's rotating refresh token and the client id it is bound to.
@@ -193,7 +194,7 @@ final class UOAAccount: ObservableObject {
         signingIn = false
         bookmarks.useAccount(self)
         if let picture = try? await request("/oauth/me/avatar"), generation == attempt {
-            avatar = UOAAvatar(data: picture.data)
+            avatar = Self.decodeAvatar(picture.data)
         }
     }
 
@@ -371,5 +372,23 @@ final class UOAAccount: ObservableObject {
             signOut()
             self.error = error.localizedDescription
         }
+    }
+
+    private static func decodeAvatar(_ data: Data) -> UOAAvatar? {
+        if let source = CGImageSourceCreateWithData(data as CFData, nil) {
+            let options: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: 128
+            ]
+            if let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) {
+                #if os(macOS)
+                return UOAAvatar(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
+                #else
+                return UOAAvatar(cgImage: cgImage)
+                #endif
+            }
+        }
+        return UOAAvatar(data: data)
     }
 }

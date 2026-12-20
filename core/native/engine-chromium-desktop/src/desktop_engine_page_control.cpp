@@ -31,15 +31,21 @@ BrowserControlResult DesktopEngine::Evaluate(TabLease lease, std::string script,
   const auto impl = impl_;
   if (value == nullptr) return BrowserControlResult::Failure("INTERNAL", "result is required");
   const auto started_at = std::chrono::steady_clock::now();
+  const auto materialized = impl->EnsureTabMaterialized(lease, false, timeout);
+  if (!materialized.ok) return materialized;
   auto pending = std::make_shared<PendingDevTools>();
   const auto started = impl->RunOnUi([impl, lease, script = std::move(script), pending] {
     auto* tab = impl->FindTab(lease);
-    if (!tab) return BrowserControlResult::Failure("TAB_NOT_FOUND", "The tab does not exist or is stale");
+    if (!tab || !tab->browser || !tab->devtools) {
+      return BrowserControlResult::Failure("TAB_NOT_FOUND", "The tab does not exist or is stale");
+    }
+    tab->last_active_at = std::chrono::steady_clock::now();
+    tab->memory_purged = false;
     pending->session = tab->devtools;
     pending->operation = pending->session->Begin(tab->browser, "Runtime.evaluate",
                                                   DesktopDevToolsSession::EvaluateParams(script));
     return BrowserControlResult::Success(impl->Snapshot(*tab));
-  }, timeout);
+  }, RemainingTimeout(started_at, timeout));
   if (!started.ok) return started;
   const auto parsed = DesktopDevToolsSession::ParseEvaluateResult(
       pending->session->Wait(pending->operation, RemainingTimeout(started_at, timeout)));
@@ -84,15 +90,21 @@ BrowserControlResult DesktopEngine::Screenshot(TabLease lease, BrowserScreenshot
   const auto screenshot_params = DesktopDevToolsSession::ScreenshotParams(options);
   if (!screenshot_params) return BrowserControlResult::Failure("INVALID_PARAMS", "Screenshot format or quality is invalid");
   const auto started_at = std::chrono::steady_clock::now();
+  const auto materialized = impl->EnsureTabMaterialized(lease, false, timeout);
+  if (!materialized.ok) return materialized;
   auto pending = std::make_shared<PendingDevTools>();
   const auto started = impl->RunOnUi([impl, lease, pending, screenshot_params] {
     auto* tab = impl->FindTab(lease);
-    if (!tab) return BrowserControlResult::Failure("TAB_NOT_FOUND", "The tab does not exist or is stale");
+    if (!tab || !tab->browser || !tab->devtools) {
+      return BrowserControlResult::Failure("TAB_NOT_FOUND", "The tab does not exist or is stale");
+    }
+    tab->last_active_at = std::chrono::steady_clock::now();
+    tab->memory_purged = false;
     pending->session = tab->devtools;
     pending->operation = pending->session->Begin(tab->browser, "Page.captureScreenshot",
                                                   *screenshot_params);
     return BrowserControlResult::Success(impl->Snapshot(*tab));
-  }, timeout);
+  }, RemainingTimeout(started_at, timeout));
   if (!started.ok) return started;
   const auto parsed = DesktopDevToolsSession::ParseScreenshotResult(
       pending->session->Wait(pending->operation, RemainingTimeout(started_at, timeout)),
@@ -218,7 +230,9 @@ BrowserControlResult CaptureStableViewport(const std::shared_ptr<DesktopEngine::
 }  // namespace
 
 BrowserControlResult DesktopEngine::ReadAppearance(TabLease lease, Json* output, Timeout timeout) {
-  return CaptureStableViewport(impl_, lease, {{"format", "png"}}, output, timeout,
+  // Appearance sampling only averages the top chrome edge; low-quality JPEG keeps
+  // the IPC payload and decode buffer ~10x smaller than lossless PNG.
+  return CaptureStableViewport(impl_, lease, {{"format", "jpeg"}, {"quality", 40}}, output, timeout,
                                "Appearance observation is unavailable");
 }
 

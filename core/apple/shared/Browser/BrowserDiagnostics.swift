@@ -14,6 +14,14 @@ final class BrowserDiagnostics {
         return buffer
     }
 
+    static func clear(forTarget owner: AnyObject) {
+        buffers.removeObject(forKey: owner)
+    }
+
+    private static let maxConsoleEntries = 1000
+    private static let maxNetworkEntries = 500
+    private static let maxTextLength = 8192
+
     var console: [[String: Any]] = []
     private(set) var network: [[String: Any]] = []
     var documentResponse: (url: String, status: Int, mimeType: String)?
@@ -22,8 +30,17 @@ final class BrowserDiagnostics {
     func recordConsole(_ message: [String: Any]) {
         if message["text"] as? String == "__kelpie_3d_exit__" ||
             message["message"] as? String == "__kelpie_3d_exit__" { return }
-        console.append(message)
-        if console.count > 5000 { console.removeFirst() }
+        var bounded = message
+        if let text = bounded["text"] as? String, text.count > Self.maxTextLength {
+            bounded["text"] = String(text.prefix(Self.maxTextLength))
+        }
+        if let stack = bounded["stackTrace"] as? String, stack.count > Self.maxTextLength {
+            bounded["stackTrace"] = String(stack.prefix(Self.maxTextLength))
+        }
+        console.append(bounded)
+        if console.count > Self.maxConsoleEntries {
+            console.removeFirst(console.count - Self.maxConsoleEntries)
+        }
     }
 
     func recordNetwork(_ event: [String: Any]) {
@@ -33,7 +50,9 @@ final class BrowserDiagnostics {
             "started", "duration", "size", "failure"
         ]
         network.append(event.filter { metadata.contains($0.key) })
-        if network.count > 2000 { network.removeFirst() }
+        if network.count > Self.maxNetworkEntries {
+            network.removeFirst(network.count - Self.maxNetworkEntries)
+        }
     }
 }
 

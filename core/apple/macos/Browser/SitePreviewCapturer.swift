@@ -30,10 +30,15 @@ final class SitePreviewCapturer {
             try? await Task.sleep(for: Self.settle)
             guard let self, let tab, !Task.isCancelled, isActive(), !tab.isLoading,
                   tab.currentURL == expected, self.isDue(host) else { return }
-            guard let snapshot = try? await tab.renderer.takeSnapshot(),
+            guard let wkRenderer = tab.webkitRenderer,
+                  let snapshot = try? await wkRenderer.takeSnapshot(),
                   !Task.isCancelled, tab.currentURL == expected else { return }
             SitePreviewCache.shared.store(snapshot, forHost: host)
             self.capturedAt[host] = Date()
+            if self.capturedAt.count > 96,
+               let oldest = self.capturedAt.min(by: { $0.value < $1.value })?.key {
+                self.capturedAt.removeValue(forKey: oldest)
+            }
         }
     }
 
@@ -48,7 +53,7 @@ final class SitePreviewCapturer {
     }
 
     private func isDue(_ host: String) -> Bool {
-        guard let last = capturedAt[host], SitePreviewCache.shared.image(forHost: host) != nil else { return true }
+        guard let last = capturedAt[host], SitePreviewCache.shared.hasPreview(forHost: host) else { return true }
         return Date().timeIntervalSince(last) >= Self.refresh
     }
 }

@@ -53,6 +53,8 @@ enum NetworkBridge {
                         var i = l.indexOf(': ');
                         if (i > 0) rh[l.substring(0, i).toLowerCase()] = l.substring(i + 2);
                     });
+                    var respText = (self.responseType === '' || self.responseType === 'text')
+                        ? (self.responseText || '') : null;
                     try {
                         _post({
                             method: m.method,
@@ -66,14 +68,13 @@ enum NetworkBridge {
                             requestHeaders: m.headers,
                             responseHeaders: rh,
                             requestBody: m.body,
-                            responseBody: (self.responseType === '' || self.responseType === 'text')
-                                ? (self.responseText || '').substring(0, 10000) : null,
+                            responseBody: respText !== null ? respText.substring(0, 10000) : null,
                             duration: duration,
                             size: parseInt(self.getResponseHeader('Content-Length') || '0', 10)
-                                || ((self.responseType === '' || self.responseType === 'text')
-                                    ? (self.responseText || '').length : 0)
+                                || (respText !== null ? respText.length : 0)
                         });
                     } catch(e) {}
+                    self._mltv = null;
                 }, {once: true});
                 return origSend.apply(this, arguments);
             };
@@ -82,6 +83,54 @@ enum NetworkBridge {
             var origFetch = window.fetch;
             var _pendingFetches = 0;
             var _maxPendingFetches = 100;
+            var _maxBodyCaptureBytes = 10000;
+            var _maxCloneContentLength = 262144;
+
+            function shouldCaptureBody(contentType, contentLength) {
+                var lower = (contentType || '').toLowerCase();
+                if (lower.indexOf('text/event-stream') !== -1) return false;
+                if (contentLength > _maxCloneContentLength) return false;
+                if (lower.indexOf('image/') === 0 || lower.indexOf('video/') === 0 ||
+                    lower.indexOf('audio/') === 0 || lower.indexOf('font/') === 0 ||
+                    lower.indexOf('application/octet-stream') !== -1 ||
+                    lower.indexOf('application/wasm') !== -1 ||
+                    lower.indexOf('application/pdf') !== -1 ||
+                    lower.indexOf('application/zip') !== -1) {
+                    return false;
+                }
+                return true;
+            }
+
+            function readBoundedText(clone) {
+                if (clone.body && typeof clone.body.getReader === 'function' && typeof TextDecoder === 'function') {
+                    var reader = clone.body.getReader();
+                    var decoder = new TextDecoder();
+                    var text = '';
+                    var totalBytes = 0;
+                    function pump() {
+                        return reader.read().then(function(chunk) {
+                            if (chunk.done) {
+                                text += decoder.decode();
+                                return { text: text.substring(0, _maxBodyCaptureBytes), bytes: totalBytes };
+                            }
+                            if (chunk.value) {
+                                totalBytes += chunk.value.byteLength;
+                                text += decoder.decode(chunk.value, { stream: true });
+                            }
+                            if (text.length >= _maxBodyCaptureBytes) {
+                                try { reader.cancel(); } catch(e) {}
+                                return { text: text.substring(0, _maxBodyCaptureBytes), bytes: totalBytes };
+                            }
+                            return pump();
+                        });
+                    }
+                    return pump();
+                }
+                return clone.text().then(function(text) {
+                    return { text: text.substring(0, _maxBodyCaptureBytes), bytes: text.length };
+                });
+            }
+
             window.fetch = function(input, init) {
                 if (_pendingFetches >= _maxPendingFetches) return origFetch.apply(this, arguments);
                 _pendingFetches++;
@@ -105,18 +154,31 @@ enum NetworkBridge {
                     var respHeaders = {};
                     response.headers.forEach(function(v, k) { respHeaders[k] = v; });
                     var ct = response.headers.get('content-type') || '';
-                    var clone = response.clone();
-                    clone.text().then(function(text) {
+                    var contentLength = parseInt(response.headers.get('content-length') || '0', 10) || 0;
+                    if (!shouldCaptureBody(ct, contentLength)) {
                         try {
                             _post({
                                 method: method, url: url, statusCode: response.status,
                                 type: 'fetch', started: startTime, statusText: response.statusText,
                                 contentType: ct, requestHeaders: reqHeaders,
                                 responseHeaders: respHeaders, requestBody: reqBody,
-                                responseBody: text.substring(0, 10000),
+                                responseBody: null, duration: duration,
+                                size: contentLength
+                            });
+                        } catch(e) {}
+                        return response;
+                    }
+                    var clone = response.clone();
+                    readBoundedText(clone).then(function(result) {
+                        try {
+                            _post({
+                                method: method, url: url, statusCode: response.status,
+                                type: 'fetch', started: startTime, statusText: response.statusText,
+                                contentType: ct, requestHeaders: reqHeaders,
+                                responseHeaders: respHeaders, requestBody: reqBody,
+                                responseBody: result.text,
                                 duration: duration,
-                                size: parseInt(response.headers.get('content-length') || '0', 10)
-                                    || text.length
+                                size: contentLength || result.bytes
                             });
                         } catch(e) {}
                     }).catch(function() {
@@ -127,7 +189,7 @@ enum NetworkBridge {
                                 contentType: ct, requestHeaders: reqHeaders,
                                 responseHeaders: respHeaders, requestBody: reqBody,
                                 responseBody: null, duration: duration,
-                                size: parseInt(response.headers.get('content-length') || '0', 10) || 0
+                                size: contentLength
                             });
                         } catch(e) {}
                     });

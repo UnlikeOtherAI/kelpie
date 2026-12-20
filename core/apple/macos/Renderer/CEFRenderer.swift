@@ -40,8 +40,12 @@ final class CEFRenderer: RendererEngine {
     let engineName = "chromium"
     let connectionTabID: String
 
-    private static var cefInitialized = false
-    private static var messageLoopTimer: Timer?
+    static var cefInitialized = false
+    static var messageLoopTimer: Timer?
+    static var scheduledPumpDeadline: TimeInterval = .greatestFiniteMagnitude
+    static var isPumpingWork = false
+    static var pendingPumpAfterWork = false
+    static var liveRendererCount = 0
 
     var bridge: CEFBridge?
     let containerView: CEFHostView
@@ -68,22 +72,6 @@ final class CEFRenderer: RendererEngine {
     /// The page opened a new-window link that belongs in a tab.
     var onOpenTab: ((URL) -> Void)?
     let dialogState = DialogState()
-
-    /// Initialize CEF on a clean run loop iteration. Must be called before
-    /// creating any CEFRenderer instance during a live renderer switch.
-    /// Safe to call multiple times — only the first call initializes.
-    static func ensureCEFInitialized() {
-        guard !cefInitialized else { return }
-        let ok = CEFBridge.initializeCEF(userAgent: BrowserUserAgent.activeOverride)
-        cefInitialized = ok
-        if ok {
-            messageLoopTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60.0, repeats: true) { _ in
-                CEFBridge.doMessageLoopWork()
-            }
-        } else {
-            NSLog("[CEFRenderer] CEF initialization failed")
-        }
-    }
 
     deinit {
         MainActor.assumeIsolated { retire() }
@@ -140,6 +128,8 @@ final class CEFRenderer: RendererEngine {
             ) else { return }
             configureBridge(bridge)
             self.bridge = bridge
+            Self.liveRendererCount += 1
+            Self.scheduleMessagePumpWork(delayMs: 0)
             bridge.setHidden(hidden)
             if !hidden { scheduleSurfaceRefresh() }
         }
@@ -165,7 +155,14 @@ final class CEFRenderer: RendererEngine {
             return
         }
         self.bridge = nil
+        Self.liveRendererCount = max(0, Self.liveRendererCount - 1)
+        Self.scheduleMessagePumpWork(delayMs: 0)
         bridge.retireEmbeddedBrowser { view.removeFromSuperview() }
+    }
+
+    func purgeBackgroundMemory() {
+        guard !isActive, !isRetired else { return }
+        bridge?.purgeMemory()
     }
 
     private func configureBridge(_ bridge: CEFBridge) {

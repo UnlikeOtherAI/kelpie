@@ -79,17 +79,24 @@ struct ConsoleHandler {
                 try { delete window.webkit.messageHandlers; } catch(e2) {}
             }
 
+            var MAX_TEXT = 8192;
+            var MAX_STACK = 4096;
+            function clip(value, maxLen) {
+                if (typeof value !== 'string') return value;
+                return value.length > maxLen ? value.substring(0, maxLen) : value;
+            }
+
             var _origConsole = {};
             ['log','warn','error','info','debug'].forEach(function(level) {
                 _origConsole[level] = console[level];
                 console[level] = function() {
                     var args = Array.from(arguments).map(function(a) {
-                        try { return typeof a === 'object' ? JSON.stringify(a) : String(a); }
-                        catch(e) { return String(a); }
+                        try { return clip(typeof a === 'object' ? JSON.stringify(a) : String(a), MAX_TEXT); }
+                        catch(e) { return clip(String(a), MAX_TEXT); }
                     });
                     var msg = {
                         level: level,
-                        text: args.join(' '),
+                        text: clip(args.join(' '), MAX_TEXT),
                         timestamp: new Date().toISOString(),
                         source: '',
                         line: 0,
@@ -106,7 +113,7 @@ struct ConsoleHandler {
                                 msg.line = parseInt(match[2]) || 0;
                                 msg.column = parseInt(match[3]) || 0;
                             }
-                            msg.stackTrace = lines.slice(2).join('\\n');
+                            msg.stackTrace = clip(lines.slice(2).join('\\n'), MAX_STACK);
                         }
                     } catch(e) {}
                     _post(msg);
@@ -117,24 +124,24 @@ struct ConsoleHandler {
                 _post({
                     level: 'error',
                     type: 'uncaught-exception',
-                    text: e.message || String(e),
+                    text: clip(e.message || String(e), MAX_TEXT),
                     source: e.filename || '',
                     line: e.lineno || 0,
                     column: e.colno || 0,
                     timestamp: new Date().toISOString(),
-                    stackTrace: e.error ? e.error.stack : null
+                    stackTrace: e.error ? clip(e.error.stack, MAX_STACK) : null
                 });
             });
             window.addEventListener('unhandledrejection', function(e) {
                 _post({
                     level: 'error',
                     type: 'unhandled-rejection',
-                    text: 'Unhandled Promise rejection: ' + (e.reason ? (e.reason.message || String(e.reason)) : 'unknown'),
+                    text: clip('Unhandled Promise rejection: ' + (e.reason ? (e.reason.message || String(e.reason)) : 'unknown'), MAX_TEXT),
                     source: '',
                     line: 0,
                     column: 0,
                     timestamp: new Date().toISOString(),
-                    stackTrace: e.reason ? e.reason.stack : null
+                    stackTrace: e.reason ? clip(e.reason.stack, MAX_STACK) : null
                 });
             });
         })();

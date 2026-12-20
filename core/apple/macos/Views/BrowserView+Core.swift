@@ -34,9 +34,18 @@ extension BrowserView {
     }
 
     func connectNewTab(_ tab: Tab) {
+        if tab.isStartPage && !tab.hasLiveRenderer {
+            browserState.currentURL = ""
+            browserState.pageTitle = "Start Page"
+            browserState.isLoading = false
+            browserState.canGoBack = false
+            browserState.canGoForward = false
+            browserState.progress = 0
+            return
+        }
         guard let renderer = tabStore.renderer(for: tab) else { return }
-        if tab.engine == .webkit {
-            serverState.setActiveWebKitRenderer(tab.renderer)
+        if tab.engine == .webkit, let wkRenderer = tab.webkitRenderer {
+            serverState.setActiveWebKitRenderer(wkRenderer)
         } else {
             if !serverState.handlerContext.targetsRegisteredTabs { serverState.router.invalidateAllBrowserReferences() }
             renderer.onScriptMessage = { [weak context = serverState.handlerContext, weak renderer] name, body in

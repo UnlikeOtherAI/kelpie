@@ -26,7 +26,7 @@
 - (void)cefBridgeUpdateMainFrameHTTPStatusCode:(NSInteger)statusCode {
     _mainFrameHTTPStatusCode = statusCode;
     if (statusCode == 0) {
-        @synchronized (self) { _lastNavigationError = nil; }
+        @synchronized (self) { _lastNavigationError = nil; _mediaAccessActive = NO; }
         [self cancelPendingMicrophoneAccess];
         [self cefBridgeResetAppLinkAllowance];
         @synchronized (self) { _documentVersion = NSUUID.UUID.UUIDString; ++_documentNavigationCount; }
@@ -73,5 +73,13 @@
 - (void)cefBridgeUpdateLoadingProgress:(double)progress {
     _loadingProgress = progress;
     CEFBridgeNotifyStateChange(self);
+}
+
+- (BOOL)hasActiveMediaAccess {
+    @synchronized (self) { return _mediaAccessActive; }
+}
+
+- (void)cefBridgeUpdateMediaAccessActive:(BOOL)active {
+    @synchronized (self) { _mediaAccessActive = active; }
 }
 @end

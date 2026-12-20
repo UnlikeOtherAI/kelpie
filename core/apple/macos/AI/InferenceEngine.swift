@@ -19,6 +19,9 @@ final class InferenceEngine: ObservableObject, @unchecked Sendable {
     private var loadedModelName: String?
     private var loadedCapabilities: [String] = []
     private var estimatedMemoryUsageMB = 0
+    private var idleUnloadWorkItem: DispatchWorkItem?
+    private var memoryPressureSource: DispatchSourceMemoryPressure?
+    private static let idleUnloadInterval: TimeInterval = 15 * 60
 
     struct InferenceResult {
         let text: String
@@ -38,7 +41,41 @@ final class InferenceEngine: ObservableObject, @unchecked Sendable {
 
     private static var backendInitialized = false
 
-    private init() {}
+    private init() {
+        let source = DispatchSource.makeMemoryPressureSource(eventMask: .critical, queue: queue)
+        source.setEventHandler { [weak self] in
+            self?.unloadOnQueue()
+        }
+        source.resume()
+        memoryPressureSource = source
+    }
+
+    private func scheduleIdleUnloadOnQueue() {
+        idleUnloadWorkItem?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            self?.unloadOnQueue()
+        }
+        idleUnloadWorkItem = work
+        queue.asyncAfter(deadline: .now() + Self.idleUnloadInterval, execute: work)
+    }
+
+    private func unloadOnQueue() {
+        idleUnloadWorkItem?.cancel()
+        idleUnloadWorkItem = nil
+        if let ctx { llama_free(ctx) }
+        if let model { llama_model_free(model) }
+        self.ctx = nil
+        self.model = nil
+        self.vocab = nil
+        self.loadedModelName = nil
+        self.loadedCapabilities = []
+        self.estimatedMemoryUsageMB = 0
+        Task { @MainActor in
+            self.isLoaded = false
+            self.modelName = nil
+            self.capabilities = []
+        }
+    }
 
     func cancel() {
         cancellationLock.lock()
@@ -83,6 +120,8 @@ final class InferenceEngine: ObservableObject, @unchecked Sendable {
                 let nThreads = max(1, min(8, ProcessInfo.processInfo.processorCount - 2))
                 var ctxParams = llama_context_default_params()
                 ctxParams.n_ctx = 8192
+                ctxParams.type_k = GGML_TYPE_Q8_0
+                ctxParams.type_v = GGML_TYPE_Q8_0
                 ctxParams.n_threads = Int32(nThreads)
                 ctxParams.n_threads_batch = Int32(nThreads)
 
@@ -98,6 +137,7 @@ final class InferenceEngine: ObservableObject, @unchecked Sendable {
                 self.loadedModelName = name
                 self.loadedCapabilities = capabilities
                 self.estimatedMemoryUsageMB = Int(llama_model_size(newModel) / (1024 * 1024))
+                self.scheduleIdleUnloadOnQueue()
 
                 Task { @MainActor in
                     self.isLoaded = true
@@ -113,26 +153,7 @@ final class InferenceEngine: ObservableObject, @unchecked Sendable {
     func unload() async {
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             queue.async {
-                if let ctx = self.ctx {
-                    llama_free(ctx)
-                }
-                if let model = self.model {
-                    llama_model_free(model)
-                }
-
-                self.ctx = nil
-                self.model = nil
-                self.vocab = nil
-                self.loadedModelName = nil
-                self.loadedCapabilities = []
-                self.estimatedMemoryUsageMB = 0
-
-                Task { @MainActor in
-                    self.isLoaded = false
-                    self.modelName = nil
-                    self.capabilities = []
-                }
-
+                self.unloadOnQueue()
                 continuation.resume()
             }
         }
@@ -262,6 +283,7 @@ final class InferenceEngine: ObservableObject, @unchecked Sendable {
                     }
                 }
 
+                self.scheduleIdleUnloadOnQueue()
                 continuation.resume(returning: self.result(output, tokens: generatedCount, startedAt: startedAt))
             }
         }

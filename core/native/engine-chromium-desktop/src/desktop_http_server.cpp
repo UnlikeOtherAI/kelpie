@@ -168,7 +168,7 @@ bool DesktopHttpServer::Start(const Config& config) {
   impl_->config = config;
   impl_->approvals.SetAvailable(config.approval_available);
   impl_->server.request_read_budget = std::chrono::seconds(config.read_timeout_seconds);
-  impl_->server.new_task_queue = [] { return new httplib::ThreadPool(8, 32); };
+  impl_->server.new_task_queue = [] { return new httplib::ThreadPool(4, 32); };
   impl_->server.set_exception_handler([](const httplib::Request&, httplib::Response& response, std::exception_ptr) {
     Json(response, 500, {{"success", false}, {"error", {{"code", "INTERNAL_ERROR"}, {"message", "Request could not be completed"}}}});
   });

@@ -171,10 +171,12 @@ struct LLMHandler {
             let fullPage = body["fullPage"] as? Bool ?? false
             let image: NSImage
             var fullPageContentHeight: Int?
+            var fullPageTruncated = false
             if fullPage {
                 let capture = try await ScreenshotHandler(context: context).captureFullPage(tabId: tabId)
                 image = capture.image
                 fullPageContentHeight = capture.contentHeightCss
+                fullPageTruncated = capture.truncated
             } else {
                 image = try await context.takeSnapshot(tabId: tabId)
             }
@@ -186,7 +188,11 @@ struct LLMHandler {
                 tabId: tabId
             )
             if let contentHeight = fullPageContentHeight {
-                applyFullPageMetadata(to: &payload, contentHeightCss: contentHeight)
+                applyFullPageMetadata(
+                    to: &payload,
+                    contentHeightCss: contentHeight,
+                    truncated: fullPageTruncated
+                )
             }
             let sessionId = UUID().uuidString.lowercased()
             context.annotationSessionId = sessionId

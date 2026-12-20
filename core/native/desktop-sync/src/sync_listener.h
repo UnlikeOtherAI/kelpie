@@ -50,7 +50,7 @@ struct SyncListenerLimits {
   std::size_t connections_per_source = 8;
   int hello_per_source_per_minute = 10;
   int hello_per_minute = 60;
-  std::size_t workers = 32;
+  std::size_t workers = 6;
 };
 
 class SyncListener {

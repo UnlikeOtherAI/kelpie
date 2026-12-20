@@ -114,7 +114,7 @@ Json DesktopCookieSync::Impl::Status() const {
                          {"lastPurgeAt", store.value("lastPurgeAt", Json())}}}};
   const char* reason = hosted ? "embedded"
                        : !config_.discovery ? "mdns-unavailable"
-                       : !store_ ? "no-cef"
+                       : !config_.cookies ? "no-cef"
                        : !signed_in ? "signed-out"
                        : !epoch_ && !reason_.empty() ? reason_.c_str() : nullptr;
   if (reason) {
