@@ -8,35 +8,6 @@ import AppKit
 /// Wraps CEFBridge (Obj-C++) and bridges callbacks to async/await.
 @MainActor
 final class CEFRenderer: RendererEngine {
-    final class CEFHostView: NSView {
-        var onBoundsReady: (() -> Void)?
-        var onBecomeVisible: (() -> Void)?
-        var onBecomeHidden: (() -> Void)?
-
-        override var isHidden: Bool {
-            didSet {
-                guard isHidden != oldValue else { return }
-                if isHidden { onBecomeHidden?() } else { onBecomeVisible?() }
-            }
-        }
-
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            notifyIfReady()
-        }
-
-        override func layout() {
-            super.layout()
-            notifyIfReady()
-        }
-
-        private func notifyIfReady() {
-            guard window != nil else { return }
-            guard bounds.width > 0, bounds.height > 0 else { return }
-            onBoundsReady?()
-        }
-    }
-
     let engineName = "chromium"
     let connectionTabID: String
 
@@ -44,7 +15,7 @@ final class CEFRenderer: RendererEngine {
     static var messageLoopTimer: Timer?
     static var scheduledPumpDeadline: TimeInterval = .greatestFiniteMagnitude
     static var isPumpingWork = false
-    static var pendingPumpAfterWork = false
+    static var pendingPumpDelayMs: Int64?
     static var liveRendererCount = 0
 
     var bridge: CEFBridge?
@@ -52,6 +23,7 @@ final class CEFRenderer: RendererEngine {
     private var pendingURL: URL?
     private var isActive = false
     private var isRetired = false
+    private var lastSyncedWindowRect: NSRect = .zero
     private var documentNavigationStart = Date()
     private var capturedDocumentResponseURL: String?
     private var surfaceRefreshTask: Task<Void, Never>?
@@ -86,16 +58,17 @@ final class CEFRenderer: RendererEngine {
         containerView.wantsLayer = true
         containerView.isHidden = true
         containerView.onBoundsReady = { [weak self] in
-            Task { @MainActor in
-                self?.prepareAttachedSurface()
-            }
+            self?.prepareAttachedSurface()
+        }
+        containerView.onGeometryDidChange = { [weak self] _ in
+            self?.syncSurfaceGeometry(force: false)
         }
         containerView.onBecomeVisible = { [weak self] in
             Task { @MainActor in
                 guard let self, self.surfaceReady else { return }
                 self.bridge?.setHidden(false)
-                self.scheduleSurfaceRefresh()
                 self.prepareAttachedSurface()
+                self.scheduleSurfaceRefresh()
             }
         }
         containerView.onBecomeHidden = { [weak self] in self?.bridge?.setHidden(true) }
@@ -117,6 +90,7 @@ final class CEFRenderer: RendererEngine {
 
     private func prepareAttachedSurface() {
         guard Self.cefInitialized, !isRetired, containerView.window != nil, !containerView.bounds.isEmpty else { return }
+        var createdBridge = false
         if bridge == nil {
             let hidden = !surfaceReady
             guard let bridge = CEFBridge(
@@ -128,15 +102,29 @@ final class CEFRenderer: RendererEngine {
             ) else { return }
             configureBridge(bridge)
             self.bridge = bridge
+            createdBridge = true
             Self.liveRendererCount += 1
             Self.scheduleMessagePumpWork(delayMs: 0)
             bridge.setHidden(hidden)
             if !hidden { scheduleSurfaceRefresh() }
         }
-        bridge?.resize(to: containerView.bounds.size)
+        syncSurfaceGeometry(force: createdBridge)
         guard let url = pendingURL else { return }
         pendingURL = nil
         bridge?.loadURL(url.absoluteString)
+    }
+
+    private func syncSurfaceGeometry(force: Bool) {
+        guard let bridge, !isRetired, containerView.window != nil, !containerView.bounds.isEmpty else { return }
+        let subviewsChanged = containerView.syncSubviewsToBounds()
+        let windowRect = containerView.convert(containerView.bounds, to: nil)
+        let rectChanged = abs(windowRect.origin.x - lastSyncedWindowRect.origin.x) >= 0.5 ||
+            abs(windowRect.origin.y - lastSyncedWindowRect.origin.y) >= 0.5 ||
+            abs(windowRect.size.width - lastSyncedWindowRect.size.width) >= 0.5 ||
+            abs(windowRect.size.height - lastSyncedWindowRect.size.height) >= 0.5
+        guard force || subviewsChanged || rectChanged else { return }
+        lastSyncedWindowRect = windowRect
+        bridge.resize(to: containerView.bounds.size)
     }
 
     func retire() {
@@ -459,16 +447,10 @@ final class CEFRenderer: RendererEngine {
     private func scheduleSurfaceRefresh() {
         surfaceRefreshTask?.cancel()
         surfaceRefreshTask = Task { @MainActor [weak self] in
-            guard let self else { return }
-            for _ in 0..<3 {
-                try? await Task.sleep(nanoseconds: 120_000_000)
-                guard !Task.isCancelled else { return }
-                guard let bridge else { return }
-                guard surfaceReady else { continue }
-                containerView.layoutSubtreeIfNeeded()
-                bridge.setHidden(false)
-                bridge.resize(to: containerView.bounds.size)
-            }
+            try? await Task.sleep(nanoseconds: 120_000_000)
+            guard let self, !Task.isCancelled, let bridge = self.bridge, self.surfaceReady else { return }
+            bridge.setHidden(false)
+            self.syncSurfaceGeometry(force: true)
         }
     }
 
