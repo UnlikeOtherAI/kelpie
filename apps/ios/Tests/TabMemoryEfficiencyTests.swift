@@ -22,22 +22,22 @@ final class TabMemoryEfficiencyTests: XCTestCase {
         let active = BrowserTab(webView: WKWebView(), isStartPage: false, recordsHistory: false)
         let tabs = TabStore(isolatedTab: active)
 
-        let bg1 = tabs.addBrowserTab(url: "https://one.fixture.invalid/", dataStore: store, select: false)
-        let bg2 = tabs.addBrowserTab(url: "https://two.fixture.invalid/", dataStore: store, select: false)
-        let bg3 = tabs.addBrowserTab(url: "https://three.fixture.invalid/", dataStore: store, select: false)
+        func makeIdleBackgroundTab(_ url: String, ageSeconds: TimeInterval) -> BrowserTab {
+            let tab = tabs.addBrowserTab(url: nil, dataStore: store, select: false)
+            tab.isStartPage = false
+            tab.currentURL = url
+            _ = tab.webView
+            tab.isLoading = false
+            tab.lastActiveAt = Date().addingTimeInterval(-ageSeconds)
+            return tab
+        }
+
+        let bg1 = makeIdleBackgroundTab("https://one.fixture.invalid/", ageSeconds: 60)
+        let bg2 = makeIdleBackgroundTab("https://two.fixture.invalid/", ageSeconds: 45)
+        let bg3 = makeIdleBackgroundTab("https://three.fixture.invalid/", ageSeconds: 5)
         XCTAssertTrue(bg1.hasLiveWebView)
         XCTAssertTrue(bg2.hasLiveWebView)
         XCTAssertTrue(bg3.hasLiveWebView)
-
-        bg1.webView.stopLoading()
-        bg2.webView.stopLoading()
-        bg3.webView.stopLoading()
-        bg1.isLoading = false
-        bg2.isLoading = false
-        bg3.isLoading = false
-        bg1.lastActiveAt = Date().addingTimeInterval(-60)
-        bg2.lastActiveAt = Date().addingTimeInterval(-45)
-        bg3.lastActiveAt = Date().addingTimeInterval(-5)
 
         await tabs.performMemoryMaintenance(now: Date())
 
@@ -54,6 +54,23 @@ final class TabMemoryEfficiencyTests: XCTestCase {
         let restored = bg1.webView
         XCTAssertTrue(bg1.hasLiveWebView)
         XCTAssertNotNil(restored)
+        tabs.closeAll()
+    }
+
+    func testActivelyLoadingBackgroundTabIsNotHibernated() async {
+        let store = WKWebsiteDataStore.nonPersistent()
+        let active = BrowserTab(webView: WKWebView(), isStartPage: false, recordsHistory: false)
+        let tabs = TabStore(isolatedTab: active)
+
+        let loading = tabs.addBrowserTab(url: nil, dataStore: store, select: false)
+        loading.isStartPage = false
+        loading.currentURL = "https://loading.fixture.invalid/"
+        _ = loading.webView
+        loading.isLoading = true
+        loading.lastActiveAt = Date().addingTimeInterval(-120)
+
+        await tabs.handleMemoryPressure(critical: true)
+        XCTAssertTrue(loading.hasLiveWebView)
         tabs.closeAll()
     }
 
