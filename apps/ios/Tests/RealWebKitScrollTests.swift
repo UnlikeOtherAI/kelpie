@@ -10,12 +10,16 @@ final class RealWebKitScrollTests: XCTestCase {
         configuration.websiteDataStore = .nonPersistent()
         let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 400, height: 600), configuration: configuration)
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let previousKeyWindow = scene.keyWindow
         let window = UIWindow(windowScene: scene)
         let controller = UIViewController()
         controller.view.addSubview(webView)
         window.rootViewController = controller
         window.makeKeyAndVisible()
-        defer { window.isHidden = true }
+        defer {
+            window.isHidden = true
+            previousKeyWindow?.makeKey()
+        }
 
         webView.loadHTMLString("""
             <!doctype html><meta name='viewport' content='width=device-width'>
@@ -31,7 +35,7 @@ final class RealWebKitScrollTests: XCTestCase {
             initial.fulfill()
         }
         await fulfillment(of: [initial], timeout: 5)
-        XCTAssertEqual(webView.underPageBackgroundColor, navy.color)
+        assertBounceBackground(webView, matches: navy)
 
         // Hold open a gap wider than the sampled strip. The next capture must see the new header.
         webView.scrollView.contentInset.top = 80
@@ -45,12 +49,10 @@ final class RealWebKitScrollTests: XCTestCase {
         }
         sampler.requestSample()
         await fulfillment(of: [refreshed], timeout: 5)
-        XCTAssertEqual(webView.underPageBackgroundColor, green.color)
+        assertBounceBackground(webView, matches: green)
 
         sampler.update(webView: nil) { _ in }
-        var red: CGFloat = 0
-        XCTAssertTrue(webView.underPageBackgroundColor.getRed(&red, green: nil, blue: nil, alpha: nil))
-        XCTAssertEqual(red, 1, accuracy: 0.02)
+        assertBounceBackground(webView, matches: .white)
     }
 
     func testCanonicalDeltaAndNativePageEdgesMoveTheRenderer() async throws {
@@ -107,5 +109,18 @@ final class RealWebKitScrollTests: XCTestCase {
         XCTAssertEqual(response["ok"] as? Bool, true)
         let offset = try await webView.evaluateJavaScript("window.scrollY")
         XCTAssertEqual(try XCTUnwrap(offset as? Double), expected, accuracy: 1)
+    }
+
+    private func assertBounceBackground(
+        _ webView: WKWebView, matches expected: ChromeRGB, file: StaticString = #filePath, line: UInt = #line
+    ) {
+        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+        XCTAssertTrue(
+            webView.underPageBackgroundColor.getRed(&red, green: &green, blue: &blue, alpha: &alpha),
+            file: file, line: line
+        )
+        let actual = ChromeRGB(red: red, green: green, blue: blue)
+        XCTAssertLessThan(actual.distance(to: expected), 0.01, "Got \(actual), expected \(expected)", file: file, line: line)
+        XCTAssertEqual(alpha, 1, accuracy: 0.01, file: file, line: line)
     }
 }
