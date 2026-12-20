@@ -15,7 +15,7 @@ final class BrowserTab: ObservableObject, Identifiable {
 
     private(set) var liveWebView: WKWebView?
     var hasLiveWebView: Bool { liveWebView != nil }
-    var lastActiveAt: Date = Date()
+    var lastActiveAt = Date()
     private(set) var savedInteractionState: Data?
     private var pendingRestoreURL: URL?
 

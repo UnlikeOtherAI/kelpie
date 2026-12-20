@@ -3,7 +3,7 @@ import WebKit
 /// JavaScript bridge that wraps WebSocket and stores recent connection state in page memory.
 enum WebSocketBridge {
     @MainActor
-    static let bridgeScript: WKUserScript = WKUserScript(
+    static let bridgeScript = WKUserScript(
         source: bridgeSource,
         injectionTime: .atDocumentStart,
         forMainFrameOnly: false
