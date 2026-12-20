@@ -71,12 +71,10 @@ final class ServerState: ObservableObject {
             deviceInfo = DeviceInfo.current(port: Int(resolvedPort))
         }
 
-        // Start only the selected renderer. Chromium/CEF stays fully lazy so a
-        // WebKit launch does not run CEF startup observers before they are
-        // needed; CEFRenderer initializes CEF when Chromium is selected.
+        // Start only the selected engine metadata. Registered windows supply
+        // their active tab's renderer through WindowRegistry, so never allocate
+        // an orphan fallback WKWebView or CEFRenderer at server startup.
         let startEngine = rendererState.activeEngine
-        let activeRenderer = renderer(for: startEngine)
-        handlerContext.renderer = activeRenderer
         handlerContext.targetsRegisteredTabs = true
         handlerContext.rendererSwitchInProgress = { [weak rendererState] in rendererState?.isSwitching == true }
         handlerContext.activeEngineIsChromium = (startEngine == .chromium)
@@ -269,6 +267,10 @@ final class ServerState: ObservableObject {
 
     func stop() {
         httpServer?.stop()
+        httpServer = nil
+        wkRenderer?.invalidate()
+        wkRenderer = nil
+        handlerContext.renderer = nil
         isServerRunning = false
         isMDNSAdvertising = false
     }

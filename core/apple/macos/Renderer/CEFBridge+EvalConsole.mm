@@ -1,7 +1,19 @@
 #import "CEFBridge_Internal.h"
+#include <time.h>
 
 static NSString *const kCEFBridgeEvalErrorDomain = @"com.kelpie.browser.cef";
 static NSString *const kCEFBridgeEvalConsolePrefix = @"__kelpie_eval__:";
+
+static NSString *CEFBridgeCurrentISO8601Timestamp(void) {
+    time_t now = time(NULL);
+    struct tm utc_tm;
+    gmtime_r(&now, &utc_tm);
+    char buffer[32];
+    size_t written = strftime(buffer, sizeof(buffer), "%Y-%m-%dT%H:%M:%SZ", &utc_tm);
+    return written > 0
+        ? [[NSString alloc] initWithBytes:buffer length:written encoding:NSASCIIStringEncoding]
+        : @"";
+}
 
 static void FinishEval(CEFBridge *owner, NSString *identifier, NSString *result, NSError *error) {
     if (owner == nil || identifier.length == 0) {
@@ -32,10 +44,14 @@ static void FinishEval(CEFBridge *owner, NSString *identifier, NSString *result,
     }
 
     if (self.onConsoleMessage != nil) {
+        NSString *boundedMessage = message ?: @"";
+        if (boundedMessage.length > 8192) {
+            boundedMessage = [boundedMessage substringToIndex:8192];
+        }
         NSDictionary *payload = @{
-            @"text": message ?: @"",
+            @"text": boundedMessage,
             @"level": level ?: @"log",
-            @"timestamp": [[NSISO8601DateFormatter new] stringFromDate:[NSDate date]],
+            @"timestamp": CEFBridgeCurrentISO8601Timestamp(),
             @"source": source ?: @"",
             @"line": @(line),
         };

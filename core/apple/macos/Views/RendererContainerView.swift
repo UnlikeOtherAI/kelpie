@@ -96,12 +96,7 @@ struct RendererContainerView: NSViewRepresentable {
         tabStore.rendererContainer = container
         attachActiveRenderer(to: container, coordinator: context.coordinator)
         updateHover(in: container, coordinator: context.coordinator)
-        let nonCEFCount = container.subviews.filter {
-            !NSStringFromClass(type(of: $0)).contains("CEF")
-        }.count
-        if nonCEFCount > tabStore.tabs.count {
-            removeClosedTabViews(from: container)
-        }
+        removeClosedTabViews(from: container)
     }
 
     private func updateHover(in container: NSView, coordinator: Coordinator) {
@@ -118,10 +113,10 @@ struct RendererContainerView: NSViewRepresentable {
         )
     }
 
-    /// Removes subviews that belong to tabs that no longer exist.
-    /// CEF views are never removed — only WKWebView subviews are eligible.
+    /// Removes subviews that belong to closed or hibernated WebKit tabs.
+    /// CEF views are retired asynchronously by `CEFRenderer.retire()`.
     private func removeClosedTabViews(from container: NSView) {
-        let activeViews = Set(tabStore.tabs.map { ObjectIdentifier($0.renderer.makeView()) })
+        let activeViews = Set(tabStore.tabs.compactMap { $0.webkitRenderer.map { ObjectIdentifier($0.makeView()) } })
         for subview in container.subviews {
             let isCEF = NSStringFromClass(type(of: subview)).contains("CEF")
             guard !isCEF else { continue }
@@ -144,7 +139,7 @@ struct RendererContainerView: NSViewRepresentable {
 
         if #available(macOS 26.0, *) {
             for tab in tabStore.tabs {
-                (tab.renderer.makeView() as? WKWebView)?.obscuredContentInsets = NSEdgeInsets(
+                (tab.webkitRenderer?.makeView() as? WKWebView)?.obscuredContentInsets = NSEdgeInsets(
                     top: tab.id == tabStore.activeTabID && tab.engine == .webkit ? chromeUnderlap : 0,
                     left: 0,
                     bottom: 0,

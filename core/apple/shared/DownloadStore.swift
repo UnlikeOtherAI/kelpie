@@ -244,9 +244,16 @@ final class DownloadStore: NSObject, ObservableObject, WKDownloadDelegate {
             defer { try? handle.close() }
             var hasher = SHA256()
             var size: Int64 = 0
-            while let chunk = try handle.read(upToCount: 1 << 20), !chunk.isEmpty {
-                hasher.update(data: chunk)
-                size += Int64(chunk.count)
+            while true {
+                let count = try autoreleasepool { () throws -> Int in
+                    guard let chunk = try handle.read(upToCount: 1 << 20), !chunk.isEmpty else {
+                        return 0
+                    }
+                    hasher.update(data: chunk)
+                    return chunk.count
+                }
+                guard count > 0 else { break }
+                size += Int64(count)
             }
             let digest = hasher.finalize().map { String(format: "%02x", $0) }.joined()
             return (size, digest)
@@ -314,9 +321,16 @@ final class DownloadStore: NSObject, ObservableObject, WKDownloadDelegate {
 }
 
 extension DownloadStore.Record {
+    private static let isoFormatter: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime]
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        return formatter
+    }()
+
     /// The wire shape shared by `download` and `get-downloads`; absent values are JSON null.
     var json: [String: Any] {
-        let iso = ISO8601DateFormatter()
+        let iso = Self.isoFormatter
         func value(_ optional: Any?) -> Any { optional ?? NSNull() }
         return [
             "id": id,

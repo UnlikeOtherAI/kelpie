@@ -147,7 +147,7 @@ static void SendDialogToSwift(CEFBridge *owner,
 }
 
 static int OnJSDialog(cef_jsdialog_handler_t *self,
-                      cef_browser_t *,
+                      cef_browser_t *browser,
                       const cef_string_t *,
                       cef_jsdialog_type_t dialogType,
                       const cef_string_t *messageText,
@@ -163,21 +163,27 @@ static int OnJSDialog(cef_jsdialog_handler_t *self,
         CEFBridgeJSDialogContinuation *continuation =
             [[CEFBridgeJSDialogContinuation alloc] initWithCallback:callback];
         [continuation resolveWithAccepted:NO promptText:nil];
-        return 1;
+    } else {
+        SendDialogToSwift(
+            owner,
+            DialogTypeString(dialogType),
+            StringFromCEFDialogString(messageText),
+            dialogType == JSDIALOGTYPE_PROMPT ? StringFromCEFDialogString(defaultPromptText) : nil,
+            callback
+        );
     }
-
-    SendDialogToSwift(
-        owner,
-        DialogTypeString(dialogType),
-        StringFromCEFDialogString(messageText),
-        dialogType == JSDIALOGTYPE_PROMPT ? StringFromCEFDialogString(defaultPromptText) : nil,
-        callback
-    );
+    // CEF transfers one owned reference for browser and callback; continuation retains its own.
+    if (callback != nullptr && callback->base.release != nullptr) {
+        callback->base.release(&callback->base);
+    }
+    if (browser != nullptr && browser->base.release != nullptr) {
+        browser->base.release(&browser->base);
+    }
     return 1;
 }
 
 static int OnBeforeUnloadDialog(cef_jsdialog_handler_t *self,
-                                cef_browser_t *,
+                                cef_browser_t *browser,
                                 const cef_string_t *messageText,
                                 int,
                                 cef_jsdialog_callback_t *callback) {
@@ -186,28 +192,39 @@ static int OnBeforeUnloadDialog(cef_jsdialog_handler_t *self,
         CEFBridgeJSDialogContinuation *continuation =
             [[CEFBridgeJSDialogContinuation alloc] initWithCallback:callback];
         [continuation resolveWithAccepted:NO promptText:nil];
-        return 1;
+    } else {
+        SendDialogToSwift(
+            owner,
+            @"confirm",
+            StringFromCEFDialogString(messageText),
+            nil,
+            callback
+        );
     }
-
-    SendDialogToSwift(
-        owner,
-        @"confirm",
-        StringFromCEFDialogString(messageText),
-        nil,
-        callback
-    );
+    if (callback != nullptr && callback->base.release != nullptr) {
+        callback->base.release(&callback->base);
+    }
+    if (browser != nullptr && browser->base.release != nullptr) {
+        browser->base.release(&browser->base);
+    }
     return 1;
 }
 
-static void OnResetDialogState(cef_jsdialog_handler_t *self, cef_browser_t *) {
+static void OnResetDialogState(cef_jsdialog_handler_t *self, cef_browser_t *browser) {
     CEFBridge *owner = HandlerFromDialog(self)->owner;
     void (^reset)(void) = [owner.onJavaScriptDialogReset copy];
     if (reset != nil) {
         RunOnMain(reset);
     }
+    if (browser != nullptr && browser->base.release != nullptr) {
+        browser->base.release(&browser->base);
+    }
 }
 
-static void OnDialogClosed(cef_jsdialog_handler_t *, cef_browser_t *) {
+static void OnDialogClosed(cef_jsdialog_handler_t *, cef_browser_t *browser) {
+    if (browser != nullptr && browser->base.release != nullptr) {
+        browser->base.release(&browser->base);
+    }
 }
 
 cef_jsdialog_handler_t *CEFBridgeCreateJSDialogHandler(CEFBridge *owner) {

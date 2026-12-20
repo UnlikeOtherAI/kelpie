@@ -4,29 +4,6 @@
 import Foundation
 import WebKit
 
-extension Tab {
-    /// Rebinds a tab's WebKit renderer to `dataStore` when a partitioned tab created
-    /// on Chromium switches to WebKit, so it never falls back to the shared default store.
-    func replaceWebKitRenderer(with dataStore: WKWebsiteDataStore) {
-        guard renderer.websiteDataStore !== dataStore else { return }
-        let oldOpenWindow = renderer.onOpenWindow
-        let oldStateChange = renderer.onStateChange
-        let oldClose = renderer.onClose
-        renderer.onOpenWindow = nil
-        renderer.onStateChange = nil
-        renderer.onClose = nil
-        renderer.makeView().removeFromSuperview()
-        renderer.invalidate()
-        let replacement = WKWebViewRenderer(dataStore: dataStore)
-        replacement.downloadTabId = id.uuidString
-        replacement.partition = partition
-        replacement.onOpenWindow = oldOpenWindow
-        replacement.onStateChange = oldStateChange
-        replacement.onClose = oldClose
-        renderer = replacement
-    }
-}
-
 extension ServerState {
     private func startEngine(_ engine: RendererState.Engine) -> Bool {
         #if !KELPIE_WEBKIT_ONLY
@@ -76,8 +53,6 @@ extension ServerState {
                     _ = self?.viewportState.reapplyCurrentConfiguration()
                 }
             }
-        } else if !isActiveTab, engine == .chromium {
-            _ = tabStore.renderer(for: tab)
         }
     }
 
@@ -111,7 +86,9 @@ extension ServerState {
             await handlerContext.defaultCookies.prepareForTab(engine)
         }
         for entry in entries { entry.tabStore.selectEngine(engine) }
-        handlerContext.renderer = renderer(for: engine)
+        if !handlerContext.targetsRegisteredTabs {
+            handlerContext.renderer = renderer(for: engine)
+        }
         handlerContext.activeEngineIsChromium = (engine == .chromium)
         if engine != rendererState.activeEngine {
             await handlerContext.cookieSync?.rendererDidSwitch()

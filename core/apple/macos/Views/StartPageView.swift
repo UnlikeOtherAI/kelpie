@@ -173,7 +173,12 @@ private struct StartPageBackground: View {
     }
 
     private func glow(_ color: Color) -> RadialGradient {
-        RadialGradient(colors: [color, .clear], center: .center, startRadius: 0, endRadius: 220)
+        RadialGradient(
+            colors: [color.opacity(0.65), color.opacity(0.22), .clear],
+            center: .center,
+            startRadius: 0,
+            endRadius: 310
+        )
     }
 
     private func glows(in size: CGSize) -> some View {
@@ -181,12 +186,10 @@ private struct StartPageBackground: View {
             Circle()
                 .fill(glow(Color(red: 46 / 255, green: 230 / 255, blue: 176 / 255).opacity(0.75)))
                 .frame(width: 640, height: 640)
-                .blur(radius: 80)
                 .position(x: size.width / 2 - 280, y: 160)
             Circle()
                 .fill(glow(Color(red: 26 / 255, green: 156 / 255, blue: 1).opacity(0.6)))
                 .frame(width: 640, height: 640)
-                .blur(radius: 80)
                 .position(x: size.width / 2 + 280, y: 120)
         }
     }

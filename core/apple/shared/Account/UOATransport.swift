@@ -1,15 +1,36 @@
 import Foundation
 
 /// Credentials never enter renderer cookies, disk caches, redirect targets or logs.
-final class UOATransport: NSObject, URLSessionTaskDelegate {
+final class UOATransport {
     static let origin = "https://authentication.unlikeotherai.com"
-    private lazy var session: URLSession = {
+
+    private final class RedirectBlocker: NSObject, URLSessionTaskDelegate {
+        func urlSession(
+            _ session: URLSession,
+            task: URLSessionTask,
+            willPerformHTTPRedirection response: HTTPURLResponse,
+            newRequest request: URLRequest,
+            completionHandler: @escaping (URLRequest?) -> Void
+        ) {
+            completionHandler(nil)
+        }
+    }
+
+    private var cachedSession: URLSession?
+    private var session: URLSession {
+        if let existing = cachedSession { return existing }
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpCookieStorage = nil
         configuration.urlCache = nil
         configuration.timeoutIntervalForRequest = 30
-        return URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
-    }()
+        let created = URLSession(configuration: configuration, delegate: RedirectBlocker(), delegateQueue: nil)
+        cachedSession = created
+        return created
+    }
+
+    deinit {
+        cachedSession?.invalidateAndCancel()
+    }
 
     struct Response {
         let data: Data
@@ -52,15 +73,5 @@ final class UOATransport: NSObject, URLSessionTaskDelegate {
         var request = URLRequest(url: url)
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         return session.webSocketTask(with: request)
-    }
-
-    func urlSession(
-        _ session: URLSession,
-        task: URLSessionTask,
-        willPerformHTTPRedirection response: HTTPURLResponse,
-        newRequest request: URLRequest,
-        completionHandler: @escaping (URLRequest?) -> Void
-    ) {
-        completionHandler(nil)
     }
 }

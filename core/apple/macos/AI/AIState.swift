@@ -101,6 +101,7 @@ final class AIState: ObservableObject {
     /// requests are dispatched in-process rather than over paired HTTP.
     private var router: Router?
     private var refreshTask: Task<Void, Never>?
+    private var monitoringCount = 0
     private var downloadTasks: [String: Task<Void, Never>] = [:]
     private var downloadStates: [String: AINativeModelCard.DownloadState] = [:]
     private let fileManager = FileManager.default
@@ -119,9 +120,6 @@ final class AIState: ObservableObject {
         isAvailable = isArm64
         huggingFaceToken = Self.loadHuggingFaceTokenWithMigration()
         rebuildModelCards()
-        refreshTask = Task { [weak self] in
-            await self?.refreshLoop()
-        }
     }
 
     /// Migrates any plaintext HF token previously stored in `UserDefaults`
@@ -143,11 +141,29 @@ final class AIState: ObservableObject {
     }
 
     func retireProfile() {
+        monitoringCount = 0
         refreshTask?.cancel()
         refreshTask = nil
         downloadTasks.values.forEach { $0.cancel() }
         downloadTasks = [:]
         router = nil
+    }
+
+    /// Starts periodic AI/Ollama status polling while a consumer view (AI panel
+    /// or Settings) is visible, and stops it once all consumers disappear.
+    func beginMonitoring() {
+        monitoringCount += 1
+        guard refreshTask == nil else { return }
+        refreshTask = Task { [weak self] in
+            await self?.refreshLoop()
+        }
+    }
+
+    func endMonitoring() {
+        monitoringCount = max(0, monitoringCount - 1)
+        guard monitoringCount == 0 else { return }
+        refreshTask?.cancel()
+        refreshTask = nil
     }
 
     func configure(router: Router) {

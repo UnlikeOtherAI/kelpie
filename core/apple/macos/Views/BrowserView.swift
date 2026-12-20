@@ -17,7 +17,7 @@ struct BrowserView: View {
     @State var hoveredLinkURL = ""
     @State private var showSettings = false
     @State private var showBookmarks = false
-    @State var chromeAppearance = BrowserChromeAppearance()
+    @StateObject var chromeAppearance = BrowserChromeAppearance()
     @State private var showNetworkInspector = false
     @State var isAIPanelOpen: Bool = KelpieStorage.defaults.bool(forKey: "com.kelpie.macos.ai-panel-open")
     @State var aiPanelTab: AIPanelTab = .models

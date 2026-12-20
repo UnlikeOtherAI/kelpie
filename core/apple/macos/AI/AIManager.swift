@@ -6,15 +6,20 @@ import Foundation
 final class AIManager: @unchecked Sendable {
     private let ref: KelpieAiManagerRef
     private let modelsDirectoryURL: URL
+    private let httpSession: URLSession
     private var ollamaEndpoint = "http://localhost:11434"
 
     init(modelsDir: String) {
         modelsDirectoryURL = URL(fileURLWithPath: modelsDir, isDirectory: true)
+        let config = URLSessionConfiguration.ephemeral
+        config.urlCache = nil
+        httpSession = URLSession(configuration: config)
         // swiftlint:disable:next force_unwrapping
         ref = kelpie_ai_create(modelsDir)!
     }
 
     deinit {
+        httpSession.invalidateAndCancel()
         kelpie_ai_destroy(ref)
     }
 
@@ -455,11 +460,10 @@ final class AIManager: @unchecked Sendable {
     }
 
     private func synchronousDataRequest(_ request: URLRequest) -> Result<(Data, HTTPURLResponse), Error> {
-        let session = URLSession(configuration: .ephemeral)
         let semaphore = DispatchSemaphore(value: 0)
         var result: Result<(Data, HTTPURLResponse), Error>?
 
-        let task = session.dataTask(with: request) { data, response, error in
+        let task = httpSession.dataTask(with: request) { data, response, error in
             defer { semaphore.signal() }
             if let error {
                 result = .failure(error)
@@ -475,18 +479,16 @@ final class AIManager: @unchecked Sendable {
         }
         task.resume()
         semaphore.wait()
-        session.finishTasksAndInvalidate()
         return result ?? .failure(NSError(domain: "AIManager", code: 2, userInfo: [
             NSLocalizedDescriptionKey: "Request did not complete"
         ]))
     }
 
     private func synchronousDownload(_ request: URLRequest) -> Result<(URL, HTTPURLResponse), Error> {
-        let session = URLSession(configuration: .ephemeral)
         let semaphore = DispatchSemaphore(value: 0)
         var result: Result<(URL, HTTPURLResponse), Error>?
 
-        let task = session.downloadTask(with: request) { url, response, error in
+        let task = httpSession.downloadTask(with: request) { url, response, error in
             defer { semaphore.signal() }
             if let error {
                 result = .failure(error)
@@ -502,7 +504,6 @@ final class AIManager: @unchecked Sendable {
         }
         task.resume()
         semaphore.wait()
-        session.finishTasksAndInvalidate()
         return result ?? .failure(NSError(domain: "AIManager", code: 4, userInfo: [
             NSLocalizedDescriptionKey: "Download did not complete"
         ]))

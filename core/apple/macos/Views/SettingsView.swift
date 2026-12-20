@@ -178,6 +178,8 @@ struct SettingsView: View {
             .padding()
         }
         .frame(width: 400, height: 600)
+        .onAppear { aiState.beginMonitoring() }
+        .onDisappear { aiState.endMonitoring() }
         .sheet(isPresented: $showPairedClients) {
             PairedClientsView(coordinator: serverState.pairingCoordinator)
         }

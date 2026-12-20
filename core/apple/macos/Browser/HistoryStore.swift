@@ -104,7 +104,7 @@ final class HistoryStore: ObservableObject {
         guard let storeHandle else { return }
         kelpie_history_store_clear(storeHandle)
         clearGeneration += 1
-        refreshFromCore()
+        entries = []
         persist()
         // Screenshots of visited sites are history too; favourites keep theirs.
         SitePreviewCapturer.shared.historyCleared()
@@ -115,21 +115,24 @@ final class HistoryStore: ObservableObject {
 
     func remove(id: UUID) {
         guard let storeHandle else { return }
-        _ = id.uuidString.withCString { idPointer in
+        let removed = id.uuidString.withCString { idPointer in
             kelpie_history_store_remove_by_id(storeHandle, idPointer)
         }
-        refreshFromCore()
+        guard removed != 0 else { return }
+        entries.removeAll { $0.id == id }
         persist()
     }
 
     func updateLatestTitle(for url: String, title: String) {
         guard let storeHandle else { return }
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let first = entries.first, first.url == url, first.title != trimmed else { return }
         url.withCString { urlPointer in
-            title.withCString { titlePointer in
+            trimmed.withCString { titlePointer in
                 kelpie_history_store_update_latest_title(storeHandle, urlPointer, titlePointer)
             }
         }
-        refreshFromCore()
+        entries[0].title = trimmed
         persist()
     }
 
@@ -162,11 +165,13 @@ final class HistoryStore: ObservableObject {
     private func load() {
         guard let storeHandle else { return }
 
-        let persistedJSON = loadPersistedJSON() ?? "[]"
-        persistedJSON.withCString { jsonPointer in
-            kelpie_history_store_load_json(storeHandle, jsonPointer)
+        autoreleasepool {
+            let persistedJSON = loadPersistedJSON() ?? "[]"
+            persistedJSON.withCString { jsonPointer in
+                kelpie_history_store_load_json(storeHandle, jsonPointer)
+            }
+            refreshFromCore()
         }
-        refreshFromCore()
     }
 
     private func refreshFromCore() {

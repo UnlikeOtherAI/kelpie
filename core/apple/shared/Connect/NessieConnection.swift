@@ -51,6 +51,10 @@ final class NessieConnection: ObservableObject {
         }
     }
 
+    func isTabPinned(_ tabID: String) -> Bool {
+        running && controlledTab == tabID
+    }
+
     func setForeground(_ active: Bool) {
         foreground = active
         if !active { stopCurrent(reason: "App entered background") }

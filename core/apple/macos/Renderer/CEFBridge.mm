@@ -146,6 +146,17 @@ static const NSTimeInterval kEvalTimeoutSeconds = 30.0;
     host->base.release(&host->base);
 }
 
+- (void)purgeMemory {
+    cef_browser_host_t *host = CEFBridgeCopyBrowserHost([self activeBrowser]);
+    if (host == nullptr) { return; }
+    if (host->execute_dev_tools_method != nullptr) {
+        cef_string_t method = CEFBridgeStringCreate(@"Memory.forciblyPurgeJavaScriptMemory");
+        host->execute_dev_tools_method(host, 0, &method, nullptr);
+        CEFBridgeStringClear(&method);
+    }
+    host->base.release(&host->base);
+}
+
 - (void)cancelPendingMicrophoneAccess {
     void (^cancel)(void) = _cancelMicrophoneRequest;
     if (cancel) cancel();

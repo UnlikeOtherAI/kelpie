@@ -22,7 +22,7 @@ final class WKPopupWindow: NSObject, NSWindowDelegate {
         tabStore = TabStore(isolatedTab: tab, tabHost: tabHost)
         webView = renderer.webView
 
-        let parent = opener.renderer.webView.window
+        let parent = opener.webkitRenderer?.webView.window
         openerWindow = parent
         let screen = parent?.screen ?? NSScreen.main
         let available = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 900, height: 750)
