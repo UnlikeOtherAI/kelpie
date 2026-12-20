@@ -1,8 +1,41 @@
 #include "screenshot_handler.h"
 
+#include <array>
+#include <cstdint>
+#include <optional>
+#include <utility>
+
 #include "kelpie/element_selector_script.h"
+#include "site_preview_image.h"
 
 namespace kelpie {
+namespace {
+
+std::optional<std::pair<int, int>> ParsePngDimensions(const std::string& base64_data) {
+  // PNG signature (8) + IHDR length (4) + "IHDR" (4) + width (4) + height (4) = 24 bytes (32 base64 chars).
+  if (base64_data.size() < 32) return std::nullopt;
+  const auto header = site_preview::DecodeBase64(base64_data.substr(0, 32));
+  if (!header || header->size() < 24) return std::nullopt;
+  static constexpr std::array<std::uint8_t, 8> kPngSig = {0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A};
+  for (std::size_t i = 0; i < kPngSig.size(); ++i) {
+    if ((*header)[i] != kPngSig[i]) return std::nullopt;
+  }
+  if ((*header)[12] != 'I' || (*header)[13] != 'H' || (*header)[14] != 'D' || (*header)[15] != 'R') {
+    return std::nullopt;
+  }
+  const auto read_be32 = [&](std::size_t offset) -> std::uint32_t {
+    return (static_cast<std::uint32_t>((*header)[offset]) << 24U) |
+           (static_cast<std::uint32_t>((*header)[offset + 1]) << 16U) |
+           (static_cast<std::uint32_t>((*header)[offset + 2]) << 8U) |
+           static_cast<std::uint32_t>((*header)[offset + 3]);
+  };
+  const std::uint32_t width = read_be32(16);
+  const std::uint32_t height = read_be32(20);
+  if (width == 0 || height == 0 || width > 65536 || height > 65536) return std::nullopt;
+  return std::pair<int, int>{static_cast<int>(width), static_cast<int>(height)};
+}
+
+}  // namespace
 
 ScreenshotHandler::ScreenshotHandler(DesktopHandlerRuntime runtime)
     : runtime_(std::move(runtime)) {}
@@ -37,13 +70,21 @@ nlohmann::json ScreenshotHandler::Screenshot(const nlohmann::json& params, bool 
       {"format", image.mime_type == "image/jpeg" ? "jpeg" : "png"},
       {"tab", result.tab ? TabJson(*result.tab) : nlohmann::json::object()},
   };
-  if (runtime_.viewport_supplier) {
-    const nlohmann::json viewport = runtime_.viewport_supplier();
-    response["width"] = viewport.value("width", 0);
-    response["height"] = viewport.value("height", 0);
-  } else {
-    response["width"] = 0;
-    response["height"] = 0;
+  if (image.mime_type == "image/png") {
+    if (const auto dims = ParsePngDimensions(image.base64_data)) {
+      response["width"] = dims->first;
+      response["height"] = dims->second;
+    }
+  }
+  if (!response.contains("width")) {
+    if (runtime_.viewport_supplier) {
+      const nlohmann::json viewport = runtime_.viewport_supplier();
+      response["width"] = viewport.value("width", 0);
+      response["height"] = viewport.value("height", 0);
+    } else {
+      response["width"] = 0;
+      response["height"] = 0;
+    }
   }
 
   if (!annotated) {

@@ -118,6 +118,13 @@ inline nlohmann::json TabJson(const TabSnapshot& tab) {
   if (tab.name) json["name"] = *tab.name;
   if (tab.partition) json["partition"] = *tab.partition;
   if (tab.persistent) json["persistent"] = *tab.persistent;
+  if (tab.is_popup) {
+    json["isPopup"] = true;
+    json["windowId"] = "popup-" + tab.id;
+    if (tab.opener_tab_id && !tab.opener_tab_id->empty()) {
+      json["openerTabId"] = *tab.opener_tab_id;
+    }
+  }
   return json;
 }
 

@@ -33,4 +33,8 @@ BrowserControlResult DeadlineExceeded();
 
 BrowserControlResult PlannerError(const std::string& code, const std::string& message);
 
+void ActivatePopupWindow(CefRefPtr<CefBrowser> browser);
+
+void PreparePopupForCapture(CefRefPtr<CefBrowser> browser);
+
 }  // namespace kelpie::engine_control

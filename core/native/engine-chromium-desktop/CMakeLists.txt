@@ -206,6 +206,9 @@ if(KELPIE_ENABLE_CHROMIUM_DESKTOP)
         "${KELPIE_CHROMIUM_DESKTOP_CEF_LIB}"
     )
   endif()
+  if(NOT WIN32)
+    target_link_libraries(kelpie_engine_chromium_desktop PUBLIC ${CMAKE_DL_LIBS})
+  endif()
 endif()
 
 target_link_libraries(kelpie_engine_chromium_desktop

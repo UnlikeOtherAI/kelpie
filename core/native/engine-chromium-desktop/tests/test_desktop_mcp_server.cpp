@@ -253,5 +253,86 @@ int main() {
   const auto inference = server.HandleRequest({{"jsonrpc", "2.0"}, {"id", 124}, {"method", "tools/call"},
       {"params", {{"name", "kelpie_extension"}, {"arguments", {{"name", "kelpie_ai_ask"}, {"arguments", {{"context", "page_text"}}}}}}}}, config);
   assert(nested && inference["result"]["isError"] == false);
+
+  // --- Pop-up targeting via MCP & browser-control ---------------------------
+  kelpie::DesktopRouter popup_router;
+  std::string last_method;
+  nlohmann::json last_params;
+  popup_router.Register("get-tabs", [](const nlohmann::json&) {
+    return nlohmann::json{{"success", true}, {"tabs", nlohmann::json::array({
+        {{"id", "tab-1"}, {"generation", 1}, {"url", "https://app.test"}, {"title", "App"}, {"active", true}},
+        {{"id", "tab-2"}, {"generation", 1}, {"url", "https://auth.test/login"}, {"title", "Sign In"},
+         {"active", false}, {"isPopup", true}, {"openerTabId", "tab-1"}, {"windowId", "popup-tab-2"}},
+    })}};
+  });
+  for (const char* route : {"switch-tab", "close-tab", "navigate", "click", "type", "evaluate", "get-dialog", "handle-dialog"}) {
+    popup_router.Register(route, [&, route](const nlohmann::json& params) {
+      last_method = route;
+      last_params = params;
+      return nlohmann::json{{"success", true}, {"result", "ok"}};
+    });
+  }
+  popup_router.Register("screenshot", [&](const nlohmann::json& params) {
+    last_method = "screenshot";
+    last_params = params;
+    return nlohmann::json{{"success", true}, {"image", "AQID"}, {"format", "png"}};
+  });
+  kelpie::DesktopMcpServer popup_server;
+  popup_server.SetRouter(&popup_router);
+  popup_server.SetRegistry(&registry);
+  std::string popup_ref;
+  std::string last_reader_tab;
+  popup_server.SetFixedReader([&](const nlohmann::json& params) {
+    last_reader_tab = params.value("tabId", std::string());
+    const std::string expr = params.at("expression");
+    if (expr.find("\"prefix\":\"") != std::string::npos) {
+      const auto start = expr.find("\"prefix\":\"") + 10;
+      popup_ref = expr.substr(start, expr.find('"', start) - start) + "1";
+      return nlohmann::json{{"success", true}, {"result", {
+          {"url", "https://auth.test/login"}, {"title", "Sign In"}, {"text", "Sign In"},
+          {"elements", {{{"ref", popup_ref}, {"role", "textbox"}, {"name", "Code"}}}}}}};
+    }
+    return nlohmann::json{{"success", true}, {"result", {{"ok", true}}}};
+  });
+  const auto listed_popups = popup_server.HandleBrowserRequest(
+      {{"version", 1}, {"method", "tabs.list"}, {"params", nlohmann::json::object()}}, config);
+  assert(listed_popups["ok"] == true && listed_popups["value"].size() == 2);
+  assert(!listed_popups["value"][0].contains("isPopup"));
+  assert(listed_popups["value"][1]["id"] == "tab-2" && listed_popups["value"][1]["isPopup"] == true);
+  assert(listed_popups["value"][1]["openerTabId"] == "tab-1" && listed_popups["value"][1]["windowId"] == "popup-tab-2");
+  assert(popup_server.HandleBrowserRequest(
+      {{"version", 1}, {"method", "tabs.select"}, {"tabId", "tab-2"}, {"params", nlohmann::json::object()}}, config)["ok"] == true);
+  assert(last_method == "switch-tab" && last_params["tabId"] == "tab-2");
+  assert(popup_server.HandleBrowserRequest(
+      {{"version", 1}, {"method", "tab.snapshot"}, {"tabId", "tab-2"}, {"params", nlohmann::json::object()}}, config)["ok"] == true);
+  assert(last_reader_tab == "tab-2" && !popup_ref.empty());
+  assert(popup_server.HandleBrowserRequest(
+      {{"version", 1}, {"method", "tab.type"}, {"tabId", "tab-2"}, {"params", {{"ref", popup_ref}, {"text", "123456"}}}}, config)["ok"] == true);
+  assert(last_reader_tab == "tab-2");
+  assert(popup_server.HandleBrowserRequest(
+      {{"version", 1}, {"method", "tab.snapshot"}, {"tabId", "tab-2"}, {"params", nlohmann::json::object()}}, config)["ok"] == true);
+  assert(popup_server.HandleBrowserRequest(
+      {{"version", 1}, {"method", "tab.click"}, {"tabId", "tab-2"}, {"params", {{"ref", popup_ref}}}}, config)["ok"] == true);
+  assert(last_reader_tab == "tab-2");
+  assert(popup_server.HandleBrowserRequest(
+      {{"version", 1}, {"method", "tab.goto"}, {"tabId", "tab-2"}, {"params", {{"url", "https://auth.test/done"}}}}, config)["ok"] == true);
+  assert(last_method == "navigate" && last_params["tabId"] == "tab-2");
+  const auto popup_shot = popup_server.HandleBrowserRequest(
+      {{"version", 1}, {"method", "tab.screenshot"}, {"tabId", "tab-2"}, {"params", nlohmann::json::object()}}, config);
+  assert(popup_shot["ok"] == true && last_method == "screenshot" && last_params["tabId"] == "tab-2");
+  const auto eval_call = popup_server.HandleRequest({{"jsonrpc", "2.0"}, {"id", 200}, {"method", "tools/call"},
+      {"params", {{"name", "kelpie_extension"}, {"arguments", {{"name", "kelpie_evaluate"},
+          {"arguments", {{"tabId", "tab-2"}, {"expression", "1 + 1"}}}}}}}}, config);
+  assert(eval_call.contains("result") && eval_call["result"]["isError"] == false && last_params["tabId"] == "tab-2");
+  for (const auto& [tool, args] : std::vector<std::pair<std::string, nlohmann::json>>{
+      {"kelpie_get_dialog", nlohmann::json::object()},
+      {"kelpie_handle_dialog", {{"action", "accept"}}}}) {
+    const auto call = popup_server.HandleRequest({{"jsonrpc", "2.0"}, {"id", 201}, {"method", "tools/call"},
+        {"params", {{"name", "kelpie_extension"}, {"arguments", {{"name", tool}, {"arguments", args}}}}}}, config);
+    assert(call.contains("result") && call["result"]["isError"] == false);
+  }
+  assert(popup_server.HandleBrowserRequest(
+      {{"version", 1}, {"method", "tabs.close"}, {"tabId", "tab-2"}, {"params", nlohmann::json::object()}}, config)["ok"] == true);
+  assert(last_method == "close-tab" && last_params["tabId"] == "tab-2");
   return 0;
 }

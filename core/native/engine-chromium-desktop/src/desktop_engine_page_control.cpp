@@ -88,6 +88,9 @@ BrowserControlResult DesktopEngine::Screenshot(TabLease lease, BrowserScreenshot
   const auto started = impl->RunOnUi([impl, lease, pending, screenshot_params] {
     auto* tab = impl->FindTab(lease);
     if (!tab) return BrowserControlResult::Failure("TAB_NOT_FOUND", "The tab does not exist or is stale");
+    if (tab->is_popup && tab->browser && tab->browser->GetHost()) {
+      PreparePopupForCapture(tab->browser);
+    }
     pending->session = tab->devtools;
     pending->operation = pending->session->Begin(tab->browser, "Page.captureScreenshot",
                                                   *screenshot_params);
@@ -97,8 +100,9 @@ BrowserControlResult DesktopEngine::Screenshot(TabLease lease, BrowserScreenshot
   const auto parsed = DesktopDevToolsSession::ParseScreenshotResult(
       pending->session->Wait(pending->operation, RemainingTimeout(started_at, timeout)),
       screenshot_params->at("format").get<std::string>());
-  const auto result = DevToolsResult(parsed);
+  auto result = DevToolsResult(parsed);
   if (result.ok) {
+    result.tab = started.tab;
     image->mime_type = parsed.value.value("mimeType", "image/png");
     image->base64_data = parsed.value.value("data", "");
   }

@@ -318,7 +318,7 @@ std::optional<DesktopDevToolsSession::Json> DesktopDevToolsSession::ScreenshotPa
   if (format_value != options.end() && !format_value->is_string()) return std::nullopt;
   const std::string format = format_value == options.end() ? "png" : format_value->get<std::string>();
   if (format != "png" && format != "jpeg") return std::nullopt;
-  Json params = {{"format", format}, {"captureBeyondViewport", false}};
+  Json params = {{"format", format}, {"fromSurface", true}, {"captureBeyondViewport", false}};
   if (const auto quality = options.find("quality"); quality != options.end() && !quality->is_null()) {
     // CDP ignores quality for PNG; reject it rather than pretend it applied.
     if (format != "jpeg" || !quality->is_number_integer() || *quality < 1 || *quality > 100) return std::nullopt;

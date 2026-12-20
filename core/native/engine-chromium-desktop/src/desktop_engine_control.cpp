@@ -1,6 +1,5 @@
 #include "desktop_engine_control_support.h"
 
-#include <condition_variable>
 #include <ctime>
 #include <functional>
 #include <thread>
@@ -9,11 +8,7 @@
 #include <memory>
 #include <utility>
 
-#include "include/base/cef_bind.h"
-#include "include/base/cef_callback.h"
-#include "include/cef_task.h"
 #include "include/cef_parser.h"
-#include "include/wrapper/cef_closure_task.h"
 #include "include/cef_urlrequest.h"
 #include "include/cef_request_context.h"
 #include "kelpie/internal_scheme.h"
@@ -24,34 +19,6 @@
 
 namespace kelpie {
 namespace {
-
-BrowserControlResult TimeoutResult() {
-  BrowserControlResult result = BrowserControlResult::Failure("TIMEOUT", "Browser operation timed out");
-  result.operation_may_have_completed = true;
-  return result;
-}
-
-struct UiOperation {
-  enum class State { kPending, kRunning, kCompleted, kAbandoned };
-  std::mutex mutex;
-  std::condition_variable ready;
-  std::atomic<State> state = State::kPending;
-  std::function<BrowserControlResult()> call;
-  BrowserControlResult result;
-};
-
-void RunUiOperation(std::shared_ptr<UiOperation> operation) {
-  UiOperation::State expected = UiOperation::State::kPending;
-  if (!operation->state.compare_exchange_strong(expected, UiOperation::State::kRunning)) return;
-  BrowserControlResult result = operation->call();
-  {
-    std::lock_guard<std::mutex> lock(operation->mutex);
-    expected = UiOperation::State::kRunning;
-    if (!operation->state.compare_exchange_strong(expected, UiOperation::State::kCompleted)) return;
-    operation->result = std::move(result);
-  }
-  operation->ready.notify_all();
-}
 
 bool IsNavigableUrl(const std::string& url) {
   if (url.empty()) return false;
@@ -91,15 +58,17 @@ DesktopEngine::Impl::Tab* DesktopEngine::Impl::ActiveTab() {
 
 TabSnapshot DesktopEngine::Impl::Snapshot(const Tab& tab) const {
   TabSnapshot snapshot{tab.id, tab.generation, tab.url, tab.title,
-                       browser && browser->IsSame(tab.browser), tab.loading,
+                       !tab.is_popup && browser && browser->IsSame(tab.browser), tab.loading,
                        tab.can_go_back, tab.can_go_forward,
-                       IsStartPageUrl(tab.url),
+                       !tab.is_popup && IsStartPageUrl(tab.url),
                        // Shared, not copied: see the field comment on TabSnapshot.
                        tab.favicon_png_base64};
   snapshot.name = tab.name;
   snapshot.document_version = tab.document_version;
   snapshot.load_progress = tab.load_progress;
   snapshot.partition = tab.partition;
+  snapshot.is_popup = tab.is_popup;
+  snapshot.opener_tab_id = tab.opener_tab_id;
   // `persistent` describes the partition, so a tab in the default shared store
   // reports neither field rather than a misleading default.
   if (tab.partition) {
@@ -128,37 +97,6 @@ void DesktopEngine::Impl::UpdateActiveState() {
     can_go_back = active->can_go_back;
     can_go_forward = active->can_go_forward;
   }
-}
-
-BrowserControlResult DesktopEngine::Impl::RunOnUi(std::function<BrowserControlResult()> operation,
-                                                   Timeout timeout) {
-  if (!initialized || shutting_down) return BrowserControlResult::Failure("INTERNAL", "Browser runtime is not running");
-  if (CefCurrentlyOn(TID_UI)) return operation();
-  auto pending = std::make_shared<UiOperation>();
-  pending->call = [this, operation = std::move(operation)]() mutable {
-    // A task admitted before Shutdown must not touch CEF after shutdown starts.
-    // Recheck on the UI thread immediately before invoking the browser operation.
-    if (!initialized || shutting_down.load()) {
-      return BrowserControlResult::Failure("INTERNAL", "Browser runtime is shutting down");
-    }
-    return operation();
-  };
-  if (!CefPostTask(TID_UI, CefCreateClosureTask(base::BindOnce(&RunUiOperation, pending)))) {
-    return BrowserControlResult::Failure("INTERNAL", "Unable to schedule browser operation");
-  }
-  std::unique_lock<std::mutex> lock(pending->mutex);
-  if (pending->ready.wait_for(lock, timeout, [&] {
-        return pending->state.load() == UiOperation::State::kCompleted;
-      })) return pending->result;
-  UiOperation::State state = pending->state.load();
-  if (state == UiOperation::State::kCompleted) return pending->result;
-  if (state == UiOperation::State::kPending) {
-    UiOperation::State expected = UiOperation::State::kPending;
-    pending->state.compare_exchange_strong(expected, UiOperation::State::kAbandoned);
-  } else if (state == UiOperation::State::kRunning) {
-    pending->state.store(UiOperation::State::kAbandoned);
-  }
-  return TimeoutResult();
 }
 
 BrowserControlResult DesktopEngine::Impl::CreateTabOnUi(const NewTabRequest& request,
@@ -265,7 +203,7 @@ BrowserControlResult DesktopEngine::GetSessionState(SessionState* output, Timeou
     collected->next_tab_id = impl->next_tab_id;
     collected->tabs.clear();
     for (const auto& tab : impl->tabs) {
-      if (tab.closing) continue;
+      if (tab.closing || tab.is_popup) continue;
       DesktopEngine::RestoredTab entry{tab.id, tab.url,
                                        impl->browser && impl->browser->IsSame(tab.browser)};
       entry.name = tab.name;
@@ -324,7 +262,11 @@ BrowserControlResult DesktopEngine::ResolveTab(const std::optional<std::string>&
         return BrowserControlResult::Failure("TAB_STALE", "The tab lease is stale");
       }
     } else {
-      if (impl->tabs.size() != 1) return BrowserControlResult::Failure("TAB_REQUIRED", "tabId is required when more than one tab is open");
+      std::size_t live_count = 0;
+      for (const auto& candidate : impl->tabs) {
+        if (!candidate.closing) ++live_count;
+      }
+      if (live_count != 1) return BrowserControlResult::Failure("TAB_REQUIRED", "tabId is required when more than one tab is open");
       tab = impl->ActiveTab();
     }
     if (!tab) return BrowserControlResult::Failure("TAB_NOT_FOUND", "No active tab exists");
@@ -392,6 +334,10 @@ BrowserControlResult DesktopEngine::ActivateTab(TabLease lease, Timeout timeout)
   return impl->RunOnUi([impl, lease] {
     auto* tab = impl->FindTab(lease);
     if (!tab) return BrowserControlResult::Failure("TAB_NOT_FOUND", "The tab does not exist or is stale");
+    if (tab->is_popup) {
+      ActivatePopupWindow(tab->browser);
+      return BrowserControlResult::Success(impl->Snapshot(*tab));
+    }
 #if defined(_WIN32)
     if (impl->browser && impl->browser->GetHost()) ShowWindow(impl->browser->GetHost()->GetWindowHandle(), SW_HIDE);
     if (tab->browser && tab->browser->GetHost()) ShowWindow(tab->browser->GetHost()->GetWindowHandle(), SW_SHOW);
@@ -408,11 +354,20 @@ BrowserControlResult DesktopEngine::CloseTab(TabLease lease, Timeout timeout) {
   return impl->RunOnUi([impl, lease] {
     auto* tab = impl->FindTab(lease);
     if (!tab) return BrowserControlResult::Failure("TAB_NOT_FOUND", "The tab does not exist or is stale");
+    if (tab->is_popup) {
+      CefRefPtr<CefBrowser> closing = tab->browser;
+      tab->closing = true;
+      tab->chat_session->Close();
+      if (closing && closing->GetHost()) closing->GetHost()->CloseBrowser(true);
+      impl->RecountPartitions();
+      return BrowserControlResult::Success(
+          impl->ActiveTab() ? std::optional(impl->Snapshot(*impl->ActiveTab())) : std::nullopt);
+    }
     const auto closing_index = static_cast<std::size_t>(tab - impl->tabs.data());
     CefRefPtr<CefBrowser> closing = tab->browser;
     const bool was_active = impl->browser && impl->browser->IsSame(closing);
     std::size_t live_tabs = 0;
-    for (const auto& candidate : impl->tabs) if (!candidate.closing) ++live_tabs;
+    for (const auto& candidate : impl->tabs) if (!candidate.closing && !candidate.is_popup) ++live_tabs;
     if (live_tabs == 1) {
       TabSnapshot replacement;
       // Closing the last tab leaves the start page behind, matching macOS.
@@ -421,7 +376,7 @@ BrowserControlResult DesktopEngine::CloseTab(TabLease lease, Timeout timeout) {
       impl->browser = impl->tabs.back().browser;
     } else if (was_active) {
       for (const auto& candidate : impl->tabs) {
-        if (!candidate.closing && !candidate.browser->IsSame(closing)) {
+        if (!candidate.closing && !candidate.is_popup && !candidate.browser->IsSame(closing)) {
           impl->browser = candidate.browser;
           break;
         }
@@ -451,7 +406,15 @@ BrowserControlResult DesktopEngine::Navigate(std::optional<TabLease> lease, std:
   const auto result = impl->RunOnUi([impl, lease, url = std::move(url), navigated] {
     if (!IsNavigableUrl(url)) return BrowserControlResult::Failure("INVALID_URL", "url must be an absolute URL");
     DesktopEngine::Impl::Tab* target = nullptr;
-    if (lease) target = impl->FindTab(*lease); else if (impl->tabs.size() == 1) target = impl->ActiveTab();
+    if (lease) {
+      target = impl->FindTab(*lease);
+    } else {
+      std::size_t live_count = 0;
+      for (const auto& candidate : impl->tabs) {
+        if (!candidate.closing) ++live_count;
+      }
+      if (live_count == 1) target = impl->ActiveTab();
+    }
     if (!target) return BrowserControlResult::Failure(lease ? "TAB_NOT_FOUND" : "TAB_REQUIRED", "A current tab lease is required");
     if (target->navigation_requested == std::numeric_limits<std::uint64_t>::max()) {
       return BrowserControlResult::Failure("NAVIGATION_EXHAUSTED", "No more navigation requests are available");

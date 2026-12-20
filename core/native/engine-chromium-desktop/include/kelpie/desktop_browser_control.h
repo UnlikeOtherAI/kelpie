@@ -78,6 +78,8 @@ struct TabSnapshot {
   std::optional<bool> persistent;
   std::string document_version;
   double load_progress = 0;
+  bool is_popup = false;
+  std::optional<std::string> opener_tab_id;
 };
 
 // Everything `new-tab` can ask for. `persistent` only means anything with a

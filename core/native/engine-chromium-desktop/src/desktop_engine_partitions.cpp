@@ -82,7 +82,7 @@ BrowserControlResult DesktopEngine::DeletePartition(const std::string& id,
     outcome->tabs_closed = closing.size();
     std::size_t live_tabs = 0;
     for (const Impl::Tab& tab : impl->tabs) {
-      if (!tab.closing) ++live_tabs;
+      if (!tab.closing && !tab.is_popup) ++live_tabs;
     }
     if (live_tabs == 0) {
       // The window must never be left with no tab, the same rule close-tab
@@ -93,10 +93,12 @@ BrowserControlResult DesktopEngine::DeletePartition(const std::string& id,
     for (const auto& browser : closing) {
       if (browser && browser->GetHost()) browser->GetHost()->CloseBrowser(true);
     }
-    for (const Impl::Tab& tab : impl->tabs) {
-      if (!tab.closing) {
-        impl->browser = tab.browser;
-        break;
+    if (!impl->ActiveTab()) {
+      for (const Impl::Tab& tab : impl->tabs) {
+        if (!tab.closing && !tab.is_popup) {
+          impl->browser = tab.browser;
+          break;
+        }
       }
     }
 #if defined(_WIN32)

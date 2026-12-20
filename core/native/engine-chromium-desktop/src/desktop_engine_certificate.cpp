@@ -157,7 +157,7 @@ BrowserControlResult DesktopEngine::Impl::ApplyCertificateWarningAction(
   const std::string fallback =
       (!warning.previous_url.empty() && !IsCertificateWarningUrl(warning.previous_url))
           ? warning.previous_url
-          : std::string(kStartPageUrl);
+          : (tab.is_popup ? std::string("about:blank") : std::string(kStartPageUrl));
   tab.navigation_error.clear();
   tab.url = fallback;
   tab.pending_navigation_url = fallback;
@@ -189,19 +189,8 @@ bool DesktopCefClient::OnCertificateError(CefRefPtr<CefBrowser> browser,
   CefRefPtr<CefX509Certificate> cert = ssl_info ? ssl_info->GetX509Certificate() : nullptr;
   const std::string fingerprint = CertificateFingerprint(cert);
 
-  std::optional<std::string> partition;
-  DesktopEngine::Impl::Tab* tab = nullptr;
-  if (opener_ != 0) {
-    for (auto& candidate : owner_->tabs) {
-      if (!candidate.closing && candidate.browser && candidate.browser->GetIdentifier() == opener_) {
-        partition = candidate.partition;
-        break;
-      }
-    }
-  } else {
-    tab = owner_->FindTab(browser);
-    if (tab) partition = tab->partition;
-  }
+  DesktopEngine::Impl::Tab* tab = owner_->FindTab(browser);
+  const std::optional<std::string> partition = tab ? tab->partition : std::nullopt;
 
   if (!fingerprint.empty() &&
       owner_->certificate_trust.IsAllowed(partition, host_port->host, host_port->port, fingerprint)) {
