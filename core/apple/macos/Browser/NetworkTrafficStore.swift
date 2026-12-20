@@ -272,8 +272,13 @@ final class NetworkTrafficStore: ObservableObject {
 
     private static func boundedBody(_ body: String?) -> String? {
         guard let body, !body.isEmpty else { return nil }
-        guard body.utf8.count > maxBodyBytes else { return body }
-        return String(decoding: body.utf8.prefix(maxBodyBytes), as: UTF8.self)
+        let utf8 = body.utf8
+        guard utf8.count > maxBodyBytes else { return body }
+        var end = utf8.index(utf8.startIndex, offsetBy: maxBodyBytes)
+        while end > utf8.startIndex && end.samePosition(in: body) == nil {
+            end = utf8.index(before: end)
+        }
+        return String(body[..<end])
     }
 
     private func entryPayload(for entry: TrafficEntry) -> [String: Any] {
