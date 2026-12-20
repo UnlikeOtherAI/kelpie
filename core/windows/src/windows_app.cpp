@@ -33,6 +33,7 @@ std::optional<TabLease> ActiveLease(DesktopApp* app) {
   std::vector<TabSnapshot> tabs;
   if (!app->engine().GetTabs(&tabs, std::chrono::seconds(2)).ok) return std::nullopt;
   for (const auto& tab : tabs) {
+    if (tab.is_popup) continue;
     if (tab.active) return TabLease{tab.id, tab.generation};
   }
   return std::nullopt;
@@ -211,6 +212,7 @@ std::string WindowsApp::GetTabsJson() const {
   if (!desktop_app_->engine().GetTabs(&tabs, std::chrono::seconds(2)).ok) return R"({"tabs":[]})";
   json items = json::array();
   for (const auto& tab : tabs) {
+    if (tab.is_popup) continue;
     json entry = {{"id", tab.id}, {"generation", tab.generation}, {"title", tab.title},
                   {"url", tab.url}, {"active", tab.active}, {"isStartPage", tab.is_start_page},
                   {"favicon", tab.favicon_png_base64 ? *tab.favicon_png_base64 : ""}};

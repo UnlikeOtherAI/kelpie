@@ -409,6 +409,7 @@ void WindowsApp::UpdateBrowserStateFromRuntime() {
   std::vector<TabSnapshot> tabs;
   if (!desktop_app_->engine().GetTabs(&tabs, std::chrono::milliseconds(20)).ok) return;
   for (const auto& tab : tabs) {
+    if (tab.is_popup) continue;
     if (tab.active) {
       if (!close_lifecycle_.requested()) {
         const auto color = page_color_sampler_.Poll(desktop_app_->engine(), tab, GetTickCount64());

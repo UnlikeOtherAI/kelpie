@@ -160,6 +160,159 @@ void CheckPopupRoundTrip(ControlClient& client, const std::string& tab_id) {
         "the native popup closed and returned its result to the original tab");
 }
 
+void CheckPopupMcpControl(ControlClient& client, const std::string& tab_id) {
+  const auto start = client.Post("evaluate", {{"tabId", tab_id}, {"expression", R"JS(
+    (() => {
+      window.__oauthResult = '';
+      window.addEventListener('message', event => {
+        if (event.source === window.oauthPopup) window.__oauthResult = String(event.data || '');
+      });
+      setTimeout(() => {
+        window.oauthPopup = window.open('about:blank', 'oauth-mcp', 'popup,width=480,height=520');
+        if (!window.oauthPopup) return;
+        const doc = window.oauthPopup.document;
+        doc.open();
+        doc.write('<!doctype html><html><head><title>OAuth Login</title></head><body>' +
+                  '<input id="code" type="text" aria-label="Verification code" />' +
+                  '<button id="approve" type="button">Approve</button>' +
+                  '<script>document.getElementById("approve").addEventListener("click", () => {' +
+                  'window.opener.postMessage("approved:" + document.getElementById("code").value, "*");' +
+                  '});</script></body></html>');
+        doc.close();
+      }, 0);
+      return true;
+    })()
+  )JS"}});
+  if (!Check(start.value("success", false), "the MCP popup fixture opened")) return;
+
+  std::string popup_id;
+  nlohmann::json popup_entry;
+  for (int attempt = 0; attempt < 60 && popup_id.empty(); ++attempt) {
+    const auto tabs = TabsOf(client.Post("get-tabs", nlohmann::json::object()));
+    for (const auto& tab : tabs) {
+      if (tab.value("isPopup", false)) {
+        popup_id = tab.value("id", std::string());
+        popup_entry = tab;
+        break;
+      }
+    }
+    if (popup_id.empty()) Wait(100);
+  }
+  if (!Check(!popup_id.empty(), "get-tabs lists the live popup window")) return;
+  Check(popup_entry.value("openerTabId", std::string()) == tab_id &&
+            popup_entry.value("windowId", std::string()) == "popup-" + popup_id &&
+            !popup_entry.value("active", true),
+        "popup tab reports isPopup, openerTabId, windowId, and inactive main-window state");
+
+  const auto listed = client.Post("browser-control",
+      {{"version", 1}, {"method", "tabs.list"}, {"params", nlohmann::json::object()}});
+  bool found_in_mcp_list = false;
+  if (listed.value("ok", false) && listed.contains("value") && listed["value"].is_array()) {
+    for (const auto& item : listed["value"]) {
+      if (item.value("id", std::string()) == popup_id && item.value("isPopup", false) &&
+          item.value("openerTabId", std::string()) == tab_id) {
+        found_in_mcp_list = true;
+      }
+    }
+  }
+  Check(found_in_mcp_list, "browser-control tabs.list exposes the popup metadata");
+
+  nlohmann::json snapshot;
+  std::string input_ref;
+  std::string button_ref;
+  for (int attempt = 0; attempt < 30 && (input_ref.empty() || button_ref.empty()); ++attempt) {
+    snapshot = client.Post("browser-control",
+        {{"version", 1}, {"method", "tab.snapshot"}, {"tabId", popup_id}, {"params", nlohmann::json::object()}});
+    input_ref.clear();
+    button_ref.clear();
+    if (snapshot.value("ok", false) && snapshot.contains("value") &&
+        snapshot["value"].contains("elements") && snapshot["value"]["elements"].is_array()) {
+      for (const auto& el : snapshot["value"]["elements"]) {
+        const std::string role = el.value("role", std::string());
+        const std::string name = el.value("name", std::string());
+        if (role == "textbox") input_ref = el.value("ref", std::string());
+        if (role == "button" && name.find("Approve") != std::string::npos) button_ref = el.value("ref", std::string());
+      }
+    }
+    if (input_ref.empty() || button_ref.empty()) Wait(100);
+  }
+  Check(!input_ref.empty() && !button_ref.empty(), "tab.snapshot observes input and button inside the popup");
+
+  if (!input_ref.empty()) {
+    const auto typed = client.Post("browser-control",
+        {{"version", 1}, {"method", "tab.type"}, {"tabId", popup_id},
+         {"params", {{"ref", input_ref}, {"text", "code-99"}}}});
+    Check(typed.value("ok", false), "tab.type enters text into the popup input");
+  }
+  // Re-snapshot after mutation because tab.type invalidates refs.
+  button_ref.clear();
+  snapshot = client.Post("browser-control",
+      {{"version", 1}, {"method", "tab.snapshot"}, {"tabId", popup_id}, {"params", nlohmann::json::object()}});
+  if (snapshot.value("ok", false) && snapshot.contains("value") &&
+      snapshot["value"].contains("elements") && snapshot["value"]["elements"].is_array()) {
+    for (const auto& el : snapshot["value"]["elements"]) {
+      if (el.value("role", std::string()) == "button" &&
+          el.value("name", std::string()).find("Approve") != std::string::npos) {
+        button_ref = el.value("ref", std::string());
+      }
+    }
+  }
+  if (!button_ref.empty()) {
+    const auto clicked = client.Post("browser-control",
+        {{"version", 1}, {"method", "tab.click"}, {"tabId", popup_id},
+         {"params", {{"ref", button_ref}}}});
+    Check(clicked.value("ok", false), "tab.click activates the popup button");
+  }
+
+  std::string posted;
+  for (int attempt = 0; attempt < 30 && posted.empty(); ++attempt) {
+    const auto result = client.Post("evaluate", {{"tabId", tab_id}, {"expression", "window.__oauthResult"}});
+    if (result.value("success", false) && result.contains("result") && result["result"].is_string()) {
+      posted = result["result"].get<std::string>();
+    }
+    if (posted.empty()) Wait(100);
+  }
+  Check(posted == "approved:code-99", "popup click delivered window.opener.postMessage back to the main tab");
+
+  const auto popup_eval = client.Post("evaluate",
+      {{"tabId", popup_id}, {"expression", "document.getElementById('code').value"}});
+  Check(popup_eval.value("success", false) && popup_eval.value("result", std::string()) == "code-99",
+        "evaluate reads DOM state directly from the popup");
+
+  Check(client.Post("switch-tab", {{"tabId", popup_id}}).value("success", false),
+        "switch-tab focuses the popup without error");
+  Check(ActiveTabId(TabsOf(client.Post("get-tabs", nlohmann::json::object()))) == tab_id,
+        "switch-tab on a popup leaves the main window active tab intact");
+
+  const auto mcp_shot = client.Post("browser-control",
+      {{"version", 1}, {"method", "tab.screenshot"}, {"tabId", popup_id},
+       {"params", nlohmann::json::object()}});
+  if (!Check(mcp_shot.value("ok", false) && mcp_shot.contains("value") &&
+                 !mcp_shot["value"].value("data", std::string()).empty(),
+             "tab.screenshot captures the popup window")) {
+    std::cout << "     mcp_shot=" << mcp_shot.dump() << '\n';
+  }
+
+  const auto http_shot = client.Post("screenshot", {{"tabId", popup_id}, {"timeout", 20000}});
+  if (!Check(http_shot.value("success", false) && http_shot.value("width", 0) > 0 &&
+                 http_shot.value("height", 0) > 0 && http_shot.contains("tab") &&
+                 http_shot["tab"].value("isPopup", false),
+             "HTTP screenshot reports popup dimensions and popup metadata")) {
+    std::cout << "     http_shot=" << http_shot.dump() << '\n';
+  }
+
+  Check(client.Post("close-tab", {{"tabId", popup_id}}).value("success", false),
+        "close-tab closes the popup window");
+  std::vector<nlohmann::json> after_close;
+  for (int attempt = 0; attempt < 50; ++attempt) {
+    after_close = TabsOf(client.Post("get-tabs", nlohmann::json::object()));
+    if (after_close.size() == 1) break;
+    Wait(100);
+  }
+  Check(after_close.size() == 1 && ActiveTabId(after_close) == tab_id,
+        "closing the popup leaves the original main tab active and intact");
+}
+
 class ProcessGuard {
  public:
   explicit ProcessGuard(HANDLE process) : process_(process) {}
@@ -228,6 +381,7 @@ int main(int argc, char** argv) {
   if (!Check(tabs.size() == 1, "the instance starts with exactly one tab")) return 1;
   const std::string first_tab = tabs.front().value("id", std::string());
   CheckPopupRoundTrip(client, first_tab);
+  CheckPopupMcpControl(client, first_tab);
 
   const auto second = client.Post("new-tab", {{"url", "about:blank"}});
   const auto third = client.Post("new-tab", {{"url", "about:blank"}});
