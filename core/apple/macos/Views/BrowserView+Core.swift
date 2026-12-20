@@ -199,8 +199,12 @@ extension BrowserView {
                     chromeUnderlap: chromeUnderlap,
                     onHoverURL: { hoveredLinkURL = $0 },
                     onChromeScroll: { collapsed in
-                        guard !serverState.isScriptRecording, !browserState.isLoading,
-                              tabStore.activeTab?.isStartPage != true else { return }
+                        // Only collapse the URL bar when the renderer underlaps chrome
+                        // (WebKit full-window mode). Collapsing on Chromium resizes the
+                        // embedded CEF viewport mid-scroll and causes severe scroll jitter.
+                        guard chromeUnderlap > 0, !serverState.isScriptRecording, !browserState.isLoading,
+                              tabStore.activeTab?.isStartPage != true,
+                              isChromeCollapsed != collapsed else { return }
                         withAnimation(.easeOut(duration: 0.18)) { isChromeCollapsed = collapsed }
                     }
                 )
