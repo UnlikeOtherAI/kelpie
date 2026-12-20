@@ -65,6 +65,10 @@ final class DownloadStore: NSObject, ObservableObject, WKDownloadDelegate {
 
     var hasDownloads: Bool { !records.isEmpty }
 
+    func hasActiveDownload(tabId: String) -> Bool {
+        records.contains { $0.state == .inProgress && $0.tabId == tabId }
+    }
+
     func clearFinished() {
         records.removeAll { $0.state != .inProgress }
     }

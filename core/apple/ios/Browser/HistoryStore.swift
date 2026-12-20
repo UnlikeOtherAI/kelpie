@@ -33,8 +33,11 @@ final class HistoryStore: ObservableObject {
     private(set) var clearGeneration = 0
 
     private static let maxEntries = 500
+    private static let sharedISO8601Decoder: JSONDecoder = iso8601Decoder()
+    private static let sharedISO8601Encoder: JSONEncoder = iso8601Encoder()
     private let key = "kelpie_history"
     private let handle: KelpieHistoryStoreRef
+    private var persistWorkItem: DispatchWorkItem?
 
     private let defaults = KelpieStorage.defaults
 
@@ -49,6 +52,7 @@ final class HistoryStore: ObservableObject {
     }
 
     deinit {
+        persistWorkItem?.cancel()
         kelpie_history_store_destroy(handle)
     }
 
@@ -58,23 +62,33 @@ final class HistoryStore: ObservableObject {
                 kelpie_history_store_record(handle, urlPointer, titlePointer)
             }
         }
-        persistAndRefresh()
+        persistAndRefresh(immediate: false)
     }
 
     func clear() {
         AddressSync.shared.clear()
         kelpie_history_store_clear(handle)
         clearGeneration += 1
-        persistAndRefresh()
+        persistAndRefresh(immediate: true)
     }
 
     func updateLatestTitle(for url: String, title: String) {
+        let trimmedURL = url.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedURL.isEmpty, !trimmedTitle.isEmpty else { return }
         url.withCString { urlPointer in
             title.withCString { titlePointer in
                 kelpie_history_store_update_latest_title(handle, urlPointer, titlePointer)
             }
         }
-        persistAndRefresh()
+        if let idx = entries.lastIndex(where: { $0.url == trimmedURL }) {
+            if entries[idx].title != trimmedTitle {
+                entries[idx].title = trimmedTitle
+                schedulePersist()
+            }
+            return
+        }
+        persistAndRefresh(immediate: false)
     }
 
     func bestURLCompletion(for query: String) -> String? {
@@ -103,25 +117,43 @@ final class HistoryStore: ObservableObject {
     }
 
     private func bootstrapFromPersistence() {
-        guard let data = persistedData(),
-              let persistedEntries = decodeCurrentEntries(from: data) ?? decodeLegacyEntries(from: data),
-              let json = encodeEntriesForNative(persistedEntries) else {
-            return
-        }
+        autoreleasepool {
+            guard let data = persistedData(),
+                  let persistedEntries = decodeCurrentEntries(from: data) ?? decodeLegacyEntries(from: data),
+                  let json = encodeEntriesForNative(persistedEntries) else {
+                return
+            }
 
-        json.withCString { jsonPointer in
-            kelpie_history_store_load_json(handle, jsonPointer)
+            json.withCString { jsonPointer in
+                kelpie_history_store_load_json(handle, jsonPointer)
+            }
+            persistChronologicalEntries(persistedEntries)
         }
-        persistChronologicalEntries(persistedEntries)
     }
 
-    private func persistAndRefresh() {
+    private func persistAndRefresh(immediate: Bool) {
         guard let nativeJSON = copyNativeJSON() else {
             return
         }
 
         refreshPublishedEntries(from: nativeJSON)
-        persistChronologicalEntries(entries)
+        if immediate {
+            persistWorkItem?.cancel()
+            persistWorkItem = nil
+            persistChronologicalEntries(entries)
+        } else {
+            schedulePersist()
+        }
+    }
+
+    private func schedulePersist() {
+        persistWorkItem?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.persistChronologicalEntries(self.entries)
+        }
+        persistWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: work)
     }
 
     private func refreshPublishedEntries() {
@@ -169,13 +201,11 @@ final class HistoryStore: ObservableObject {
     }
 
     private func decodeNewestFirstEntries(from data: Data) -> [HistoryEntry]? {
-        let decoder = Self.iso8601Decoder()
-        return try? decoder.decode([PersistedHistoryEntry].self, from: data).map(\.historyEntry)
+        try? Self.sharedISO8601Decoder.decode([PersistedHistoryEntry].self, from: data).map(\.historyEntry)
     }
 
     private func decodeCurrentEntries(from data: Data) -> [HistoryEntry]? {
-        let decoder = Self.iso8601Decoder()
-        return try? decoder.decode([PersistedHistoryEntry].self, from: data).map(\.historyEntry)
+        try? Self.sharedISO8601Decoder.decode([PersistedHistoryEntry].self, from: data).map(\.historyEntry)
     }
 
     private func decodeLegacyEntries(from data: Data) -> [HistoryEntry]? {
@@ -184,9 +214,8 @@ final class HistoryStore: ObservableObject {
     }
 
     private func encodeEntriesForNative(_ entries: [HistoryEntry]) -> String? {
-        let encoder = Self.iso8601Encoder()
         let persisted = entries.map(PersistedHistoryEntry.init)
-        guard let data = try? encoder.encode(persisted) else {
+        guard let data = try? Self.sharedISO8601Encoder.encode(persisted) else {
             return nil
         }
         return String(data: data, encoding: .utf8)

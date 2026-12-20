@@ -153,7 +153,7 @@ final class AudioRecorder {
         guard let channelData = outputBuffer.int16ChannelData else { return }
 
         let byteCount = Int(outputBuffer.frameLength) * MemoryLayout<Int16>.size
-        pcmBuffer.append(Data(bytes: channelData.pointee, count: byteCount))
+        pcmBuffer.append(UnsafeBufferPointer(start: UnsafeRawPointer(channelData.pointee).assumingMemoryBound(to: UInt8.self), count: byteCount))
     }
 
     private func finalizeRecording() -> Result {
@@ -184,6 +184,7 @@ final class AudioRecorder {
         converter = nil
         startedAt = nil
         isRecording = false
+        pcmBuffer.removeAll(keepingCapacity: false)
 
         if resetElapsed {
             finalizedResult = nil

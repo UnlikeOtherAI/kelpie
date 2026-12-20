@@ -77,7 +77,7 @@ extension Router {
         } else { view = target == "external" ? context.webView : nil }
         guard let view else { return errorResponse(code: "TAB_NOT_FOUND", message: "The context tab is unavailable") }
         let owned: @MainActor () -> Bool = {
-            if let store = context.tabStore { return store.tabs.contains { $0.id.uuidString == target && $0.webView === view } }
+            if let store = context.tabStore { return store.tabs.contains { $0.id.uuidString == target && $0.liveWebView === view } }
             return context.webView === view
         }
         #else

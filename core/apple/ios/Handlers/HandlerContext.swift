@@ -105,7 +105,7 @@ final class HandlerContext: NSObject, WKScriptMessageHandler {
     func navigationIssued(_ navigation: AnyObject?) {
         if let webView { ConnectDocument.issued(webView, navigation: navigation) }
     }
-    var tabStore: TabStore?
+    weak var tabStore: TabStore?
     func targetView(tabId: String?) -> WKWebView? {
         if let tabStore {
             guard let tabId else { return tabStore.activeBrowserTab?.webView }
@@ -283,31 +283,34 @@ final class HandlerContext: NSObject, WKScriptMessageHandler {
         from image: UIImage,
         format: String,
         quality: Double,
-        resolution: ScreenshotResolution
+        resolution: ScreenshotResolution,
+        alreadyAtTargetResolution: Bool = false
     ) async throws -> [String: Any] {
         let viewport = try await screenshotViewportMetrics()
         let normalizedFormat = format == "jpeg" ? "jpeg" : "png"
-        let rendered = scaledImage(from: image, to: resolution, using: viewport)
-        let imageData: Data?
-        if normalizedFormat == "jpeg" {
-            imageData = rendered.jpegData(compressionQuality: quality)
-        } else {
-            imageData = rendered.pngData()
+        return try autoreleasepool {
+            let rendered = alreadyAtTargetResolution ? image : scaledImage(from: image, to: resolution, using: viewport)
+            let imageData: Data?
+            if normalizedFormat == "jpeg" {
+                imageData = rendered.jpegData(compressionQuality: quality)
+            } else {
+                imageData = rendered.pngData()
+            }
+            guard let encoded = imageData else {
+                throw HandlerError.screenshotFailed
+            }
+            let pixelSize = imagePixelSize(rendered)
+            return [
+                "image": encoded.base64EncodedString()
+            ].merging(
+                viewport.metadata(
+                    imageWidth: pixelSize.width,
+                    imageHeight: pixelSize.height,
+                    format: normalizedFormat,
+                    resolution: resolution
+                )
+            ) { _, new in new }
         }
-        guard let encoded = imageData else {
-            throw HandlerError.screenshotFailed
-        }
-        let pixelSize = imagePixelSize(rendered)
-        return [
-            "image": encoded.base64EncodedString()
-        ].merging(
-            viewport.metadata(
-                imageWidth: pixelSize.width,
-                imageHeight: pixelSize.height,
-                format: normalizedFormat,
-                resolution: resolution
-            )
-        ) { _, new in new }
     }
 
     func mark3DInspectorInactive(notify: Bool) {

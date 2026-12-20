@@ -28,27 +28,29 @@ final class ExternalDisplayManager: ObservableObject {
     private var syncTask: Task<Void, Never>?
     private var lastSyncedScrollRatio: Double?
     private var pendingTVURL: String?
+    private var sceneObservers: [NSObjectProtocol] = []
 
     private init() {}
 
     func startMonitoring() {
         refreshExternalSceneState()
+        guard sceneObservers.isEmpty else { return }
 
-        NotificationCenter.default.addObserver(
+        sceneObservers.append(NotificationCenter.default.addObserver(
             forName: UIScene.willConnectNotification, object: nil, queue: .main
         ) { [weak self] _ in
             Task { @MainActor in self?.refreshExternalSceneState() }
-        }
-        NotificationCenter.default.addObserver(
+        })
+        sceneObservers.append(NotificationCenter.default.addObserver(
             forName: UIScene.didActivateNotification, object: nil, queue: .main
         ) { [weak self] _ in
             Task { @MainActor in self?.refreshExternalSceneState() }
-        }
-        NotificationCenter.default.addObserver(
+        })
+        sceneObservers.append(NotificationCenter.default.addObserver(
             forName: UIScene.didDisconnectNotification, object: nil, queue: .main
         ) { [weak self] _ in
             Task { @MainActor in self?.refreshExternalSceneState() }
-        }
+        })
     }
 
     private func attach(to windowScene: UIWindowScene) {
@@ -123,8 +125,24 @@ final class ExternalDisplayManager: ObservableObject {
     func detach() {
         guard isConnected else { return }
         stopSyncLoop()
+        if let tvWebView = serverState?.handlerContext.webView {
+            tvWebView.stopLoading()
+            tvWebView.setAllMediaPlaybackSuspended(true)
+            tvWebView.closeAllMediaPresentations()
+            tvWebView.navigationDelegate = nil
+            tvWebView.uiDelegate = nil
+            let ucc = tvWebView.configuration.userContentController
+            ucc.removeScriptMessageHandler(forName: "kelpieNetwork")
+            ucc.removeScriptMessageHandler(forName: "kelpieConsole")
+            ucc.removeScriptMessageHandler(forName: "kelpie3DSnapshot")
+            ucc.removeAllUserScripts()
+            BrowserDiagnostics.clear(forTarget: tvWebView)
+            tvWebView.removeFromSuperview()
+        }
         serverState?.stop()
+        serverState?.router.retire()
         externalWindow?.isHidden = true
+        externalWindow?.rootViewController = nil
         externalWindow = nil
         serverState = nil
         browserState = nil

@@ -25,6 +25,19 @@ final class WKPopupViewController: UIViewController, WKNavigationDelegate, WKUID
         return popup.webView
     }
 
+    static func hasActivePopup(openedBy opener: WKWebView) -> Bool {
+        var presenter = opener.window?.rootViewController
+        while let presented = presenter?.presentedViewController {
+            if let navigation = presented as? UINavigationController,
+               let popup = navigation.viewControllers.first as? WKPopupViewController,
+               popup.opener === opener {
+                return true
+            }
+            presenter = presented
+        }
+        return false
+    }
+
     static func dismiss(openedBy opener: WKWebView) {
         var presenter = opener.window?.rootViewController
         while let presented = presenter?.presentedViewController {
@@ -135,7 +148,25 @@ final class WKPopupViewController: UIViewController, WKNavigationDelegate, WKUID
         }
     }
 
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        if isBeingDismissed || navigationController?.isBeingDismissed == true {
+            teardownWebView()
+        }
+    }
+
     func webViewDidClose(_ webView: WKWebView) { close() }
 
-    @objc private func close() { navigationController?.dismiss(animated: true) }
+    @objc private func close() {
+        teardownWebView()
+        navigationController?.dismiss(animated: true)
+    }
+
+    private func teardownWebView() {
+        webView.stopLoading()
+        webView.setAllMediaPlaybackSuspended(true)
+        webView.closeAllMediaPresentations()
+        webView.navigationDelegate = nil
+        webView.uiDelegate = nil
+    }
 }

@@ -1,14 +1,30 @@
 import Foundation
+import UIKit
 import WebKit
 
-/// A single browser tab. Owns a WKWebView and observes its state via KVO.
+/// A single browser tab. Lazily owns a WKWebView and observes its state via KVO
+/// so dormant restored tabs and hibernated background tabs consume near-zero RAM.
 @MainActor
 final class BrowserTab: ObservableObject, Identifiable {
     let id = UUID()
-    let webView: WKWebView
+    let websiteDataStore: WKWebsiteDataStore
     let partition: String?
     let name: String?
     private let recordsHistory: Bool
+    private let webViewFactory: (() -> WKWebView)?
+
+    private(set) var liveWebView: WKWebView?
+    var hasLiveWebView: Bool { liveWebView != nil }
+    var lastActiveAt: Date = Date()
+    private(set) var savedInteractionState: Data?
+    private var pendingRestoreURL: URL?
+
+    private static let maxInteractionStateBytes = 512 * 1024
+
+    /// Returns the live WKWebView, materializing and restoring state lazily if dormant.
+    var webView: WKWebView {
+        materializeWebView()
+    }
 
     @Published var currentURL: String = ""
     @Published var pageTitle: String = ""
@@ -55,19 +71,21 @@ final class BrowserTab: ObservableObject, Identifiable {
     /// Width over height of the tallest preview, and of the tallest card that shows one.
     static let tallestPreview: CGFloat = 0.7
 
-    /// A bounded thumbnail captured only while this tab is on screen.
+    /// A bounded thumbnail captured only while this tab is live and on screen.
+    /// Captures at ~260 backing pixels wide (~9x smaller than 3x Retina points).
     func capturePreview() {
-        guard webView.window != nil, webView.bounds.width > 0, !isStartPage else { return }
+        guard let wv = liveWebView, wv.window != nil, wv.bounds.width > 0, !isStartPage else { return }
         let request = UUID()
         previewRequest = request
-        let url = webView.url
+        let url = wv.url
+        let displayScale = max(wv.window?.screen.scale ?? UIScreen.main.scale, 1.0)
         let configuration = WKSnapshotConfiguration()
-        configuration.snapshotWidth = 260
+        configuration.snapshotWidth = NSNumber(value: Double(260.0 / displayScale))
         configuration.rect = CGRect(origin: .zero, size: CGSize(
-            width: webView.bounds.width, height: min(webView.bounds.height, webView.bounds.width / Self.tallestPreview)
+            width: wv.bounds.width, height: min(wv.bounds.height, wv.bounds.width / Self.tallestPreview)
         ))
-        webView.takeSnapshot(with: configuration) { [weak self] image, _ in
-            guard let self, self.previewRequest == request, self.webView.url == url else { return }
+        wv.takeSnapshot(with: configuration) { [weak self] image, _ in
+            guard let self, self.previewRequest == request, self.liveWebView === wv, wv.url == url else { return }
             self.preview = image
         }
     }
@@ -77,49 +95,160 @@ final class BrowserTab: ObservableObject, Identifiable {
     private var lastHistoryTitle: String = ""
     private var lastObservedHistoryClearGeneration: Int
 
+    /// Eager initializer used when a WKWebView already exists (popups, new-window tabs, unit tests).
     init(webView: WKWebView, isStartPage: Bool = true, recordsHistory: Bool = true, partition: String? = nil, name: String? = nil) {
+        self.websiteDataStore = webView.configuration.websiteDataStore
         self.partition = partition
         self.name = name
-        self.webView = webView
+        self.liveWebView = webView
+        self.webViewFactory = nil
         self.isStartPage = isStartPage
         self.recordsHistory = recordsHistory
         lastObservedHistoryClearGeneration = recordsHistory ? HistoryStore.shared.clearGeneration : 0
-        setupObservations()
+        setupObservations(on: webView)
     }
 
-    private func setupObservations() {
-        observations.append(webView.observe(\.url) { [weak self] wv, _ in
+    /// Lazy initializer for start-page tabs and dormant restored session tabs.
+    init(
+        dataStore: WKWebsiteDataStore,
+        isStartPage: Bool = true,
+        recordsHistory: Bool = true,
+        partition: String? = nil,
+        name: String? = nil,
+        initialURL: String = "",
+        webViewFactory: @escaping () -> WKWebView
+    ) {
+        self.websiteDataStore = dataStore
+        self.partition = partition
+        self.name = name
+        self.liveWebView = nil
+        self.webViewFactory = webViewFactory
+        self.isStartPage = isStartPage
+        self.recordsHistory = recordsHistory
+        self.currentURL = initialURL
+        self.pendingRestoreURL = initialURL.isEmpty ? nil : URL(string: initialURL)
+        lastObservedHistoryClearGeneration = recordsHistory ? HistoryStore.shared.clearGeneration : 0
+    }
+
+    @discardableResult
+    func materializeWebView() -> WKWebView {
+        if let existing = liveWebView { return existing }
+        guard let factory = webViewFactory else {
+            fatalError("BrowserTab has neither a live WKWebView nor a factory")
+        }
+        let wv = factory()
+        liveWebView = wv
+        setupObservations(on: wv)
+
+        if let state = savedInteractionState {
+            savedInteractionState = nil
+            pendingRestoreURL = nil
+            wv.interactionState = state
+        } else if let url = pendingRestoreURL {
+            pendingRestoreURL = nil
+            wv.load(URLRequest(url: url))
+        }
+        return wv
+    }
+
+    /// Hide and suspend non-playing media when a tab moves into the background.
+    func suspendForBackground() {
+        guard let wv = liveWebView else { return }
+        wv.isHidden = true
+        wv.requestMediaPlaybackState { [weak wv] state in
+            guard let wv, wv.isHidden, state != .playing else { return }
+            wv.setAllMediaPlaybackSuspended(true)
+            wv.closeAllMediaPresentations()
+        }
+    }
+
+    /// Restore visibility and media playback when a tab becomes active.
+    func resumeForForeground() {
+        guard let wv = liveWebView else { return }
+        wv.isHidden = false
+        wv.setAllMediaPlaybackSuspended(false)
+    }
+
+    /// Reclaim the tab's WebContent process while preserving its URL and bounded interactionState.
+    func discardWebView(preserveState: Bool = true) {
+        guard let wv = liveWebView else { return }
+        if preserveState, !isStartPage {
+            if let url = wv.url?.absoluteString, Self.endsStartPage(url) {
+                currentURL = url
+            }
+            pendingRestoreURL = URL(string: currentURL)
+            if let state = wv.interactionState as? Data, state.count <= Self.maxInteractionStateBytes {
+                savedInteractionState = state
+            } else {
+                savedInteractionState = nil
+            }
+        }
+        previewRequest = UUID()
+        observations.forEach { $0.invalidate() }
+        observations.removeAll()
+        wv.stopLoading()
+        wv.isHidden = true
+        wv.setAllMediaPlaybackSuspended(true)
+        wv.closeAllMediaPresentations()
+        wv.navigationDelegate = nil
+        wv.uiDelegate = nil
+        wv.removeFromSuperview()
+        let ucc = wv.configuration.userContentController
+        ucc.removeScriptMessageHandler(forName: "kelpieNetwork")
+        ucc.removeScriptMessageHandler(forName: "kelpieConsole")
+        ucc.removeScriptMessageHandler(forName: "kelpie3DSnapshot")
+        ucc.removeAllUserScripts()
+        BrowserDiagnostics.clear(forTarget: wv)
+        liveWebView = nil
+        isLoading = false
+        progress = 0.0
+    }
+
+    private func setupObservations(on wv: WKWebView) {
+        observations.forEach { $0.invalidate() }
+        observations.removeAll()
+        observations.append(wv.observe(\.url) { [weak self] view, _ in
             Task { @MainActor in
                 // A failed provisional restore can reset WKWebView.url to nil.
                 // Keep the saved destination so an offline restart cannot erase the tab.
-                guard let self, let nextURL = wv.url?.absoluteString else { return }
+                guard let self, self.liveWebView === view, let nextURL = view.url?.absoluteString else { return }
                 if self.currentURL != nextURL { self.preview = nil; self.previewRequest = UUID() }
                 self.currentURL = nextURL
-                // Every route to a document ends the start page: the address bar,
-                // a favourite, history, a link and the control API alike.
                 if Self.endsStartPage(nextURL) { self.isStartPage = false }
                 self.recordHistoryIfNeeded(url: nextURL)
             }
         })
-        observations.append(webView.observe(\.title) { [weak self] wv, _ in
+        observations.append(wv.observe(\.title) { [weak self] view, _ in
             Task { @MainActor in
-                guard let self else { return }
-                let nextTitle = wv.title ?? ""
+                guard let self, self.liveWebView === view else { return }
+                let nextTitle = view.title ?? ""
                 self.pageTitle = nextTitle
                 self.updateHistoryTitleIfNeeded(title: nextTitle)
             }
         })
-        observations.append(webView.observe(\.isLoading) { [weak self] wv, _ in
-            Task { @MainActor in self?.isLoading = wv.isLoading }
+        observations.append(wv.observe(\.isLoading) { [weak self] view, _ in
+            Task { @MainActor in
+                guard let self, self.liveWebView === view else { return }
+                self.isLoading = view.isLoading
+            }
         })
-        observations.append(webView.observe(\.estimatedProgress) { [weak self] wv, _ in
-            Task { @MainActor in self?.progress = wv.estimatedProgress }
+        observations.append(wv.observe(\.estimatedProgress) { [weak self] view, _ in
+            Task { @MainActor in
+                guard let self, self.liveWebView === view else { return }
+                self.progress = view.estimatedProgress
+            }
         })
-        observations.append(webView.observe(\.canGoBack) { [weak self] wv, _ in
-            Task { @MainActor in self?.canGoBack = wv.canGoBack }
+        observations.append(wv.observe(\.canGoBack) { [weak self] view, _ in
+            Task { @MainActor in
+                guard let self, self.liveWebView === view else { return }
+                self.canGoBack = view.canGoBack
+            }
         })
-        observations.append(webView.observe(\.canGoForward) { [weak self] wv, _ in
-            Task { @MainActor in self?.canGoForward = wv.canGoForward }
+        observations.append(wv.observe(\.canGoForward) { [weak self] view, _ in
+            Task { @MainActor in
+                guard let self, self.liveWebView === view else { return }
+                self.canGoForward = view.canGoForward
+            }
         })
     }
 
@@ -154,15 +283,12 @@ final class BrowserTab: ObservableObject, Identifiable {
         lastHistoryTitle = ""
     }
 
-    /// Break WKUserContentController retain cycles before deallocation.
+    /// Break WKUserContentController retain cycles and release all state before deallocation.
     func invalidate() {
         previewRequest = UUID()
         preview = nil
-        webView.uiDelegate = nil
-        observations.removeAll()
-        let ucc = webView.configuration.userContentController
-        ucc.removeScriptMessageHandler(forName: "kelpieNetwork")
-        ucc.removeScriptMessageHandler(forName: "kelpieConsole")
-        ucc.removeScriptMessageHandler(forName: "kelpie3DSnapshot")
+        savedInteractionState = nil
+        pendingRestoreURL = nil
+        discardWebView(preserveState: false)
     }
 }

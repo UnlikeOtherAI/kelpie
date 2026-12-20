@@ -46,7 +46,8 @@ struct MobileCookieHandler {
             guard let tab = context.tabStore?.tabs.first(where: { $0.id.uuidString == tabId }) else {
                 throw Refusal("TAB_NOT_FOUND", "No tab with id \(tabId)")
             }
-            return Target(store: tab.webView.configuration.websiteDataStore, page: tab.webView.url?.absoluteString ?? "http://localhost/")
+            let pageURL = tab.liveWebView?.url?.absoluteString ?? (tab.currentURL.isEmpty ? "http://localhost/" : tab.currentURL)
+            return Target(store: tab.websiteDataStore, page: pageURL)
         }
         if let partition {
             do {

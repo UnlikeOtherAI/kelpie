@@ -31,7 +31,6 @@ struct BrowserView: View {
     @State var showTabOverview = false
     @StateObject var chromeAppearance = BrowserChromeAppearance()
     @State var chromeSampler = BrowserChromeSampler()
-    let debugTimer = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
 
     // FAB side shared with TV controls (1 = right, -1 = left)
     @State var fabSide: CGFloat = 1
@@ -178,7 +177,7 @@ struct BrowserView: View {
         .onChange(of: tabStore.activeBrowserTabID) { _ in bottomBarCollapsed = false }
         .onChange(of: browserState.webView) { _ in updateChromeSample() }
         .onChange(of: browserState.isLoading) { loading in
-            if loading { bottomBarCollapsed = false } else { updateChromeSample(); tabStore.captureActivePreview() }
+            if loading { bottomBarCollapsed = false } else { updateChromeSample() }
         }
         .overlay(alignment: .bottomLeading) {
             if debugOverlayEnabled {
@@ -189,10 +188,14 @@ struct BrowserView: View {
                     .background(.black.opacity(0.75))
                     .cornerRadius(6)
                     .padding(8)
+                    .task(id: debugOverlayEnabled) {
+                        while !Task.isCancelled {
+                            updateDebug()
+                            try? await Task.sleep(nanoseconds: 2_000_000_000)
+                        }
+                    }
             }
         }
-        .onReceive(debugTimer) { _ in if debugOverlayEnabled { updateDebug() } }
-        .onChange(of: debugOverlayEnabled) { enabled in if enabled { updateDebug() } }
         .onAppear { migrateLegacyTabletViewportSelectionIfNeeded() }
         .ignoresSafeArea(.container, edges: serverState.isScriptRecording ? [.top, .bottom] : [])
         .statusBarHidden(serverState.isScriptRecording)
@@ -293,9 +296,16 @@ struct BrowserView: View {
 
     func navigate(_ urlString: String) {
         NessieConnection.shared.personInteracted()
-        tabStore.activeBrowserTab?.isStartPage = false
-        guard let webView = browserState.webView, let url = URL(string: urlString) else { return }
-        webView.load(URLRequest(url: url))
+        guard let url = URL(string: urlString) else { return }
+        if let tab = tabStore.activeBrowserTab {
+            tab.isStartPage = false
+            tab.currentURL = urlString
+            let webView = tab.webView
+            browserState.webView = webView
+            webView.load(URLRequest(url: url))
+            return
+        }
+        browserState.webView?.load(URLRequest(url: url))
     }
 
     func goBack() {
