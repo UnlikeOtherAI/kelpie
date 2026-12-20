@@ -30,8 +30,41 @@ class DesktopCefApp final : public CefApp, public CefBrowserProcessHandler {
     command_line->AppendSwitch("use-mock-keychain");
     command_line->AppendSwitch("disable-gpu");
     command_line->AppendSwitch("disable-gpu-compositing");
-    // A provider may request its window after an asynchronous iframe handoff.
-    if (process_type.empty()) command_line->AppendSwitch("disable-popup-blocking");
+    if (process_type.empty()) {
+      // A provider may request its window after an asynchronous iframe handoff.
+      command_line->AppendSwitch("disable-popup-blocking");
+      // Trim Chromium's multi-process and cache footprint without sacrificing responsiveness.
+      const std::string existing = command_line->GetSwitchValue("disable-features").ToString();
+      const std::string memory_features =
+          "BackForwardCache,SpareRendererForSitePerProcess,Translate,"
+          "OptimizationHints,MediaRouter,DialMediaRouteProvider,InterestFeedContentSuggestions,"
+          "AutofillServerCommunication,SafeBrowsingEnhancedProtection,ClientSideDetection,"
+          "OptimizationTargetPrediction,PreloadMediaEngagementData,NetworkPrediction,"
+          "PaintHolding,Prerender2,HeavyAdMitigation";
+      command_line->AppendSwitchWithValue(
+          "disable-features",
+          existing.empty() ? memory_features : existing + "," + memory_features);
+      command_line->AppendSwitchWithValue("renderer-process-limit", "4");
+      command_line->AppendSwitchWithValue("num-raster-threads", "1");
+      command_line->AppendSwitchWithValue("disk-cache-size", "33554432");
+      command_line->AppendSwitchWithValue("media-cache-size", "16777216");
+      command_line->AppendSwitchWithValue("js-flags", "--optimize-for-size");
+      command_line->AppendSwitch("enable-low-end-device-mode");
+      command_line->AppendSwitch("disable-component-extensions-with-background-pages");
+      command_line->AppendSwitch("disable-background-networking");
+      command_line->AppendSwitch("disable-component-update");
+      command_line->AppendSwitch("disable-domain-reliability");
+      command_line->AppendSwitch("disable-default-apps");
+      command_line->AppendSwitch("disable-extensions");
+      command_line->AppendSwitch("disable-spell-checking");
+      command_line->AppendSwitch("disable-client-side-phishing-detection");
+      command_line->AppendSwitch("disable-hang-monitor");
+      command_line->AppendSwitch("no-first-run");
+      command_line->AppendSwitch("disable-sync");
+      command_line->AppendSwitch("disable-breakpad");
+      command_line->AppendSwitch("disable-speech-api");
+      command_line->AppendSwitch("disable-print-preview");
+    }
   }
 
   void OnScheduleMessagePumpWork(int64_t delay_ms) override {

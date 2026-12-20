@@ -86,6 +86,7 @@ void DesktopCefClient::ReplayPopupAsTab(CefRefPtr<CefBrowser> opener, const std:
   // than falling back to the default store.
   const DesktopEngine::Impl::Tab* source = nullptr;
   for (const auto& tab : owner_->tabs) {
+    if (!tab.browser) continue;
     const bool match = opener_ != 0 ? tab.browser->GetIdentifier() == opener_ : tab.browser->IsSame(opener);
     if (match) source = &tab;
   }
@@ -104,11 +105,9 @@ void DesktopCefClient::ReplayPopupAsTab(CefRefPtr<CefBrowser> opener, const std:
   if (!owner_->browser || !owner_->browser->IsSame(source_browser)) return;
   auto* tab = owner_->FindTab(TabLease{created.id, created.generation});
   if (tab == nullptr) return;
-#if defined(_WIN32)
-  if (owner_->browser && owner_->browser->GetHost()) ShowWindow(owner_->browser->GetHost()->GetWindowHandle(), SW_HIDE);
-  if (tab->browser && tab->browser->GetHost()) ShowWindow(tab->browser->GetHost()->GetWindowHandle(), SW_SHOW);
-#endif
+  owner_->SetTabVisible(owner_->browser, false);
   owner_->browser = tab->browser;
+  owner_->SetTabVisible(tab->browser, true);
   owner_->UpdateActiveState();
 }
 

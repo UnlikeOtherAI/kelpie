@@ -160,6 +160,7 @@ if(KELPIE_ENABLE_CHROMIUM_DESKTOP)
     src/desktop_engine_events.cpp
     src/desktop_engine_control.cpp
     src/desktop_engine_control_support.cpp
+    src/desktop_engine_lifecycle.cpp
     src/desktop_engine_input.cpp
     src/desktop_engine_inspector.cpp
     src/desktop_engine_page_control.cpp

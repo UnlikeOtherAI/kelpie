@@ -59,7 +59,7 @@ void DesktopCefClient::OnAfterCreated(CefRefPtr<CefBrowser> browser) {
   if (opener_ != 0) {
     owner_->popups.push_back({browser, opener_});
     const auto opener = std::find_if(owner_->tabs.begin(), owner_->tabs.end(), [this](const auto& tab) {
-      return !tab.closing && tab.browser->GetIdentifier() == opener_;
+      return !tab.closing && tab.browser && tab.browser->GetIdentifier() == opener_;
     });
     if (opener == owner_->tabs.end()) browser->GetHost()->CloseBrowser(true);
     return;
@@ -144,27 +144,48 @@ void DesktopCefClient::OnBeforeClose(CefRefPtr<CefBrowser> browser) {
     if (popup.opener == browser->GetIdentifier()) children.push_back(popup.browser);
   }
   for (const auto& child : children) child->GetHost()->CloseBrowser(true);
+  bool was_discard = false;
   for (auto& tab : owner_->tabs) {
     if (tab.browser && tab.browser->IsSame(browser)) {
+      if (tab.discarding && !tab.closing && !owner_->shutting_down.load()) {
+        // Transition hibernated tab back to dormant state while retaining its
+        // identity, URL, title, favicon, partition, and chat session.
+        tab.browser = nullptr;
+        tab.devtools = nullptr;
+        tab.discarding = false;
+        tab.loading = false;
+        tab.load_progress = 0;
+        tab.memory_purged = false;
+        was_discard = true;
+        break;
+      }
       owner_->ClearTabCertificateWarning(tab);
       tab.chat_session->Close();
       if (tab.devtools) tab.devtools->CancelAll();
     }
   }
+  if (was_discard) {
+    owner_->UpdateActiveState();
+    return;
+  }
   owner_->tabs.erase(std::remove_if(owner_->tabs.begin(), owner_->tabs.end(),
-      [&browser](const DesktopEngine::Impl::Tab& tab) { return tab.browser->IsSame(browser); }),
+      [&browser](const DesktopEngine::Impl::Tab& tab) { return tab.browser && tab.browser->IsSame(browser); }),
       owner_->tabs.end());
   if (owner_->browser && owner_->browser->IsSame(browser)) {
     owner_->browser = nullptr;
-    for (const auto& candidate : owner_->tabs) {
-      if (!candidate.closing) {
+    for (auto& candidate : owner_->tabs) {
+      if (!candidate.closing && candidate.browser) {
         owner_->browser = candidate.browser;
-#if defined(_WIN32)
-        if (owner_->browser && owner_->browser->GetHost()) {
-          ShowWindow(owner_->browser->GetHost()->GetWindowHandle(), SW_SHOW);
-        }
-#endif
+        owner_->SetTabVisible(owner_->browser, true);
         break;
+      }
+    }
+    if (!owner_->browser) {
+      for (auto& candidate : owner_->tabs) {
+        if (!candidate.closing && owner_->MaterializeTabOnUi(candidate, true).ok) {
+          owner_->browser = candidate.browser;
+          break;
+        }
       }
     }
   }

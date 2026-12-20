@@ -22,14 +22,20 @@ BrowserControlResult RunDevTools(const std::shared_ptr<DesktopEngine::Impl>& imp
                                  const std::function<bool()>& interrupted, bool fences_actions) {
   if (!output) return BrowserControlResult::Failure("INTERNAL", "result is required");
   const auto started_at = std::chrono::steady_clock::now();
+  const auto materialized = impl->EnsureTabMaterialized(lease, false, timeout);
+  if (!materialized.ok) return materialized;
   auto pending = std::make_shared<PendingDevTools>();
   const auto started = impl->RunOnUi([impl, lease, method = std::move(method), params, pending, fences_actions] {
     auto* tab = impl->FindTab(lease);
-    if (!tab) return BrowserControlResult::Failure("TAB_NOT_FOUND", "The tab does not exist or is stale");
+    if (!tab || !tab->browser || !tab->devtools) {
+      return BrowserControlResult::Failure("TAB_NOT_FOUND", "The tab does not exist or is stale");
+    }
+    tab->last_active_at = std::chrono::steady_clock::now();
+    tab->memory_purged = false;
     pending->session = tab->devtools;
     pending->operation = pending->session->Begin(tab->browser, method, params, fences_actions);
     return BrowserControlResult::Success(impl->Snapshot(*tab));
-  }, timeout);
+  }, RemainingTimeout(started_at, timeout));
   if (!started.ok) return started;
   const auto completed =
       pending->session->Wait(pending->operation, RemainingTimeout(started_at, timeout), interrupted);

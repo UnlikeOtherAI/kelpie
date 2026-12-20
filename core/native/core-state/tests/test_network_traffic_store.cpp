@@ -153,6 +153,35 @@ void TestCApiOperations() {
   kelpie_network_traffic_store_destroy(store);
 }
 
+void TestBodyBoundsAndClear() {
+  kelpie::NetworkTrafficStore store;
+  std::string huge_body(40000, 'b');
+  store.Append(kelpie::TrafficEntry{
+      "",
+      "POST",
+      "https://api.test/huge",
+      200,
+      "application/json",
+      {},
+      {},
+      huge_body,
+      huge_body,
+      "2026-04-01T12:00:00Z",
+      5,
+      40000,
+  });
+
+  const json entries = json::parse(store.ToJson());
+  assert(entries.size() == 1);
+  assert(entries[0]["request_body"].get<std::string>().size() ==
+         kelpie::NetworkTrafficStore::kMaxBodyBytes);
+  assert(entries[0]["response_body"].get<std::string>().size() ==
+         kelpie::NetworkTrafficStore::kMaxBodyBytes);
+
+  store.Clear();
+  assert(store.Count() == 0);
+}
+
 }  // namespace
 
 int main() {
@@ -161,6 +190,7 @@ int main() {
     TestSelectionAndTrimSafety();
     TestLoadJsonAndInvalidInput();
     TestCApiOperations();
+    TestBodyBoundsAndClear();
     return 0;
   } catch (const std::exception& exception) {
     std::cerr << exception.what() << '\n';

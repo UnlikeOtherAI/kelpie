@@ -159,7 +159,13 @@ void DesktopDevToolsSession::Attach(CefRefPtr<CefBrowser> browser, NetworkEventS
     if (!registration_) return;
     enable_id = next_message_id_++;
   }
-  host->ExecuteDevToolsMethod(enable_id, "Network.enable", CefDictionaryValue::Create());
+  auto params = CefDictionaryValue::Create();
+  // Kelpie records network metadata only and never calls Network.getResponseBody.
+  // Zeroing Blink's DevTools body buffers avoids up to 100 MB/tab of idle RAM.
+  params->SetInt("maxTotalBufferSize", 0);
+  params->SetInt("maxResourceBufferSize", 0);
+  params->SetInt("maxPostDataSize", 0);
+  host->ExecuteDevToolsMethod(enable_id, "Network.enable", params);
 }
 
 std::shared_ptr<DesktopDevToolsSession::Operation> DesktopDevToolsSession::Begin(
@@ -361,6 +367,11 @@ void DesktopDevToolsSession::OnDevToolsMethodResult(CefRefPtr<CefBrowser>, int m
 
 void DesktopDevToolsSession::OnDevToolsEvent(CefRefPtr<CefBrowser> browser, const CefString& method,
                                              const void* params, size_t params_size) {
+  const std::string name = method.ToString();
+  if (name != "Network.requestWillBeSent" && name != "Network.responseReceived" &&
+      name != "Network.loadingFinished" && name != "Network.loadingFailed") {
+    return;
+  }
   const std::string raw = params == nullptr ? std::string()
                                             : std::string(static_cast<const char*>(params), params_size);
   const Json parsed = Json::parse(raw, nullptr, false);
@@ -370,7 +381,7 @@ void DesktopDevToolsSession::OnDevToolsEvent(CefRefPtr<CefBrowser> browser, cons
   {
     std::lock_guard<std::mutex> lock(mutex_);
     if (!browser_ || !browser_->IsSame(browser) || !network_sink_) return;
-    event = network_events_.Observe(method.ToString(), parsed);
+    event = network_events_.Observe(name, parsed);
     sink = network_sink_;
   }
   if (event) sink(*event);
@@ -454,12 +465,12 @@ bool DesktopDialogAdapter::Observe(CefRefPtr<CefBrowser> browser, cef_jsdialog_t
 }
 
 DesktopDialogAdapter::Json DesktopDialogAdapter::Current(CefRefPtr<CefBrowser> browser) const {
-  if (!dialog_ || !dialog_->browser || !dialog_->browser->IsSame(browser)) return {{"showing", false}};
+  if (!browser || !dialog_ || !dialog_->browser || !dialog_->browser->IsSame(browser)) return {{"showing", false}};
   return dialog_->value;
 }
 
 bool DesktopDialogAdapter::Handle(CefRefPtr<CefBrowser> browser, const Json& action, Json* result) {
-  if (!dialog_ || !dialog_->browser || !dialog_->browser->IsSame(browser) || !dialog_->callback) return false;
+  if (!browser || !dialog_ || !dialog_->browser || !dialog_->browser->IsSame(browser) || !dialog_->callback) return false;
   const bool accept = action.value("action", "dismiss") == "accept";
   const Json handled = {{"action", accept ? "accept" : "dismiss"}, {"dialogType", dialog_->value["dialog"]["type"]}};
   dialog_->callback->Continue(accept, action.value("promptText", ""));
@@ -469,7 +480,7 @@ bool DesktopDialogAdapter::Handle(CefRefPtr<CefBrowser> browser, const Json& act
 }
 
 void DesktopDialogAdapter::Reset(CefRefPtr<CefBrowser> browser) {
-  if (dialog_ && dialog_->browser && dialog_->browser->IsSame(browser)) dialog_.reset();
+  if (browser && dialog_ && dialog_->browser && dialog_->browser->IsSame(browser)) dialog_.reset();
 }
 
 }  // namespace kelpie
