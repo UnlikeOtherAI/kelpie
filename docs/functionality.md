@@ -805,6 +805,9 @@ iPad keeps a horizontally scrolling tab strip at the top, with curved tab
 shoulders, active-tab close and a New Tab control. Only the active tab follows
 the visible page background using the same median color sampler and 200ms
 transition as Mac; inactive tabs and the strip remain neutral grey.
+On iPhone, iPad and macOS WebKit, the area revealed when a page bounces past
+its edge uses the sampled page colour. Pulling a dark header down keeps the
+space above it dark until the page settles back into place.
 iPhone opens a two-column tab overview by dragging upward on the bottom address
 bar, or selecting Tabs in More. Tap a preview to switch; swipe a card sideways
 or use its close button to close it. Closing the last tab creates a start tab.

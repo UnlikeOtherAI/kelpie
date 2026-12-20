@@ -74,7 +74,7 @@ extension BrowserView {
                 withAnimation(UIAccessibility.isReduceMotionEnabled ? nil : .easeInOut(duration: 0.2)) {
                     bottomBarCollapsed = direction == .down
                 }
-                if isPad { chromeSampler.sampleAfterScroll() }
+                chromeSampler.sampleAfterScroll()
             },
             onWebViewReady: { wv in
                 browserState.webView = wv
