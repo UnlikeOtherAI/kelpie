@@ -325,11 +325,11 @@ int main() {
           {"arguments", {{"tabId", "tab-2"}, {"expression", "1 + 1"}}}}}}}}, config);
   assert(eval_call.contains("result") && eval_call["result"]["isError"] == false && last_params["tabId"] == "tab-2");
   for (const auto& [tool, args] : std::vector<std::pair<std::string, nlohmann::json>>{
-      {"kelpie_get_dialog", nlohmann::json::object()},
-      {"kelpie_handle_dialog", {{"action", "accept"}}}}) {
+      {"kelpie_get_dialog", {{"tabId", "tab-2"}}},
+      {"kelpie_handle_dialog", {{"tabId", "tab-2"}, {"action", "accept"}}}}) {
     const auto call = popup_server.HandleRequest({{"jsonrpc", "2.0"}, {"id", 201}, {"method", "tools/call"},
         {"params", {{"name", "kelpie_extension"}, {"arguments", {{"name", tool}, {"arguments", args}}}}}}, config);
-    assert(call.contains("result") && call["result"]["isError"] == false);
+    assert(call.contains("result") && call["result"]["isError"] == false && last_params["tabId"] == "tab-2");
   }
   assert(popup_server.HandleBrowserRequest(
       {{"version", 1}, {"method", "tabs.close"}, {"tabId", "tab-2"}, {"params", nlohmann::json::object()}}, config)["ok"] == true);

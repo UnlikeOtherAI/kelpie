@@ -268,9 +268,9 @@ export const sharedBrowserTools: BrowserToolDef[] = [
   { name: "kelpie_get_form_state", description: "Get the state of all forms on the page", method: "getFormState", schema: { device, selector: selector.optional(), tabId }, bodyFromArgs: passthrough },
 
   // Dialogs
-  { name: "kelpie_get_dialog", description: "Get the currently showing dialog", method: "getDialog", schema: { device }, bodyFromArgs: passthrough },
-  { name: "kelpie_handle_dialog", description: "Accept or dismiss a dialog", method: "handleDialog", schema: { device, action: z.enum(["accept", "dismiss"]).describe("Dialog action"), promptText: z.string().optional().describe("Text for prompt dialogs") }, bodyFromArgs: passthrough },
-  { name: "kelpie_set_dialog_auto_handler", description: "Set automatic dialog handling", method: "setDialogAutoHandler", schema: { device, enabled: z.boolean().describe("Enable auto-handling"), defaultAction: z.enum(["accept", "dismiss", "queue"]).optional(), promptText: z.string().optional() }, bodyFromArgs: passthrough },
+  { name: "kelpie_get_dialog", description: "Get the currently showing dialog", method: "getDialog", schema: { device, tabId }, bodyFromArgs: passthrough },
+  { name: "kelpie_handle_dialog", description: "Accept or dismiss a dialog", method: "handleDialog", schema: { device, action: z.enum(["accept", "dismiss"]).describe("Dialog action"), promptText: z.string().optional().describe("Text for prompt dialogs"), tabId }, bodyFromArgs: passthrough },
+  { name: "kelpie_set_dialog_auto_handler", description: "Set automatic dialog handling", method: "setDialogAutoHandler", schema: { device, enabled: z.boolean().describe("Enable auto-handling"), defaultAction: z.enum(["accept", "dismiss", "queue"]).optional(), promptText: z.string().optional(), tabId }, bodyFromArgs: passthrough },
 
   // TLS Certificate Warnings
   { name: "kelpie_get_certificate_warning", description: "Get the active TLS/SSL certificate warning for a tab, including host, reason, subject, issuer, and SHA-256 fingerprint", method: "getCertificateWarning", schema: { device, tabId }, bodyFromArgs: passthrough },
