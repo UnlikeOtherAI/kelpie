@@ -41,7 +41,7 @@ enum PageTextSnapshot {
         let webView: WKWebView?
         if let requested = body["tabId"] as? String {
             guard let id = UUID(uuidString: requested),
-                  let tab = context.tabStore?.tabs.first(where: { $0.id == id }) else {
+                  let tab = context.tabStore?.controllableTab(id: id) else {
                 throw AIHandlerError(code: "TAB_NOT_FOUND", message: "Tab \(requested) not found")
             }
             webView = tab.webView

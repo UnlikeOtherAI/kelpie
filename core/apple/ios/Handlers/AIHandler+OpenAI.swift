@@ -91,7 +91,7 @@ extension AIHandler {
             return .pinned("external")
         }
         guard let requested else { return .pinned(tabStore.activeBrowserTabID?.uuidString) }
-        guard let id = UUID(uuidString: requested), tabStore.tabs.contains(where: { $0.id == id }) else {
+        guard let id = UUID(uuidString: requested), tabStore.controllableTab(id: id) != nil else {
             return .rejected(errorResponse(code: "TAB_NOT_FOUND", message: "Tab \(requested) not found"))
         }
         guard id == tabStore.activeBrowserTabID else {

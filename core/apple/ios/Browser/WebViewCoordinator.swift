@@ -218,7 +218,11 @@ struct WebViewContainer: UIViewRepresentable {
                 webView.load(navigationAction.request)
                 return nil
             }
-            return WKPopupViewController.present(from: webView, configuration: configuration) { _ in nil }
+            return WKPopupViewController.present(
+                from: webView,
+                configuration: configuration,
+                handlerContext: handlerContext
+            ) { _ in nil }
         }
 
         func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {
