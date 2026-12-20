@@ -45,20 +45,14 @@ internal class CookieStores(
         if (tabId != null && partition != null) throw refusal("INVALID_PARAMS", "Use tabId or partition, not both")
         if (tabId is String) {
             val tab =
-                ctx.tabStore
-                    ?.tabs
-                    ?.value
-                    ?.firstOrNull { it.id == tabId } ?: throw refusal("TAB_NOT_FOUND", "No tab with id $tabId")
+                ctx.tabStore?.findControllableTab(tabId)
+                    ?: throw refusal("TAB_NOT_FOUND", "No tab with id $tabId")
             return Store(PartitionRegistry.cookies(tab.webView), tab.partition?.let { "partition:$it" } ?: DEFAULT, tab.webView.url)
         }
         if (partition is String) return partitionStore(partition, create)
         if (currentPage) {
             val view = ctx.webView ?: throw refusal("NO_WEBVIEW", "No target WebView")
-            val tab =
-                ctx.tabStore
-                    ?.tabs
-                    ?.value
-                    ?.firstOrNull { it.webView === view }
+            val tab = ctx.tabStore?.findControllableTabByWebView(view)
             return Store(PartitionRegistry.cookies(view), tab?.partition?.let { "partition:$it" } ?: DEFAULT, view.url)
         }
         return Store(defaultManager(), DEFAULT, null)

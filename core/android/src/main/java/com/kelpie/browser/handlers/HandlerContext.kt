@@ -63,12 +63,7 @@ class HandlerContext(
     var aiManager: AiManager? = null
     val dialogState = DialogState()
 
-    internal fun diagnosticsFor(view: WebView): BrowserDiagnostics? =
-        tabStore
-            ?.tabs
-            ?.value
-            ?.firstOrNull { it.webView === view }
-            ?.diagnostics
+    internal fun diagnosticsFor(view: WebView): BrowserDiagnostics? = tabStore?.findControllableTabByWebView(view)?.diagnostics
 
     private val _activePanel = MutableStateFlow<String?>(null)
     private val _isIn3DInspector = MutableStateFlow(false)

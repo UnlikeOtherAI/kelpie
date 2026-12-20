@@ -47,11 +47,7 @@ object PageTextSnapshot {
             val requested = body["tabId"] as? String
             val webView =
                 if (requested != null) {
-                    context.tabStore
-                        ?.tabs
-                        ?.value
-                        ?.firstOrNull { it.id == requested }
-                        ?.webView
+                    context.tabStore?.findControllableTab(requested)?.webView
                         ?: throw OpenAIException("TAB_NOT_FOUND", "Tab $requested not found")
                 } else {
                     (context.tabStore?.activeTab?.webView ?: context.webView) ?: throw OpenAIException("NO_WEBVIEW", "No browser tab is available")

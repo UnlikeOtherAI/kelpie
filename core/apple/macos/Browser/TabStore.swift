@@ -19,6 +19,10 @@ struct TabSpec {
     /// A browsing context WebKit already created for a page's new window. Its
     /// configuration carries the opener's data store, so `dataStore` is unused.
     var pageRenderer: WKWebViewRenderer?
+    var isPopup = false
+    var openerTabID: UUID?
+    /// Start as a live page (`isStartPage == false`) even when `pageRenderer` is nil.
+    var startAsPage = false
 }
 
 @MainActor
@@ -38,6 +42,10 @@ final class Tab: ObservableObject, Identifiable {
     /// `false` when the partition's storage is in-memory only. Always `true`
     /// for an unpartitioned tab, which uses the persistent default store.
     let persistent: Bool
+    /// `true` when this tab hosts a website-opened pop-up window.
+    let isPopup: Bool
+    /// The tab that opened this pop-up window, if any.
+    let openerTabID: UUID?
 
     /// Free-form display label. Published because the tab bar shows it in place
     /// of the page title.
@@ -69,9 +77,12 @@ final class Tab: ObservableObject, Identifiable {
         self.name = spec.name
         self.partition = spec.partition
         self.persistent = spec.persistent
+        self.isPopup = spec.isPopup
+        self.openerTabID = spec.openerTabID
         self.renderer = spec.pageRenderer ?? WKWebViewRenderer(dataStore: spec.dataStore)
-        // WebKit is about to load the page's request into a supplied context.
-        self.isStartPage = spec.pageRenderer == nil
+        // WebKit is about to load the page's request into a supplied context, or
+        // the caller created a pop-up page directly (such as a Chromium pop-up).
+        self.isStartPage = !spec.startAsPage && spec.pageRenderer == nil
         self.chatSession = AIChatSession(tabId: id.uuidString)
         renderer.downloadTabId = id.uuidString
         renderer.partition = spec.partition
@@ -140,13 +151,13 @@ final class TabStore: ObservableObject {
 
     // Keyed by tab ID so unbind() can cancel cleanly.
     private var tabSinks: [UUID: AnyCancellable] = [:]
-    private var popups: [UUID: [UUID: WKPopupWindow]] = [:]
+    var popups: [UUID: [UUID: any BrowserPopupWindow]] = [:]
     private var sessionPersistence = true
     private let partitionsRegistry = PartitionRegistry.shared
     /// The browser store that receives tabs this store's pages open. A pop-up's
     /// isolated store hands them to its root browser window, so closing the
     /// pop-up does not close them.
-    private weak var tabHost: TabStore?
+    weak var tabHost: TabStore?
 
     init(engine: RendererState.Engine = .webkit) {
         self.engine = engine
@@ -337,30 +348,6 @@ final class TabStore: ObservableObject {
         return renderer.webView
     }
 
-    /// Chromium cannot hand its new-window context to a tab, so a clicked
-    /// new-window link is replayed as a selected tab for its URL.
-    private func openChromiumTab(_ url: URL, from opener: Tab) {
-        guard !isClosed, opener.engine == .chromium else { return }
-        let spec = TabSpec(selectOnCreate: opener === activeTab, engine: .chromium, partition: opener.partition, persistent: opener.persistent)
-        let tab = WindowRegistry.shared.entry(hosting: self)?.callbacks?.onNewTab(spec) ?? addTab(spec: spec)
-        tab.isStartPage = false
-        let target = renderer(for: tab)
-        tab.currentURL = url.absoluteString
-        target?.load(url: url)
-    }
-
-    private func openPopup(for opener: Tab, configuration: WKWebViewConfiguration, features: WKWindowFeatures) -> WKWebView {
-        let popup = WKPopupWindow(opener: opener, configuration: configuration, features: features, tabHost: tabHost ?? self)
-        let openerID = opener.id
-        let popupID = popup.id
-        popups[openerID, default: [:]][popupID] = popup
-        popup.onClose = { [weak self] in
-            self?.popups[openerID]?.removeValue(forKey: popupID)
-        }
-        popup.show()
-        return popup.webView
-    }
-
     /// Start page screenshots come from the person's own session only, never
     /// from an isolated renderer harness.
     private func capturePreviewIfSettled(_ tab: Tab) {
@@ -384,11 +371,6 @@ final class TabStore: ObservableObject {
         tab.chromiumRenderer = nil
         #endif
         tabSinks.removeValue(forKey: tab.id)
-    }
-
-    private func closePopups(for openerID: UUID) {
-        guard let children = popups.removeValue(forKey: openerID) else { return }
-        for popup in children.values { popup.close() }
     }
 
     func closeAll() {
@@ -440,6 +422,10 @@ final class TabStore: ObservableObject {
         chromium.onOpenTab = { [weak self, weak tab] url in
             guard let self, let tab else { return }
             self.openChromiumTab(url, from: tab)
+        }
+        chromium.onCreatePopup = { [weak self, weak tab] url, size in
+            guard let self, let tab else { return nil }
+            return self.openChromiumPopup(for: tab, targetURL: url, suggestedSize: size)
         }
         if !tab.isStartPage, let url = URL(string: tab.currentURL), !tab.currentURL.isEmpty {
             chromium.load(url: url)

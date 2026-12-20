@@ -28,7 +28,7 @@ struct NavigationHandler {
         let start = CFAbsoluteTimeGetCurrent()
         guard mayNavigate() else { return errorResponse(code: "JOB_STOPPED", message: "Navigation authority ended") }
         let diagnostics = BrowserDiagnostics.forTarget(webView)
-        let owningTab = context.tabStore?.tabs.first { $0.webView === webView }
+        let owningTab = context.tabStore?.controllableTab(hosting: webView)
         owningTab?.certificateWarning = nil
         owningTab?.pendingNavigationURL = url
         diagnostics.navigationError = nil

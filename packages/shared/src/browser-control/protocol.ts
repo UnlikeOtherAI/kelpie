@@ -49,7 +49,21 @@ export const BrowserControlRequestSchema = z.discriminatedUnion("method", [
 ]);
 export type BrowserControlRequest = z.infer<typeof BrowserControlRequestSchema>;
 export type BrowserControlMethod = BrowserControlRequest["method"];
-export interface BrowserTabInfo { id: string; url?: string; title?: string; engine?: "webkit" | "chromium" }
+export interface BrowserTabInfo {
+  id: string;
+  url?: string;
+  title?: string;
+  engine?: "webkit" | "chromium";
+  active?: boolean;
+  isLoading?: boolean;
+  windowId?: string;
+  isPopup?: boolean;
+  openerTabId?: string;
+  rendererVisibility?: "visible" | "hidden";
+  name?: string;
+  partition?: string;
+  persistent?: boolean;
+}
 export interface BrowserElement { ref: string; role: string; name: string }
 export interface BrowserSnapshot { url: string; title: string; text: string; truncated: boolean; elements?: BrowserElement[] }
 export interface BrowserImage { type: "image"; mimeType: "image/png" | "image/jpeg" | "image/webp"; data: string }

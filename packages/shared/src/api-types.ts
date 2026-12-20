@@ -737,10 +737,17 @@ export interface HandleCertificateWarningResponse extends SuccessResponse {
 
 export interface TabInfo {
   id: string;
+  windowId?: string;
   url: string;
   title: string;
   active: boolean;
   isLoading?: boolean;
+  engine?: "webkit" | "chromium";
+  rendererVisibility?: "visible" | "hidden";
+  /** True when this entry represents an open website pop-up window (e.g. OAuth sign-in). */
+  isPopup?: boolean;
+  /** Tab ID of the opener that created this pop-up, when known. */
+  openerTabId?: string;
   /** Free-form display label supplied at creation. Omitted when unset. */
   name?: string;
   /** Storage container this tab is bound to. Omitted for the default store. */
@@ -750,6 +757,7 @@ export interface TabInfo {
 }
 
 export interface GetTabsResponse extends SuccessResponse {
+  windowId?: string;
   tabs: TabInfo[];
   count: number;
   /**
@@ -759,6 +767,7 @@ export interface GetTabsResponse extends SuccessResponse {
    * `activeTab === ""` without null-checks.
    */
   activeTab: string;
+  windows?: { windowId: string; tabs: TabInfo[]; count: number; activeTab: string }[];
 }
 
 export interface NewTabRequest {

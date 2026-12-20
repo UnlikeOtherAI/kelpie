@@ -270,7 +270,7 @@ struct TabWebViewContainer: UIViewRepresentable {
         }
 
         private func tab(for webView: WKWebView) -> BrowserTab? {
-            tabStore?.tabs.first { $0.webView === webView }
+            tabStore?.controllableTab(hosting: webView)
         }
 
         /// Records a navigation error, ignoring benign cancellations. WKWebView reports
@@ -328,10 +328,19 @@ struct TabWebViewContainer: UIViewRepresentable {
             for navigationAction: WKNavigationAction,
             windowFeatures: WKWindowFeatures
         ) -> WKWebView? {
-            let openTab = pageTabOpener(partition: tabStore?.tabs.first { $0.webView === webView }?.partition)
+            let openerTab = tab(for: webView)
+            let openTab = pageTabOpener(partition: openerTab?.partition)
             switch WebKitWindowPolicy.placement(for: windowFeatures) {
             case .popup:
-                return WKPopupViewController.present(from: webView, configuration: configuration, openTab: openTab)
+                return WKPopupViewController.present(
+                    from: webView,
+                    configuration: configuration,
+                    tabStore: tabStore,
+                    handlerContext: handlerContext,
+                    openerTabID: openerTab?.id,
+                    partition: openerTab?.partition,
+                    openTab: openTab
+                )
             case .tab:
                 return openTab(configuration)
             }

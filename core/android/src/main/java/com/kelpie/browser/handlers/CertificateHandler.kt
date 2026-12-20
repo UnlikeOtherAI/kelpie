@@ -25,7 +25,7 @@ class CertificateHandler(
                 ?: return Pair(null, errorResponse("NO_WEBVIEW", "No browser tab store available"))
         if (tabId != null) {
             val found =
-                store.tabs.value.firstOrNull { it.id == tabId }
+                store.findControllableTab(tabId)
                     ?: return Pair(null, errorResponse("TAB_NOT_FOUND", "No tab matched id $tabId"))
             return Pair(found, null)
         }

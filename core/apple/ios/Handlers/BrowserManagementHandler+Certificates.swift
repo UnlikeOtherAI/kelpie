@@ -9,7 +9,7 @@ extension BrowserManagementHandler {
         }
         if let tabId {
             guard let uuid = UUID(uuidString: tabId),
-                  let found = store.tabs.first(where: { $0.id == uuid }) else {
+                  let found = store.controllableTab(id: uuid) else {
                 return (nil, errorResponse(code: "TAB_NOT_FOUND", message: "No tab matched id \(tabId)"))
             }
             return (found, nil)

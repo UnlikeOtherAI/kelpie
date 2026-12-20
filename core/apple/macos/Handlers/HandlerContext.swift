@@ -280,27 +280,32 @@ final class HandlerContext {
             }
 
         case "kelpieNetwork":
-            if body["failure"] is String { return }
-            let entry = NetworkTrafficStore.TrafficEntry(
-                id: UUID(),
-                method: (body["method"] as? String ?? "GET").uppercased(),
-                url: body["url"] as? String ?? "",
-                statusCode: body["statusCode"] as? Int ?? 0,
-                contentType: body["contentType"] as? String ?? "",
-                requestHeaders: body["requestHeaders"] as? [String: String] ?? [:],
-                responseHeaders: body["responseHeaders"] as? [String: String] ?? [:],
-                requestBody: body["requestBody"] as? String,
-                responseBody: body["responseBody"] as? String,
-                startTime: Date(),
-                duration: body["duration"] as? Int ?? 0,
-                size: body["size"] as? Int ?? 0,
-                initiator: "js"
-            )
-            NetworkTrafficStore.shared.append(entry)
+            Self.recordNetworkScriptMessage(body)
 
         default:
             break
         }
+    }
+
+    /// Records a `kelpieNetwork` bridge message into the shared network traffic store.
+    static func recordNetworkScriptMessage(_ body: [String: Any]) {
+        if body["failure"] is String { return }
+        let entry = NetworkTrafficStore.TrafficEntry(
+            id: UUID(),
+            method: (body["method"] as? String ?? "GET").uppercased(),
+            url: body["url"] as? String ?? "",
+            statusCode: body["statusCode"] as? Int ?? 0,
+            contentType: body["contentType"] as? String ?? "",
+            requestHeaders: body["requestHeaders"] as? [String: String] ?? [:],
+            responseHeaders: body["responseHeaders"] as? [String: String] ?? [:],
+            requestBody: body["requestBody"] as? String,
+            responseBody: body["responseBody"] as? String,
+            startTime: Date(),
+            duration: body["duration"] as? Int ?? 0,
+            size: body["size"] as? Int ?? 0,
+            initiator: "js"
+        )
+        NetworkTrafficStore.shared.append(entry)
     }
 
     // MARK: - Active-tab convenience (used by UI code, not handlers)

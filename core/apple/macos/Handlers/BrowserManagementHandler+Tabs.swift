@@ -74,6 +74,12 @@ extension BrowserManagementHandler {
             payload["partition"] = partition
             payload["persistent"] = tab.persistent
         }
+        if tab.isPopup {
+            payload["isPopup"] = true
+            if let openerTabID = tab.openerTabID {
+                payload["openerTabId"] = openerTabID.uuidString
+            }
+        }
         return payload
     }
 
@@ -143,10 +149,17 @@ extension BrowserManagementHandler {
     }
 
     @MainActor
+    private func resolveHostEntry(for requestedWindowId: String?) -> WindowRegistry.Entry? {
+        guard let requestedWindowId else { return WindowRegistry.shared.defaultHostEntry() }
+        guard let explicit = WindowRegistry.shared.entry(for: requestedWindowId) else { return nil }
+        return explicit.isPopupWindow ? (WindowRegistry.shared.hostEntry(for: explicit) ?? explicit) : explicit
+    }
+
+    @MainActor
     func newTab(_ body: [String: Any]) async -> [String: Any] {
         if let switching = tabMutationBlocked() { return switching }
         let requestedWindowId = HandlerContext.windowId(from: body)
-        guard let entry = WindowRegistry.shared.resolveEntry(windowId: requestedWindowId, tabId: nil),
+        guard let entry = resolveHostEntry(for: requestedWindowId),
               let callbacks = entry.callbacks else {
             return errorResponse(
                 code: requestedWindowId == nil ? "NO_TAB_STORE" : "WINDOW_NOT_FOUND",
@@ -180,24 +193,31 @@ extension BrowserManagementHandler {
             return errorResponse(code: "WINDOW_NOT_FOUND", message: "Window closed while preparing the tab.")
         }
         let tab = callbacks.onNewTab(spec)
+        let ownerStore = entry.tabStore.tabs.contains(where: { $0 === tab })
+            ? entry.tabStore
+            : (entry.tabStore.tabHost ?? entry.tabStore)
         #if !KELPIE_WEBKIT_ONLY
         if let id = spec.partition {
             do {
                 try await PartitionRegistry.shared.sharePartitionCookies(id: id, opening: targetEngine)
             } catch {
-                callbacks.onCloseTab(tab.id)
+                if ownerStore === entry.tabStore {
+                    callbacks.onCloseTab(tab.id)
+                } else {
+                    ownerStore.closeTab(id: tab.id)
+                }
                 return errorResponse(code: "PARTITION_IN_USE", message: "Could not read the isolated session.")
             }
         }
         #endif
-        guard entry.tabStore.tabs.contains(where: { $0 === tab }) else {
+        guard ownerStore.tabs.contains(where: { $0 === tab }) else {
             return errorResponse(code: "TAB_NOT_FOUND", message: "Tab closed while preparing its session.")
         }
-        loadNewTab(tab, urlString: body["url"] as? String, in: entry.tabStore)
+        loadNewTab(tab, urlString: body["url"] as? String, in: ownerStore)
         return successResponse([
             "tabId": tab.id.uuidString,
-            "tab": tabInfoPayload(for: tab, activeID: entry.tabStore.activeTabID, windowId: entry.id),
-            "tabCount": entry.tabStore.tabs.count,
+            "tab": tabInfoPayload(for: tab, activeID: ownerStore.activeTabID, windowId: entry.id),
+            "tabCount": ownerStore.tabs.count,
             "windowId": entry.id
         ])
     }

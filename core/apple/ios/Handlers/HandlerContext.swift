@@ -109,7 +109,8 @@ final class HandlerContext: NSObject, WKScriptMessageHandler {
     func targetView(tabId: String?) -> WKWebView? {
         if let tabStore {
             guard let tabId else { return tabStore.activeBrowserTab?.webView }
-            return tabStore.tabs.first { $0.id == UUID(uuidString: tabId) }?.webView
+            guard let uuid = UUID(uuidString: tabId) else { return nil }
+            return tabStore.controllableTab(id: uuid)?.webView
         }
         return tabId == nil || tabId == "external" || tabId == "0" ? webView : nil
     }

@@ -400,12 +400,43 @@ static T *CreateHandler(CEFBridge *owner) {
     return handler;
 }
 
-static int OnBeforePopup(cef_life_span_handler_t *self, cef_browser_t *browser, cef_frame_t *frame, int, const cef_string_t *targetURL, const cef_string_t *, cef_window_open_disposition_t disposition, int, const cef_popup_features_t *, cef_window_info_t *, cef_client_t **client, cef_browser_settings_t *, cef_dictionary_value_t **, int *) {
+static int OnBeforePopup(cef_life_span_handler_t *self, cef_browser_t *browser, cef_frame_t *frame, int, const cef_string_t *targetURL, const cef_string_t *, cef_window_open_disposition_t disposition, int, const cef_popup_features_t *popupFeatures, cef_window_info_t *windowInfo, cef_client_t **client, cef_browser_settings_t *, cef_dictionary_value_t **, int *) {
     auto *handler = StructFromBase<LifeSpanHandler>(&self->base, offsetof(LifeSpanHandler, handler));
     if (CEFBridgeOpenPopupAsTab(handler->owner, targetURL, disposition)) {
         if (browser != nullptr) browser->base.release(&browser->base);
         if (frame != nullptr) frame->base.release(&frame->base);
         return 1;
+    }
+    if (handler->owner != nil && client != nullptr && windowInfo != nullptr) {
+        CEFBridge * _Nullable (^createPopup)(NSURL * _Nullable, CGSize) = handler->owner.onCreatePopup;
+        if (createPopup != nil) {
+            NSString *urlString = StringFromCEFString(targetURL);
+            NSURL *url = urlString.length > 0 ? [NSURL URLWithString:urlString] : nil;
+            CGSize suggestedSize = CGSizeMake(
+                (popupFeatures != nullptr && popupFeatures->widthSet) ? popupFeatures->width : 0,
+                (popupFeatures != nullptr && popupFeatures->heightSet) ? popupFeatures->height : 0
+            );
+            CEFBridge *popupBridge = createPopup(url, suggestedSize);
+            if (popupBridge != nil) {
+                NSView *parentView = [popupBridge cefBridgeParentView];
+                cef_client_t *popupClient = [popupBridge cefBridgeCopyRetainedClientHandle];
+                if (parentView != nil && popupClient != nullptr) {
+                    NSRect bounds = parentView.bounds;
+                    windowInfo->parent_view = (__bridge void *)parentView;
+                    windowInfo->bounds.x = 0;
+                    windowInfo->bounds.y = 0;
+                    windowInfo->bounds.width = (int)NSWidth(bounds);
+                    windowInfo->bounds.height = (int)NSHeight(bounds);
+                    windowInfo->hidden = 0;
+                    if (*client != nullptr) (*client)->base.release(&(*client)->base);
+                    *client = popupClient;
+                    if (browser != nullptr) browser->base.release(&browser->base);
+                    if (frame != nullptr) frame->base.release(&frame->base);
+                    return 0;
+                }
+                if (popupClient != nullptr) popupClient->base.release(&popupClient->base);
+            }
+        }
     }
     // CEF owns the real browsing context. A window without a tab owner must
     // never deliver its navigation and lifecycle callbacks into the opener.
@@ -667,7 +698,7 @@ void CEFBridgeNullifyClientOwner(BridgeClient *client) {
     if (client->jsDialog != nullptr) { CEFBridgeNullifyJSDialogHandler(client->jsDialog); }
     if (client->download != nullptr) { CEFBridgeNullifyDownloadHandler(client->download); }
     if (client->request  != nullptr) { CEFBridgeNullifyRequestHandler(client->request); }
-    client->permission->owner = nil;
+    if (client->permission != nullptr) { client->permission->owner = nil; }
 }
 
 void CEFBridgeReleaseClient(BridgeClient *client) {

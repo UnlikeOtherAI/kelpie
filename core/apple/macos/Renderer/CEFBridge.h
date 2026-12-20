@@ -38,6 +38,13 @@ typedef void (^CEFBridgeMicrophoneHandler)(
                    initiallyHidden:(BOOL)initiallyHidden
                          partition:(nullable NSString *)partition;
 
+/// Create a bridge ready to adopt a CEF-created pop-up browser inside `parentView`.
+/// Does not call `cef_browser_host_create_browser_sync`; CEF attaches the browser
+/// via `OnBeforePopup` and `OnAfterCreated`.
+- (instancetype)initForPopupWithParentView:(NSView *)parentView
+                                       url:(nullable NSURL *)url
+                                identifier:(NSString *)identifier;
+
 /// Trigger a file download through this browser's session/partition.
 - (void)startDownload:(NSString *)url;
 
@@ -124,6 +131,11 @@ typedef void (^CEFBridgeMicrophoneHandler)(
 /// Called synchronously on the CEF UI thread (main thread) when a TLS certificate fails verification.
 /// Return YES to trust and continue the request, or NO to cancel and present Kelpie's warning.
 @property (nonatomic, copy, nullable) BOOL (^onCertificateError)(NSDictionary *info);
+/// Called synchronously on the CEF UI thread (main thread) when a page opens a pop-up window.
+/// Return a popup `CEFBridge` to host the browser in a Kelpie-managed window, or nil to fall back.
+@property (nonatomic, copy, nullable) CEFBridge * _Nullable (^onCreatePopup)(NSURL * _Nullable targetURL, CGSize suggestedSize);
+/// Called on the main thread when CEF closes the browser (for example via `window.close()`).
+@property (nonatomic, copy, nullable) void (^onBrowserClose)(void);
 
 @end
 
