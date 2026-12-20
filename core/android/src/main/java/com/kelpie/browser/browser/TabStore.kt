@@ -22,7 +22,9 @@ class TabStore(
     internal val externalApps = context.kelpieActivity()?.let(::ExternalAppPrompt)
     internal val popupPresenter =
         context.kelpieActivity()?.let { activity ->
-            WebPopupPresenter(activity, externalApps) { partition, result -> openPageTab(partition, result) }
+            WebPopupPresenter(activity, externalApps, handlerContext) { partition, result ->
+                openPageTab(partition, result)
+            }
         }
     internal val fileChooser = (context.kelpieActivity() as? ComponentActivity)?.let(::WebFileChooser)
     internal val microphonePermission =
@@ -59,6 +61,22 @@ class TabStore(
 
     val activeTab: BrowserTab?
         get() = _tabs.value.firstOrNull { it.id == _activeTabId.value }
+
+    fun findControllableTab(id: String): BrowserTab? = _tabs.value.firstOrNull { it.id == id } ?: popupPresenter?.findById(id)?.tab
+
+    fun findControllableTabByWebView(view: WebView): BrowserTab? = _tabs.value.firstOrNull { it.webView === view } ?: popupPresenter?.findByWebView(view)?.tab
+
+    fun allControllableTabs(): List<BrowserTab> = _tabs.value + popupEntries().map { it.tab }
+
+    fun allControllableTabIds(): Set<String> = allControllableTabs().mapTo(mutableSetOf()) { it.id }
+
+    fun popupEntries(): List<PopupTabEntry> = popupPresenter?.entries().orEmpty()
+
+    fun focusPopup(id: String): Boolean = popupPresenter?.focus(id) == true
+
+    fun closePopup(id: String): Boolean = popupPresenter?.close(id) == true
+
+    fun closePopupsInPartition(partition: String): Int = popupPresenter?.closeInPartition(partition) ?: 0
 
     init {
         val session = SessionStore.load(context)
@@ -199,6 +217,7 @@ class TabStore(
         _tabs.value = emptyList()
         _activeTabId.value = null
         snapshot.forEach { destroyTab(it) }
+        popupPresenter?.closeAll()
         fileChooser?.close()
         microphonePermission?.close()
     }
@@ -265,6 +284,6 @@ class TabStore(
     companion object {
         private const val PREFS_NAME = "kelpie_prefs"
         private const val KEY_HIDE_WELCOME = "hide_welcome_card"
-        private const val JS_BRIDGE_NAME = "KelpieBridge"
+        internal const val JS_BRIDGE_NAME = "KelpieBridge"
     }
 }

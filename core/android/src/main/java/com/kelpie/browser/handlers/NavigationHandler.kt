@@ -32,11 +32,7 @@ class NavigationHandler(
         }
         val wv = ctx.webView ?: return errorResponse("NO_WEBVIEW", "No WebView")
         val diagnostics = ctx.diagnosticsFor(wv)
-        val owningTab =
-            ctx.tabStore
-                ?.tabs
-                ?.value
-                ?.firstOrNull { it.webView === wv }
+        val owningTab = ctx.tabStore?.findControllableTabByWebView(wv)
         // A same-URL reload must replace the document before a subsequent snapshot can be trusted.
         val marker = "__kelpie_navigation_${UUID.randomUUID().toString().replace("-", "")}"
         val previousUrl = ctx.evaluateJSReturningJSON("(window['$marker'] = true, {url: location.href})")["url"] as? String

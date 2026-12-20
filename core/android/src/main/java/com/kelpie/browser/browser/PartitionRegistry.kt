@@ -141,13 +141,15 @@ object PartitionRegistry {
             tabs.tabs.value
                 .filter { it.partition == id }
                 .map { it.id }
+        val popupsClosed = tabs.closePopupsInPartition(id)
         closing.forEach(tabs::closeTab)
+        val totalClosed = closing.size + popupsClosed
         CertificateTrustStore.clearPartition(id)
         return if (purge(profile)) {
-            successResponse(mapOf("deleted" to id, "existed" to true, "tabsClosed" to closing.size))
+            successResponse(mapOf("deleted" to id, "existed" to true, "tabsClosed" to totalClosed))
         } else {
             errorResponse("PARTITION_IN_USE", "WebView retains this profile until restart; pending deletion is listed as orphan:$profile") +
-                mapOf("tabsClosed" to closing.size, "existed" to true)
+                mapOf("tabsClosed" to totalClosed, "existed" to true)
         }
     }
 

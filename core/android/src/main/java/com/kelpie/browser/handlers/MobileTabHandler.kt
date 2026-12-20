@@ -1,6 +1,8 @@
 package com.kelpie.browser.handlers
 
+import com.kelpie.browser.browser.BrowserTab
 import com.kelpie.browser.browser.PartitionRegistry
+import com.kelpie.browser.browser.PopupTabEntry
 import com.kelpie.browser.network.Router
 import com.kelpie.browser.network.errorResponse
 import com.kelpie.browser.network.successResponse
@@ -19,10 +21,7 @@ class MobileTabHandler(
                 mapOf(
                     "partitions" to
                         PartitionRegistry.listing(
-                            ctx.tabStore
-                                ?.tabs
-                                ?.value
-                                .orEmpty(),
+                            ctx.tabStore?.allControllableTabs().orEmpty(),
                         ),
                 ),
             )
@@ -59,7 +58,10 @@ class MobileTabHandler(
         val tabs =
             tabStore.tabs.value.map { tab ->
                 tabInfo(tab = tab, activeTabId = tabStore.activeTabId.value)
-            }
+            } +
+                tabStore.popupEntries().map { entry ->
+                    popupTabInfo(entry)
+                }
         return successResponse(
             mapOf(
                 "windowId" to "main",
@@ -104,14 +106,26 @@ class MobileTabHandler(
         val tabId =
             parseTabId(body)
                 ?: return errorResponse("MISSING_PARAM", "tabId (UUID string) is required")
-        val tab =
-            tabStore.tabs.value.firstOrNull { it.id == tabId }
+        val tab = tabStore.tabs.value.firstOrNull { it.id == tabId }
+        if (tab != null) {
+            tabStore.selectTab(tabId)
+            return successResponse(
+                mapOf(
+                    "tab" to tabInfo(tab = tab, activeTabId = tabStore.activeTabId.value),
+                    "windowId" to "main",
+                ),
+            )
+        }
+        val popup =
+            tabStore.popupEntries().firstOrNull { it.tab.id == tabId }
                 ?: return errorResponse("TAB_NOT_FOUND", "No tab with id $tabId")
-        tabStore.selectTab(tabId)
+        if (!tabStore.focusPopup(tabId)) {
+            return errorResponse("TAB_NOT_FOUND", "No tab with id $tabId")
+        }
         return successResponse(
             mapOf(
-                "tab" to tabInfo(tab = tab, activeTabId = tabStore.activeTabId.value),
-                "windowId" to "main",
+                "tab" to popupTabInfo(popup),
+                "windowId" to popup.windowId,
             ),
         )
     }
@@ -121,6 +135,19 @@ class MobileTabHandler(
         val tabId =
             parseTabId(body)
                 ?: return errorResponse("MISSING_PARAM", "tabId (UUID string) is required")
+        val popup = tabStore.popupEntries().firstOrNull { it.tab.id == tabId }
+        if (popup != null) {
+            if (!tabStore.closePopup(tabId)) {
+                return errorResponse("TAB_NOT_FOUND", "No tab with id $tabId")
+            }
+            return successResponse(
+                mapOf(
+                    "closed" to tabId,
+                    "tabCount" to tabStore.tabs.value.size,
+                    "windowId" to popup.windowId,
+                ),
+            )
+        }
         val exists = tabStore.tabs.value.any { it.id == tabId }
         if (!exists) {
             return errorResponse("TAB_NOT_FOUND", "No tab with id $tabId")
@@ -138,22 +165,63 @@ class MobileTabHandler(
     private fun parseTabId(body: Map<String, Any?>): String? = body["tabId"] as? String ?: body["id"] as? String
 
     private fun tabInfo(
-        tab: com.kelpie.browser.browser.BrowserTab,
+        tab: BrowserTab,
         activeTabId: String?,
     ): Map<String, Any?> =
-        mapOf(
-            "id" to tab.id,
-            "windowId" to "main",
-            "url" to tab.currentUrl,
-            "title" to tab.pageTitle,
-            "active" to (tab.id == activeTabId),
-            "isLoading" to tab.isLoading,
-        ) +
+        formatTabInfo(
+            id = tab.id,
+            windowId = "main",
+            url = tab.currentUrl,
+            title = tab.pageTitle,
+            active = tab.id == activeTabId,
+            isLoading = tab.isLoading,
+            name = tab.name,
+            partition = tab.partition,
+        )
+
+    private fun popupTabInfo(entry: PopupTabEntry): Map<String, Any?> =
+        formatTabInfo(
+            id = entry.tab.id,
+            windowId = entry.windowId,
+            url = entry.tab.currentUrl,
+            title = entry.tab.pageTitle,
+            active = false,
+            isLoading = entry.tab.isLoading,
+            name = entry.tab.name,
+            partition = entry.tab.partition,
+            isPopup = true,
+            openerTabId = entry.openerTabId,
+        )
+
+    companion object {
+        internal fun formatTabInfo(
+            id: String,
+            windowId: String,
+            url: String,
+            title: String,
+            active: Boolean,
+            isLoading: Boolean,
+            name: String? = null,
+            partition: String? = null,
+            isPopup: Boolean = false,
+            openerTabId: String? = null,
+        ): Map<String, Any?> =
             buildMap {
-                tab.name?.let { put("name", it) }
-                tab.partition?.let {
+                put("id", id)
+                put("windowId", windowId)
+                put("url", url)
+                put("title", title)
+                put("active", active)
+                put("isLoading", isLoading)
+                if (isPopup) {
+                    put("isPopup", true)
+                    openerTabId?.let { put("openerTabId", it) }
+                }
+                name?.let { put("name", it) }
+                partition?.let {
                     put("partition", it)
                     put("persistent", true)
                 }
             }
+    }
 }

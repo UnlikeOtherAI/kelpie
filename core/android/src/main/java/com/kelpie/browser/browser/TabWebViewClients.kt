@@ -215,7 +215,7 @@ private fun tabWebChromeClient(
         ): Boolean =
             isActive() &&
                 if (isDialog) {
-                    tabStore.popupPresenter?.open(view, tab.partition, resultMsg) == true
+                    tabStore.popupPresenter?.open(view, tab.id, tab.partition, resultMsg) == true
                 } else {
                     tabStore.openPageTab(tab.partition, resultMsg)
                 }
