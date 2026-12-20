@@ -93,6 +93,7 @@ void CEFBridgeInvalidateCookieObserver(cef_browser_t *browser);
 - (void)cefBridgeUpdateMainFrameHTTPStatusCode:(NSInteger)statusCode;
 - (void)cefBridgeUpdateCurrentTitle:(NSString *)title;
 - (void)cefBridgeUpdateLoadingProgress:(double)progress;
+- (void)cefBridgeUpdateMediaAccessActive:(BOOL)active;
 - (void)cefBridgeDidFailLoadWithErrorCode:(NSInteger)errorCode
                                 errorText:(NSString *)errorText
                                 failedURL:(NSString *)failedURL;

@@ -39,6 +39,7 @@ final class TabStore: ObservableObject {
     var memoryPressureSource: DispatchSourceMemoryPressure?
     var appHideObserver: NSObjectProtocol?
     var windowMiniaturizeObserver: NSObjectProtocol?
+    var mediaProbeTabIDs: Set<UUID> = []
     private let partitionsRegistry = PartitionRegistry.shared
     /// The browser store that receives tabs this store's pages open. A pop-up's
     /// isolated store hands them to its root browser window, so closing the

@@ -46,7 +46,8 @@ static void FinishEval(CEFBridge *owner, NSString *identifier, NSString *result,
     if (self.onConsoleMessage != nil) {
         NSString *boundedMessage = message ?: @"";
         if (boundedMessage.length > 8192) {
-            boundedMessage = [boundedMessage substringToIndex:8192];
+            NSRange seq = [boundedMessage rangeOfComposedCharacterSequenceAtIndex:8192];
+            boundedMessage = [boundedMessage substringToIndex:seq.location];
         }
         NSDictionary *payload = @{
             @"text": boundedMessage,

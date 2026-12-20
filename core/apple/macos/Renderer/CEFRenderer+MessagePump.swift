@@ -70,5 +70,52 @@ extension CEFRenderer {
             Self.scheduleMessagePumpWork(delayMs: 33)
         }
     }
+
+    var hasActiveMediaAccess: Bool {
+        bridge?.hasActiveMediaAccess() ?? false
+    }
+
+    private static let mediaPlaybackProbeJS = """
+    (() => {
+      if (navigator.mediaSession && navigator.mediaSession.playbackState === 'playing') return true;
+      const hasPlaying = (root) => {
+        if (!root || !root.querySelectorAll) return false;
+        const media = root.querySelectorAll('audio,video');
+        for (let i = 0; i < media.length; i++) {
+          const el = media[i];
+          if (!el.paused && !el.ended && el.readyState > 1) return true;
+        }
+        const nodes = root.querySelectorAll('*');
+        const limit = Math.min(nodes.length, 2000);
+        for (let i = 0; i < limit; i++) {
+          if (nodes[i].shadowRoot && hasPlaying(nodes[i].shadowRoot)) return true;
+        }
+        return false;
+      };
+      if (hasPlaying(document)) return true;
+      try {
+        const frames = document.querySelectorAll('iframe');
+        for (let i = 0; i < frames.length; i++) {
+          try { if (frames[i].contentDocument && hasPlaying(frames[i].contentDocument)) return true; } catch (_) {}
+        }
+      } catch (_) {}
+      return false;
+    })()
+    """
+
+    /// Fail-closed check for active audio/video playback or mic/camera capture
+    /// before hibernating a background Chromium tab.
+    func isMediaPlaying() async -> Bool {
+        if hasActiveMediaAccess { return true }
+        guard bridge != nil else { return false }
+        do {
+            let result = try await evaluateBrowserControlJS(Self.mediaPlaybackProbeJS)
+            if let flag = result as? Bool { return flag }
+            if let number = result as? NSNumber { return number.boolValue }
+            return true
+        } catch {
+            return true
+        }
+    }
 }
 #endif

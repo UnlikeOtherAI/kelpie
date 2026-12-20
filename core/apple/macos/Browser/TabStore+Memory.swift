@@ -65,6 +65,7 @@ extension TabStore {
             NotificationCenter.default.removeObserver(observer)
             windowMiniaturizeObserver = nil
         }
+        mediaProbeTabIDs.removeAll()
     }
 
     private func handleWindowHiddenMemoryTrim() {
@@ -101,26 +102,55 @@ extension TabStore {
         }
     }
 
-    private func discardIfEligible(_ tab: Tab) {
-        guard tab.id != activeTabID, !tab.isLoading, tab.certificateWarning == nil else { return }
-        guard popups[tab.id]?.isEmpty != false else { return }
-        guard !NessieConnection.shared.isTabPinned(tab.id.uuidString) else { return }
-        if tab.webkitRenderer?.dialogState.current != nil { return }
+    private func canDiscardBase(_ tab: Tab) -> Bool {
+        guard !isClosed, tab.id != activeTabID, !tab.isLoading, tab.certificateWarning == nil else { return false }
+        guard popups[tab.id]?.isEmpty != false else { return false }
+        guard !NessieConnection.shared.isTabPinned(tab.id.uuidString) else { return false }
+        if tab.webkitRenderer?.dialogState.current != nil { return false }
         #if !KELPIE_WEBKIT_ONLY
-        if tab.chromiumRenderer?.dialogState.current != nil { return }
+        if tab.chromiumRenderer?.dialogState.current != nil { return false }
+        if tab.chromiumRenderer?.hasActiveMediaAccess == true { return false }
         #endif
+        return true
+    }
+
+    private func discardIfEligible(_ tab: Tab) {
+        guard canDiscardBase(tab) else { return }
         // Never discard a background tab that is actively playing audio or video.
         if let webView = tab.webkitRenderer?.webView {
             webView.requestMediaPlaybackState { [weak self, weak tab] state in
                 Task { @MainActor in
-                    guard let self, let tab, state != .playing else { return }
-                    guard tab.id != self.activeTabID, !tab.isLoading, tab.certificateWarning == nil else { return }
-                    guard !NessieConnection.shared.isTabPinned(tab.id.uuidString) else { return }
+                    guard let self, let tab else { return }
+                    if state == .playing {
+                        tab.lastActiveAt = Date()
+                        return
+                    }
+                    guard self.canDiscardBase(tab) else { return }
                     tab.discardRenderers()
                 }
             }
             return
         }
+        #if !KELPIE_WEBKIT_ONLY
+        if let chromium = tab.chromiumRenderer {
+            guard !mediaProbeTabIDs.contains(tab.id) else { return }
+            mediaProbeTabIDs.insert(tab.id)
+            let tabID = tab.id
+            Task { @MainActor [weak self, weak tab, weak chromium] in
+                guard let self else { return }
+                defer { self.mediaProbeTabIDs.remove(tabID) }
+                guard let tab, let chromium, tab.chromiumRenderer === chromium else { return }
+                let playing = await chromium.isMediaPlaying()
+                if playing {
+                    tab.lastActiveAt = Date()
+                    return
+                }
+                guard self.canDiscardBase(tab), tab.chromiumRenderer === chromium else { return }
+                tab.discardRenderers()
+            }
+            return
+        }
+        #endif
         tab.discardRenderers()
     }
 }

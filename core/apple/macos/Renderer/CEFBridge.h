@@ -78,6 +78,9 @@ typedef void (^CEFBridgeMicrophoneHandler)(
 /// Whether the browser can go forward.
 - (BOOL)canGoForward;
 
+/// Whether the page currently holds active camera or microphone media access.
+- (BOOL)hasActiveMediaAccess;
+
 /// Evaluate JavaScript and return the result via callback.
 /// The callback receives the result as a JSON string, or nil on error.
 /// Internal fixed browser control only; executes in a private Chromium world.

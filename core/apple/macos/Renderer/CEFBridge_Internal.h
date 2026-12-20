@@ -35,6 +35,7 @@ NS_ASSUME_NONNULL_BEGIN
     void (^_cancelMicrophoneRequest)(void);
     /// The current document already asked to open an app without a gesture.
     BOOL _appLinkAsked;
+    BOOL _mediaAccessActive;
 }
 
 /// Returns the live browser handle, preferring `_createdBrowser` over `_callbackBrowser`.

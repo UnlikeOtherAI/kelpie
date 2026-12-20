@@ -529,6 +529,15 @@ static void OnLoadingProgressChange(cef_display_handler_t *self, cef_browser_t *
     ReleaseBrowser(browser);
 }
 
+static void OnMediaAccessChange(cef_display_handler_t *self,
+                                cef_browser_t *browser,
+                                int hasVideoAccess,
+                                int hasAudioAccess) {
+    [StructFromBase<DisplayHandler>(&self->base, offsetof(DisplayHandler, handler))->owner
+        cefBridgeUpdateMediaAccessActive:(hasVideoAccess != 0 || hasAudioAccess != 0)];
+    ReleaseBrowser(browser);
+}
+
 static void LogFrameEvent(const char *event, cef_browser_t *browser, cef_frame_t *frame, int reattached) {
 #if DEBUG
     @autoreleasepool {
@@ -660,6 +669,7 @@ BridgeClient *CEFBridgeCreateClient(CEFBridge *owner) {
     client->display->handler.on_address_change = OnAddressChange;
     client->display->handler.on_title_change = OnTitleChange;
     client->display->handler.on_loading_progress_change = OnLoadingProgressChange;
+    client->display->handler.on_media_access_change = OnMediaAccessChange;
     client->display->handler.on_console_message = OnConsoleMessage;
 
     client->load = CreateHandler<LoadHandler>(owner);

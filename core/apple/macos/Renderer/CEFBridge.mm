@@ -1,6 +1,7 @@
 #import "CEFBridge_Internal.h"
 
 #import <Foundation/Foundation.h>
+#include <atomic>
 
 static NSString *const kCEFBridgeErrorDomain = @"com.kelpie.browser.cef";
 static NSString *const kEvalConsolePrefix = @"__kelpie_eval__:";
@@ -149,10 +150,17 @@ static const NSTimeInterval kEvalTimeoutSeconds = 30.0;
 - (void)purgeMemory {
     cef_browser_host_t *host = CEFBridgeCopyBrowserHost([self activeBrowser]);
     if (host == nullptr) { return; }
-    if (host->execute_dev_tools_method != nullptr) {
-        cef_string_t method = CEFBridgeStringCreate(@"Memory.forciblyPurgeJavaScriptMemory");
-        host->execute_dev_tools_method(host, 0, &method, nullptr);
-        CEFBridgeStringClear(&method);
+    if (host->send_dev_tools_message != nullptr) {
+        // Use a disjoint high message ID so GC replies never collide with cookie/screenshot
+        // observers (which count from 1), and use HeapProfiler.collectGarbage rather than
+        // Memory.forciblyPurgeJavaScriptMemory (which detaches Blink's WindowProxy).
+        static std::atomic<int> sGCMessageID{0x40000000};
+        const int msgID = sGCMessageID.fetch_add(1, std::memory_order_relaxed);
+        NSString *payload = [NSString stringWithFormat:@"{\"id\":%d,\"method\":\"HeapProfiler.collectGarbage\"}", msgID];
+        NSData *data = [payload dataUsingEncoding:NSUTF8StringEncoding];
+        if (data != nil) {
+            host->send_dev_tools_message(host, data.bytes, data.length);
+        }
     }
     host->base.release(&host->base);
 }
@@ -377,6 +385,7 @@ static const NSTimeInterval kEvalTimeoutSeconds = 30.0;
         return;
     }
     @synchronized (self) {
+        _mediaAccessActive = NO;
         if (_callbackBrowser != nullptr) {
             _callbackBrowser->base.release(&_callbackBrowser->base);
         }
@@ -407,6 +416,7 @@ static const NSTimeInterval kEvalTimeoutSeconds = 30.0;
                    code:5
                userInfo:@{NSLocalizedDescriptionKey: @"CEF browser closed before evaluation completed"}]];
     @synchronized (self) {
+        _mediaAccessActive = NO;
         if (_callbackBrowser != nullptr) {
             CEFBridgeInvalidateScreenshotCapture(_callbackBrowser);
             CEFBridgeInvalidateCookieObserver(_callbackBrowser);
