@@ -185,16 +185,18 @@ class HttpURLConnectionTransport(
         const val BUFFER_SIZE = 8 * 1024
         const val MAX_ERROR_BYTES = 16 * 1024
 
-        /** Bounded daemon worker pool for blocking HTTP exchanges. */
+        /** Bounded daemon worker pool for blocking HTTP exchanges; idle workers expire after 30s. */
         val WORKERS: ExecutorService =
             ThreadPoolExecutor(
-                0,
+                6,
                 6,
                 30L,
                 TimeUnit.SECONDS,
                 LinkedBlockingQueue(),
             ) { runnable ->
                 Thread(runnable, "kelpie-openai-http").apply { isDaemon = true }
+            }.apply {
+                allowCoreThreadTimeOut(true)
             }
     }
 }

@@ -45,15 +45,30 @@ data class TrafficEntry(
             }
 }
 
+private const val MAX_TRAFFIC_BODY_BYTES = 16 * 1024
+
+internal fun boundTrafficBodyUtf8(
+    body: String?,
+    maxBytes: Int = MAX_TRAFFIC_BODY_BYTES,
+): String? {
+    if (body.isNullOrEmpty()) return null
+    val utf8 = body.toByteArray(Charsets.UTF_8)
+    if (utf8.size <= maxBytes) return body
+    var end = maxBytes
+    while (end > 0 && (utf8[end].toInt() and 0xC0) == 0x80) {
+        end--
+    }
+    return String(utf8, 0, end, Charsets.UTF_8)
+}
+
 object NetworkTrafficStore {
     private const val PREFS_NAME = "kelpie_network_traffic"
     private const val DATA_KEY = "data"
-    private const val MAX_BODY_BYTES = 16 * 1024
     private const val MEMORY_TRIM_KEEP_RECENT_BODIES = 100
 
     private lateinit var prefs: SharedPreferences
     private lateinit var persistence: NetworkTrafficPersistence
-    private val nativeHandle = NativeCore.networkTrafficStoreCreate()
+    private val nativeHandle: Long by lazy { NativeCore.networkTrafficStoreCreate() }
     private val lock = Any()
     private val _entries = MutableStateFlow<List<TrafficEntry>>(emptyList())
     val entries: StateFlow<List<TrafficEntry>> = _entries.asStateFlow()
@@ -151,16 +166,7 @@ object NetworkTrafficStore {
             size = entry.size.coerceAtLeast(0),
         )
 
-    internal fun boundedBody(body: String?): String? {
-        if (body.isNullOrEmpty()) return null
-        val utf8 = body.toByteArray(Charsets.UTF_8)
-        if (utf8.size <= MAX_BODY_BYTES) return body
-        var end = MAX_BODY_BYTES
-        while (end > 0 && (utf8[end].toInt() and 0xC0) == 0x80) {
-            end--
-        }
-        return String(utf8, 0, end, Charsets.UTF_8)
-    }
+    internal fun boundedBody(body: String?): String? = boundTrafficBodyUtf8(body)
 
     fun appendDocumentNavigation(
         url: String,

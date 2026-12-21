@@ -29,9 +29,8 @@ class BrowserDiagnostics {
     @Synchronized
     fun clearConsole(): Int = console.size.also { console.clear() }
 
-    @Synchronized
     fun recordNetwork(event: JSONObject) {
-        network.addLast(
+        recordNetworkEntry(
             mapOf(
                 "type" to event.optString("type"),
                 "url" to event.optString("url"),
@@ -44,6 +43,11 @@ class BrowserDiagnostics {
                 "failure" to if (event.isNull("failure")) null else event.optString("failure"),
             ),
         )
+    }
+
+    @Synchronized
+    internal fun recordNetworkEntry(entry: Map<String, Any?>) {
+        network.addLast(entry)
         if (network.size > MAX_NETWORK_ENTRIES) network.removeFirst()
     }
 
