@@ -26,13 +26,12 @@ struct BrowserChromeButton: View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 19, weight: .regular))
-                .foregroundStyle(.tint)
+                .foregroundStyle(enabled ? Color.accentColor : Color.secondary)
                 .frame(width: 44, height: 44)
                 .modifier(BrowserGlass())
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .opacity(enabled ? 1 : 0.35)
         .disabled(!enabled)
         .accessibilityLabel(label)
         .accessibilityIdentifier(identifier)

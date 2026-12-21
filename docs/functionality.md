@@ -604,6 +604,8 @@ On iOS, Android, macOS, and Linux, the current tab set is also persisted automat
 
 On iOS and Android, the bottom address toolbar expands to 62 points/dp and
 collapses to a 34-point/dp domain lane during deliberate finger scrolling.
+On narrow screens, Back, Forward and More sit farther from the screen edges.
+Back and Forward stay visible when no history is available in their direction.
 Programmatic scrolling leaves its geometry unchanged. Tablets keep a persistent
 top tab strip with a left-side plus button, neutral grey inactive tabs, and a
 page-coloured selected tab. Every tab can close, including the final tab, which
@@ -808,6 +810,8 @@ transition as Mac; inactive tabs and the strip remain neutral grey.
 On iPhone, iPad and macOS WebKit, the area revealed when a page bounces past
 its edge uses the sampled page colour. Pulling a dark header down keeps the
 space above it dark until the page settles back into place.
+On iPhone and iPad, reaching the top of the page refreshes that colour even
+when the page jumps there without a scrolling gesture.
 iPhone opens a two-column tab overview by dragging upward on the bottom address
 bar, or selecting Tabs in More. Tap a preview to switch; swipe a card sideways
 or use its close button to close it. Closing the last tab creates a start tab.

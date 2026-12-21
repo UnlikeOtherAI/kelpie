@@ -12,6 +12,9 @@ import WebKit
 final class BrowserChromeSampler {
     private weak var webView: WKWebView?
     private var loadingObservation: NSKeyValueObservation?
+    #if os(iOS)
+    private var scrollObservation: NSKeyValueObservation?
+    #endif
     private var pending: Task<Void, Never>?
     private var settledSample: Task<Void, Never>?
     private var generation = 0
@@ -45,6 +48,9 @@ final class BrowserChromeSampler {
                     if !webView.isLoading { self.requestSample() }
                 }
             }
+            #if os(iOS)
+            observeTopEdge(of: webView?.scrollView)
+            #endif
             if webView != nil { requestSample() }
         } else if currentURL != webView?.url {
             generation += 1
@@ -52,6 +58,21 @@ final class BrowserChromeSampler {
             requestSample()
         }
     }
+
+    #if os(iOS)
+    private func observeTopEdge(of scrollView: UIScrollView?) {
+        scrollObservation = scrollView?.observe(\.contentOffset, options: [.old, .new]) { [weak self] scrollView, change in
+            guard let from = change.oldValue?.y, let to = change.newValue?.y, to < from else { return }
+            MainActor.assumeIsolated {
+                let top = -scrollView.adjustedContentInset.top
+                // Jumps to the top and direct pulls can bypass the bottom bar's scroll-direction callback.
+                if (from > top && to <= top) || (from == top && to < top) {
+                    self?.sampleAfterScroll()
+                }
+            }
+        }
+    }
+    #endif
 
     /// A final sample catches sticky-header CSS transitions after the last wheel event.
     /// This is bounded to one trailing capture, never an idle timer.

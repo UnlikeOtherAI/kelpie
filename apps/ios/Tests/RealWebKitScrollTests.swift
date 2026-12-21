@@ -37,19 +37,26 @@ final class RealWebKitScrollTests: XCTestCase {
         await fulfillment(of: [initial], timeout: 5)
         assertBounceBackground(webView, matches: navy)
 
-        // Hold open a gap wider than the sampled strip. The next capture must see the new header.
-        webView.scrollView.contentInset.top = 80
-        webView.scrollView.contentOffset.y = -80
-        _ = try await webView.evaluateJavaScript("document.querySelector('header').style.background = '#205040'")
-        let refreshed = expectation(description: "Sampled the header beyond the exposed gap")
-        let green = ChromeRGB(red: 32 / 255, green: 80 / 255, blue: 64 / 255)
+        _ = try await webView.evaluateJavaScript("window.scrollTo(0, 200)")
+        let scrolled = expectation(description: "Sampled the white body while scrolled past the header")
         sampler.update(webView: webView) { sample in
-            guard let sample, sample.distance(to: green) < 0.02 else { return }
-            refreshed.fulfill()
+            guard let sample, sample.distance(to: .white) < 0.02 else { return }
+            scrolled.fulfill()
         }
         sampler.requestSample()
+        await fulfillment(of: [scrolled], timeout: 5)
+        assertBounceBackground(webView, matches: .white)
+
+        // Returning to the top must restore the header colour without a manual sample.
+        let refreshed = expectation(description: "Restored the header colour beyond the exposed gap")
+        sampler.update(webView: webView) { sample in
+            guard let sample, sample.distance(to: navy) < 0.02 else { return }
+            refreshed.fulfill()
+        }
+        webView.scrollView.contentInset.top = 80
+        webView.scrollView.contentOffset.y = -80
         await fulfillment(of: [refreshed], timeout: 5)
-        assertBounceBackground(webView, matches: green)
+        assertBounceBackground(webView, matches: navy)
 
         sampler.update(webView: nil) { _ in }
         assertBounceBackground(webView, matches: .white)
