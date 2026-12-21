@@ -2,7 +2,6 @@ package com.kelpie.browser.browser
 
 import com.kelpie.browser.handlers.ConsoleHandler
 import com.kelpie.browser.handlers.WebSocketHandler
-import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -12,12 +11,12 @@ class MemoryEfficiencyTest {
     fun boundedBodyPreservesUtf8Boundaries() {
         val prefix = "a".repeat(16_383)
         val euro = "$prefix\u20ACtail"
-        val euroResult = NetworkTrafficStore.boundedBody(euro)
+        val euroResult = boundTrafficBodyUtf8(euro)
         assertEquals(prefix, euroResult)
         assertTrue(euroResult!!.toByteArray(Charsets.UTF_8).size <= 16_384)
 
         val emoji = "${"b".repeat(16_382)}\uD83D\uDE80tail"
-        val emojiResult = NetworkTrafficStore.boundedBody(emoji)
+        val emojiResult = boundTrafficBodyUtf8(emoji)
         assertEquals("b".repeat(16_382), emojiResult)
         assertTrue(emojiResult!!.toByteArray(Charsets.UTF_8).size <= 16_384)
     }
@@ -31,7 +30,7 @@ class MemoryEfficiencyTest {
         assertEquals(1000, diagnostics.snapshotConsole().size)
 
         for (i in 0 until 700) {
-            diagnostics.recordNetwork(JSONObject(mapOf("type" to "fetch", "url" to "https://fixture.invalid/$i")))
+            diagnostics.recordNetworkEntry(mapOf("type" to "fetch", "url" to "https://fixture.invalid/$i"))
         }
         assertEquals(500, diagnostics.snapshotNetwork().size)
 
@@ -46,12 +45,19 @@ class MemoryEfficiencyTest {
 
     @Test
     fun jsBridgesIncludeStreamingAndBufferCaps() {
-        assertTrue(JsBridge.BRIDGE_SCRIPT.contains("shouldCaptureBody"))
-        assertTrue(JsBridge.BRIDGE_SCRIPT.contains("readBoundedText"))
-        assertTrue(JsBridge.BRIDGE_SCRIPT.contains("self._mltv = null"))
+        assertTrue(JsBridge.NETWORK_BRIDGE_SCRIPT.contains("shouldCaptureBody"))
+        assertTrue(JsBridge.NETWORK_BRIDGE_SCRIPT.contains("readBoundedText"))
+        assertTrue(JsBridge.NETWORK_BRIDGE_SCRIPT.contains("self._mltv = null"))
         assertTrue(ConsoleHandler.BRIDGE_SCRIPT.contains("MAX_TEXT = 8192"))
         assertTrue(ConsoleHandler.BRIDGE_SCRIPT.contains("MAX_STACK = 4096"))
         assertTrue(WebSocketHandler.BRIDGE_SCRIPT.contains("MAX_CONNECTIONS = 40"))
         assertTrue(WebSocketHandler.BRIDGE_SCRIPT.contains("CLOSED_MESSAGE_KEEP = 10"))
+    }
+
+    @Test
+    fun agentLeaseProtectionConstantsMatchDesktopWindow() {
+        assertEquals(300_000L, TabMemoryManager.AGENT_ACTIVITY_PROTECTION_MS)
+        assertEquals(12_000L, TabMemoryManager.EXCESS_BACKGROUND_DISCARD_DELAY_MS)
+        assertEquals(25_000L, TabMemoryManager.DEEP_IDLE_DISCARD_DELAY_MS)
     }
 }

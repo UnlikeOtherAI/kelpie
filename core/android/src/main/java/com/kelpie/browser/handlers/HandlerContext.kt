@@ -2,6 +2,7 @@ package com.kelpie.browser.handlers
 
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.webkit.WebView
 import com.kelpie.browser.browser.BrowserDiagnostics
 import com.kelpie.browser.browser.DialogState
@@ -50,7 +51,42 @@ class HandlerContext(
     suspend fun <T> withBrowserTarget(
         view: WebView,
         block: suspend () -> T,
-    ): T = withContext(operationWebView.asContextElement(view)) { block() }
+    ): T {
+        markAgentActivityFor(view)
+        return withContext(operationWebView.asContextElement(view)) { block() }
+    }
+
+    private fun markAgentActivityFor(view: WebView) {
+        val store = tabStore ?: return
+        val tab = store.tabs.value.firstOrNull { it.liveWebView === view } ?: return
+        tab.markAgentActivity()
+        if (tab.id != store.activeTabId.value) {
+            mainHandler.post {
+                if (tab.liveWebView === view && tab.id != store.activeTabId.value) {
+                    view.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
+                    view.onResume()
+                }
+            }
+        }
+    }
+
+    private suspend fun waitForRestoredDocumentIfNeeded(
+        view: WebView,
+        guard: (() -> Boolean)?,
+    ) {
+        val tab = tabStore?.tabs?.value?.firstOrNull { it.liveWebView === view } ?: return
+        if (!tab.isRestoringFromDormancy) return
+        val deadlineMs = SystemClock.elapsedRealtime() + 10_000L
+        while (tab.isRestoringFromDormancy && SystemClock.elapsedRealtime() < deadlineMs) {
+            check(guard?.invoke() != false) { "Tab document changed or job stopped" }
+            if (tab.certificateWarning != null || tab.diagnostics.navigationError != null || !tab.isLoading) {
+                tab.isRestoringFromDormancy = false
+                return
+            }
+            kotlinx.coroutines.delay(25)
+        }
+        tab.isRestoringFromDormancy = false
+    }
 
     var tabStore: TabStore? = null
     var browserDocumentChanged: ((String) -> Unit)? = null
@@ -98,8 +134,10 @@ class HandlerContext(
     private suspend fun evaluateGuardedJS(
         script: String,
         guard: (() -> Boolean)?,
-    ): String =
-        suspendCancellableCoroutine { cont ->
+    ): String {
+        val target = webView ?: throw IllegalStateException("No WebView")
+        waitForRestoredDocumentIfNeeded(target, guard)
+        return suspendCancellableCoroutine { cont ->
             val wv = webView
             if (wv == null) {
                 cont.resumeWithException(IllegalStateException("No WebView"))
@@ -129,6 +167,7 @@ class HandlerContext(
                 }
             }
         }
+    }
 
     suspend fun evaluateJSReturningJSON(script: String): Map<String, Any?> {
         val wrapped = "JSON.stringify(($script))"

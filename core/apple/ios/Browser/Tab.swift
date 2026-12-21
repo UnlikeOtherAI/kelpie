@@ -16,8 +16,15 @@ final class BrowserTab: ObservableObject, Identifiable {
     private(set) var liveWebView: WKWebView?
     var hasLiveWebView: Bool { liveWebView != nil }
     var lastActiveAt = Date()
+    var lastAgentActivityAt: Date?
+    var isRestoringFromDormancy = false
     private(set) var savedInteractionState: Data?
     private var pendingRestoreURL: URL?
+
+    func markAgentActivity(at now: Date = Date()) {
+        lastActiveAt = now
+        lastAgentActivityAt = now
+    }
 
     private static let maxInteractionStateBytes = 512 * 1024
 
@@ -143,9 +150,13 @@ final class BrowserTab: ObservableObject, Identifiable {
         if let state = savedInteractionState {
             savedInteractionState = nil
             pendingRestoreURL = nil
+            isRestoringFromDormancy = true
+            isLoading = true
             wv.interactionState = state
         } else if let url = pendingRestoreURL {
             pendingRestoreURL = nil
+            isRestoringFromDormancy = true
+            isLoading = true
             wv.load(URLRequest(url: url))
         }
         return wv
@@ -201,6 +212,7 @@ final class BrowserTab: ObservableObject, Identifiable {
         BrowserDiagnostics.clear(forTarget: wv)
         liveWebView = nil
         isLoading = false
+        isRestoringFromDormancy = false
         progress = 0.0
     }
 
@@ -212,9 +224,13 @@ final class BrowserTab: ObservableObject, Identifiable {
                 // A failed provisional restore can reset WKWebView.url to nil.
                 // Keep the saved destination so an offline restart cannot erase the tab.
                 guard let self, self.liveWebView === view, let nextURL = view.url?.absoluteString else { return }
+                if self.isRestoringFromDormancy && !Self.endsStartPage(nextURL) { return }
                 if self.currentURL != nextURL { self.preview = nil; self.previewRequest = UUID() }
                 self.currentURL = nextURL
                 if Self.endsStartPage(nextURL) { self.isStartPage = false }
+                if self.isRestoringFromDormancy && !view.isLoading && Self.endsStartPage(nextURL) {
+                    self.isRestoringFromDormancy = false
+                }
                 self.recordHistoryIfNeeded(url: nextURL)
             }
         })
@@ -230,6 +246,10 @@ final class BrowserTab: ObservableObject, Identifiable {
             Task { @MainActor in
                 guard let self, self.liveWebView === view else { return }
                 self.isLoading = view.isLoading
+                if self.isRestoringFromDormancy && !view.isLoading,
+                   let live = view.url?.absoluteString, Self.endsStartPage(live) {
+                    self.isRestoringFromDormancy = false
+                }
             }
         })
         observations.append(wv.observe(\.estimatedProgress) { [weak self] view, _ in

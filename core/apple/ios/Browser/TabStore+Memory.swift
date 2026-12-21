@@ -12,6 +12,18 @@ extension TabStore {
     }
     static let excessBackgroundDiscardDelay: TimeInterval = 12
     static let deepIdleDiscardDelay: TimeInterval = 25
+    /// Agent-targeted tabs remain hot for this idle window after their last
+    /// automation request, then rejoin normal MRU hibernation.
+    static var agentActivityProtectionInterval: TimeInterval = 300
+
+    func hasActiveAgentLease(_ tab: BrowserTab, at now: Date = Date()) -> Bool {
+        guard let touched = tab.lastAgentActivityAt else { return false }
+        return now.timeIntervalSince(touched) < Self.agentActivityProtectionInterval
+    }
+
+    func markAgentActivity(for tab: BrowserTab, at now: Date = Date()) {
+        tab.markAgentActivity(at: now)
+    }
 
     func setupMemoryManagement() {
         teardownMemoryManagement()
@@ -57,6 +69,7 @@ extension TabStore {
         guard !backgroundLive.isEmpty else { return }
 
         for (index, tab) in backgroundLive.enumerated() {
+            if hasActiveAgentLease(tab, at: now) { continue }
             let idle = now.timeIntervalSince(tab.lastActiveAt)
             let exceedsWarm = index >= warmLimit && idle >= Self.excessBackgroundDiscardDelay
             let exceedsDeepIdle = index >= 1 && idle >= Self.deepIdleDiscardDelay
@@ -99,6 +112,7 @@ extension TabStore {
 
     func canHibernateTab(_ tab: BrowserTab) async -> Bool {
         guard tab.id != activeBrowserTabID, let wv = tab.liveWebView else { return false }
+        guard !hasActiveAgentLease(tab) else { return false }
         guard !tab.isLoading, tab.certificateWarning == nil else { return false }
         guard !NessieConnection.shared.isTabPinned(tab.id.uuidString) else { return false }
         if handlerContext?.dialogState.current?.owner == ObjectIdentifier(wv) { return false }

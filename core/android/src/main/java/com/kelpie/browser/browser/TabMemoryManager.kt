@@ -54,12 +54,21 @@ class TabMemoryManager(
         return if (info.totalMem > 0L && info.totalMem < HIGH_RAM_THRESHOLD_BYTES) 1 else 2
     }
 
+    fun hasActiveAgentLease(
+        tab: BrowserTab,
+        nowMs: Long = SystemClock.elapsedRealtime(),
+    ): Boolean {
+        val touched = tab.lastAgentActivityAtMs ?: return false
+        return (nowMs - touched) < AGENT_ACTIVITY_PROTECTION_MS
+    }
+
     fun performMaintenance(nowMs: Long = SystemClock.elapsedRealtime()) {
         val warmLimit = foregroundWarmBackgroundLimit()
         val backgroundLive = backgroundLiveTabsSortedByRecency()
         if (backgroundLive.isEmpty()) return
 
         backgroundLive.forEachIndexed { index, tab ->
+            if (hasActiveAgentLease(tab, nowMs)) return@forEachIndexed
             val idleMs = nowMs - tab.lastActiveAtMs
             val exceedsWarm = index >= warmLimit && idleMs >= EXCESS_BACKGROUND_DISCARD_DELAY_MS
             val exceedsDeepIdle = index >= 1 && idleMs >= DEEP_IDLE_DISCARD_DELAY_MS
@@ -117,14 +126,17 @@ class TabMemoryManager(
             .sortedByDescending { it.lastActiveAtMs }
     }
 
-    internal fun isSyncSafeToHibernate(tab: BrowserTab): Boolean {
+    internal fun isSyncSafeToHibernate(
+        tab: BrowserTab,
+        nowMs: Long = SystemClock.elapsedRealtime(),
+    ): Boolean {
         val wv = tab.liveWebView ?: return false
         if (tab.id == tabStore.activeTabId.value) return false
+        if (hasActiveAgentLease(tab, nowMs)) return false
         if (tab.isLoading || tab.certificateWarning != null) return false
         if (NessieConnection.isTabPinned(tab.id)) return false
-        val activeDialogTabId = tabStore.handlerContext.dialogState.current
-            ?.tabId
-        if (activeDialogTabId == tab.id) return false
+        val activeDialog = tabStore.handlerContext.dialogState.current
+        if (activeDialog?.tabId == tab.id) return false
         if (tabStore.popupPresenter?.hasPopupFor(wv) == true) return false
         if (BrowserDownloads.hasActiveDownload(tab.id)) return false
         if (tabStore.microphonePermission?.hasPendingFor(wv) == true) return false
@@ -158,6 +170,7 @@ class TabMemoryManager(
         private const val MAINTENANCE_INTERVAL_MS = 10_000L
         internal const val EXCESS_BACKGROUND_DISCARD_DELAY_MS = 12_000L
         internal const val DEEP_IDLE_DISCARD_DELAY_MS = 25_000L
+        internal const val AGENT_ACTIVITY_PROTECTION_MS = 300_000L
         private const val HIGH_RAM_THRESHOLD_BYTES = 6L * 1024L * 1024L * 1024L
 
         private const val MEDIA_PLAYBACK_PROBE_JS =

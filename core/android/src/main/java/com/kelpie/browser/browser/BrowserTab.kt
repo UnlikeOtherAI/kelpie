@@ -66,8 +66,20 @@ class BrowserTab private constructor(
         get() = liveWebView != null
 
     var lastActiveAtMs: Long = SystemClock.elapsedRealtime()
+
+    @Volatile
+    var lastAgentActivityAtMs: Long? = null
+
+    @Volatile
+    var isRestoringFromDormancy: Boolean = false
+
     internal var savedState: Bundle? = null
     private var pendingRestoreUrl: String? = initialUrl.takeIf { it.isNotEmpty() }
+
+    fun markAgentActivity(nowMs: Long = SystemClock.elapsedRealtime()) {
+        lastActiveAtMs = nowMs
+        lastAgentActivityAtMs = nowMs
+    }
 
     /** Returns the live WebView, materializing and restoring saved state/URL if dormant. */
     val webView: WebView
@@ -99,11 +111,18 @@ class BrowserTab private constructor(
         savedState = null
         pendingRestoreUrl = null
         if (state != null) {
+            isRestoringFromDormancy = true
+            isLoading = true
             val restored = created.restoreState(state)
             if (restored == null && !url.isNullOrEmpty()) {
                 created.loadUrl(url)
+            } else if (restored == null) {
+                isRestoringFromDormancy = false
+                isLoading = false
             }
         } else if (!url.isNullOrEmpty()) {
+            isRestoringFromDormancy = true
+            isLoading = true
             created.loadUrl(url)
         }
         return created
@@ -150,6 +169,7 @@ class BrowserTab private constructor(
         diagnostics.clearAll()
         liveWebView = null
         isLoading = false
+        isRestoringFromDormancy = false
         return wv
     }
 

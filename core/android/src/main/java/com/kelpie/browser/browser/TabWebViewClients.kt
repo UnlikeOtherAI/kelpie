@@ -91,6 +91,7 @@ private fun tabWebViewClient(
             error: WebResourceError?,
         ) {
             if (request?.isForMainFrame != true) return
+            tab.isRestoringFromDormancy = false
             if (tab.certificateWarning != null) return
             val description = error?.description?.toString() ?: "Navigation failed"
             val host = request.url.host
@@ -121,9 +122,13 @@ private fun tabWebViewClient(
             view: WebView,
             url: String,
         ) {
-            tab.currentUrl = url
-            tab.recordHistoryIfNeeded(url)
-            tab.isLoading = false
+            val preservingRestored = tab.isRestoringFromDormancy && (url.isEmpty() || url == "about:blank")
+            if (!preservingRestored) {
+                tab.currentUrl = url
+                tab.recordHistoryIfNeeded(url)
+                tab.isRestoringFromDormancy = false
+                tab.isLoading = false
+            }
             tabStore.persistSession()
             // Only the default store syncs; partitioned tabs never feed cookie sync.
             if (tab.partition == null) {
@@ -167,6 +172,7 @@ private fun tabWebViewClient(
             handler: SslErrorHandler,
             error: SslError,
         ) {
+            tab.isRestoringFromDormancy = false
             val evaluation = CertificateTrustEvaluator.evaluate(error, tab.partition)
             if (evaluation.allowed) {
                 handler.proceed()

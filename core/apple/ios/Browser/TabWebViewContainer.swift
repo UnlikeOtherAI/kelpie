@@ -241,6 +241,7 @@ struct TabWebViewContainer: UIViewRepresentable {
         }
 
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+            tab(for: webView)?.isRestoringFromDormancy = false
             guard webView === currentWebView else { return }
             recordNavigationError(error, in: webView)
             syncBrowserState(from: webView)
@@ -251,6 +252,7 @@ struct TabWebViewContainer: UIViewRepresentable {
             didFailProvisionalNavigation navigation: WKNavigation!,
             withError error: Error
         ) {
+            tab(for: webView)?.isRestoringFromDormancy = false
             guard webView === currentWebView else { return }
             recordNavigationError(error, in: webView)
             syncBrowserState(from: webView)
@@ -275,6 +277,7 @@ struct TabWebViewContainer: UIViewRepresentable {
                 if warning.matchesNavigation(pendingURL: owningTab?.pendingNavigationURL, currentURL: webView.url) {
                     owningTab?.certificateWarning = warning
                     owningTab?.isLoading = false
+                    owningTab?.isRestoringFromDormancy = false
                     BrowserDiagnostics.forTarget(webView).navigationError = nil
                     if webView === currentWebView {
                         browserState.currentURL = warning.url
@@ -323,10 +326,17 @@ struct TabWebViewContainer: UIViewRepresentable {
             decidePolicyFor navigationAction: WKNavigationAction,
             decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
         ) {
+            let owningTab = tab(for: webView)
             if navigationAction.targetFrame?.isMainFrame == true, let url = navigationAction.request.url {
-                tab(for: webView)?.pendingNavigationURL = url
+                owningTab?.pendingNavigationURL = url
             }
-            ExternalAppPrompt.decide(navigationAction, in: webView, decisionHandler: decisionHandler)
+            let keepHTTP = owningTab.map { tabStore?.hasActiveAgentLease($0) == true } ?? false
+            ExternalAppPrompt.decide(
+                navigationAction,
+                in: webView,
+                keepHTTPInBrowser: keepHTTP,
+                decisionHandler: decisionHandler
+            )
         }
 
         func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {

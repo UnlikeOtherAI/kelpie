@@ -74,6 +74,28 @@ final class TabMemoryEfficiencyTests: XCTestCase {
         tabs.closeAll()
     }
 
+    func testAgentLeasedBackgroundTabSurvivesPressureUntilLeaseExpires() async {
+        let store = WKWebsiteDataStore.nonPersistent()
+        let active = BrowserTab(webView: WKWebView(), isStartPage: false, recordsHistory: false)
+        let tabs = TabStore(isolatedTab: active)
+
+        let agentTab = tabs.addBrowserTab(url: nil, dataStore: store, select: false)
+        agentTab.isStartPage = false
+        agentTab.currentURL = "https://agent.fixture.invalid/"
+        _ = agentTab.webView
+        agentTab.isLoading = false
+        tabs.markAgentActivity(for: agentTab)
+
+        await tabs.handleMemoryPressure(critical: true)
+        XCTAssertTrue(agentTab.hasLiveWebView, "Active agent-leased tab must survive memory pressure")
+
+        agentTab.lastAgentActivityAt = Date().addingTimeInterval(-(TabStore.agentActivityProtectionInterval + 60))
+        agentTab.lastActiveAt = agentTab.lastAgentActivityAt!
+        await tabs.handleMemoryPressure(critical: true)
+        XCTAssertFalse(agentTab.hasLiveWebView, "Idle tab must hibernate once agent lease expires")
+        tabs.closeAll()
+    }
+
     func testNetworkTrafficStoreTruncatesBodiesOnUTF8BoundariesAndTrimsOldBodies() {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
