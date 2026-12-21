@@ -45,13 +45,13 @@ struct BottomBarView<MoreContent: View>: View {
             let toolsInToolbar = wide && UIDevice.current.userInterfaceIdiom == .pad
             let compact = isCollapsed && !isEditing
             let spacing: CGFloat = wide ? 14 : 5
-            let padding: CGFloat = wide ? 20 : 8
+            let padding: CGFloat = wide ? 20 : 14
             let left = addressFocused ? padding : padding + 88 + spacing * 2
             let right = padding + trailingWidth(wide: wide, toolsInToolbar: toolsInToolbar, spacing: spacing) + spacing
             let available = max(0, geometry.size.width - left - right)
             let compactWidth = min(180, max(100, available + (toolsInToolbar && show3DInspector ? 44 + spacing : 0)) * 0.85)
             ZStack {
-                expandedControls(wide: wide, toolsInToolbar: toolsInToolbar)
+                expandedControls(wide: wide, toolsInToolbar: toolsInToolbar, horizontalPadding: padding)
                     .opacity(compact ? 0 : 1)
                     .allowsHitTesting(!compact)
                     .accessibilityHidden(compact)
@@ -90,7 +90,7 @@ struct BottomBarView<MoreContent: View>: View {
         }
     }
 
-    private func expandedControls(wide: Bool, toolsInToolbar: Bool) -> some View {
+    private func expandedControls(wide: Bool, toolsInToolbar: Bool, horizontalPadding: CGFloat) -> some View {
         HStack(spacing: wide ? 14 : 5) {
             if !addressFocused {
                 BrowserChromeButton(symbol: "chevron.left", label: "Back", identifier: "browser.nav.back", enabled: browserState.canGoBack, action: onBack)
@@ -151,7 +151,7 @@ struct BottomBarView<MoreContent: View>: View {
                 .accessibilityIdentifier("browser.more")
             }
         }
-        .padding(.horizontal, wide ? 20 : 8)
+        .padding(.horizontal, horizontalPadding)
         .frame(height: 44)
         .tint(.accentColor)
     }
