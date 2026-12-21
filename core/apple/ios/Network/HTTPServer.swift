@@ -108,50 +108,62 @@ final class HTTPServer: @unchecked Sendable {
         listener?.service = service
     }
 
-    private func handleConnection(_ connection: NWConnection) {
-        connection.start(queue: .global(qos: .userInitiated))
-        let deadline = Date().addingTimeInterval(Self.requestTimeoutSeconds)
-        receiveData(connection: connection, buffer: Data(), deadline: deadline)
+    private struct ReceiveState {
+        var buffer = Data()
+        var bodyStart: Data.Index?
+        var expectedContentLength: Int?
+        let deadline: Date
     }
 
-    /// Recursively drains `connection` into `buffer`, enforcing header-byte,
-    /// body-byte, and overall-deadline limits. Each invocation re-checks the
-    /// deadline before requesting more data so slow-loris clients are bounded.
-    private func receiveData(connection: NWConnection, buffer: Data, deadline: Date) {
-        if Date() >= deadline {
+    private static let headerSeparatorData = Data("\r\n\r\n".utf8)
+
+    private func handleConnection(_ connection: NWConnection) {
+        connection.start(queue: .global(qos: .userInitiated))
+        let state = ReceiveState(deadline: Date().addingTimeInterval(Self.requestTimeoutSeconds))
+        receiveData(connection: connection, state: state)
+    }
+
+    /// Recursively drains `connection` into `state.buffer`, enforcing header-byte,
+    /// body-byte, and overall-deadline limits without rescanning parsed headers.
+    private func receiveData(connection: NWConnection, state: ReceiveState) {
+        if Date() >= state.deadline {
             send408AndClose(connection: connection)
             return
         }
         connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] content, _, isComplete, error in
             guard let self else { return }
-            var accumulated = buffer
-            if let content { accumulated.append(content) }
+            var next = state
+            if let content { next.buffer.append(content) }
 
             if isComplete || error != nil {
-                Task { await self.processRequest(connection: connection, data: accumulated) }
+                Task { await self.processRequest(connection: connection, data: next.buffer) }
                 return
             }
 
-            self.continueReceive(connection: connection, accumulated: accumulated, deadline: deadline)
+            self.continueReceive(connection: connection, state: next)
         }
     }
 
-    private func continueReceive(connection: NWConnection, accumulated: Data, deadline: Date) {
-        let headerSeparator = accumulated.range(of: Data("\r\n\r\n".utf8))
+    private func continueReceive(connection: NWConnection, state: ReceiveState) {
+        if let bodyStart = state.bodyStart, let contentLength = state.expectedContentLength {
+            checkBodyProgress(connection: connection, state: state, bodyStart: bodyStart, contentLength: contentLength)
+            return
+        }
+        let headerSeparator = state.buffer.range(of: Self.headerSeparatorData)
 
         // Enforce header byte cap before headers complete. Closing early
         // bounds slow-loris connections that drip a few bytes at a time.
-        if headerSeparator == nil, accumulated.count > Self.maxHeaderBytes {
+        if headerSeparator == nil, state.buffer.count > Self.maxHeaderBytes {
             send431HeaderAndClose(connection: connection)
             return
         }
 
         guard let headerEnd = headerSeparator else {
-            receiveData(connection: connection, buffer: accumulated, deadline: deadline)
+            receiveData(connection: connection, state: state)
             return
         }
 
-        let headerByteCount = accumulated.distance(from: accumulated.startIndex, to: headerEnd.lowerBound)
+        let headerByteCount = state.buffer.distance(from: state.buffer.startIndex, to: headerEnd.lowerBound)
         // Reject oversized headers even when they arrive in a single chunk —
         // the headers-complete branch above only catches drip-feed clients.
         if headerByteCount > Self.maxHeaderBytes {
@@ -159,38 +171,48 @@ final class HTTPServer: @unchecked Sendable {
             return
         }
 
-        let headerString = String(data: accumulated[..<headerEnd.lowerBound], encoding: .utf8) ?? ""
-        let bodyStart = headerEnd.upperBound
-        let bodyReceived = accumulated.distance(from: bodyStart, to: accumulated.endIndex)
-
+        let headerString = String(data: state.buffer[..<headerEnd.lowerBound], encoding: .utf8) ?? ""
         switch parseContentLength(headerString) {
         case .valid(let contentLength):
             if contentLength > Self.maxBodyBytes {
                 send413BodyAndClose(connection: connection)
                 return
             }
-            // Guard against clients that under-declare Content-Length and then
-            // stream more bytes — drop the connection if total exceeds either
-            // the declared length or the global cap.
-            if bodyReceived > contentLength || bodyReceived > Self.maxBodyBytes {
-                send413BodyAndClose(connection: connection)
-                return
+            var next = state
+            next.bodyStart = headerEnd.upperBound
+            next.expectedContentLength = contentLength
+            if next.buffer.count < headerByteCount + 4 + contentLength {
+                next.buffer.reserveCapacity(headerByteCount + 4 + contentLength)
             }
-            if bodyReceived >= contentLength {
-                Task { await self.processRequest(connection: connection, data: accumulated) }
-            } else {
-                receiveData(connection: connection, buffer: accumulated, deadline: deadline)
-            }
+            checkBodyProgress(connection: connection, state: next, bodyStart: headerEnd.upperBound, contentLength: contentLength)
         case .missing:
             // Reject POSTs without Content-Length; GETs never have a body.
             let requestLine = headerString.components(separatedBy: "\r\n").first ?? ""
             if requestLine.hasPrefix("POST ") {
                 send411AndClose(connection: connection)
             } else {
-                Task { await self.processRequest(connection: connection, data: accumulated) }
+                Task { await self.processRequest(connection: connection, data: state.buffer) }
             }
         case .malformed:
             send400AndClose(connection: connection, message: "Malformed Content-Length")
+        }
+    }
+
+    private func checkBodyProgress(
+        connection: NWConnection,
+        state: ReceiveState,
+        bodyStart: Data.Index,
+        contentLength: Int
+    ) {
+        let bodyReceived = state.buffer.distance(from: bodyStart, to: state.buffer.endIndex)
+        if bodyReceived > contentLength || bodyReceived > Self.maxBodyBytes {
+            send413BodyAndClose(connection: connection)
+            return
+        }
+        if bodyReceived >= contentLength {
+            Task { await self.processRequest(connection: connection, data: state.buffer) }
+        } else {
+            receiveData(connection: connection, state: state)
         }
     }
 
@@ -337,7 +359,7 @@ final class HTTPServer: @unchecked Sendable {
             await send(connection: connection, response: refusal)
             return
         }
-        guard let body = parseJSON(String(data: parsed.body, encoding: .utf8) ?? "") else {
+        guard let body = parseJSON(parsed.body) else {
             await send(connection: connection, response: PairingHTTPResponse.error(
                 status: 400, code: "INVALID_JSON", message: "Invalid JSON-RPC body"
             ))
@@ -352,8 +374,7 @@ final class HTTPServer: @unchecked Sendable {
 
     private func handlePOSTv1(parsed: ParsedHTTPRequest, connection: NWConnection) async {
         let method = String(parsed.path.dropFirst("/v1/".count))
-        let bodyString = String(data: parsed.body, encoding: .utf8) ?? ""
-        guard let jsonBody = parseJSON(bodyString) else {
+        guard let jsonBody = parseJSON(parsed.body) else {
             await send(
                 connection: connection,
                 response: PairingHTTPResponse.error(status: 400, code: "INVALID_JSON", message: "Request body is not valid JSON")
@@ -364,10 +385,9 @@ final class HTTPServer: @unchecked Sendable {
         await send(connection: connection, response: PairingHTTPResponse.json(status: code, json: result))
     }
 
-    private func parseJSON(_ body: String) -> [String: Any]? {
-        guard !body.isEmpty else { return [:] }
-        guard let data = body.data(using: .utf8),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+    private func parseJSON(_ data: Data) -> [String: Any]? {
+        guard !data.isEmpty else { return [:] }
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             return nil
         }
         return json

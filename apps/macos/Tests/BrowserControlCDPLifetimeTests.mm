@@ -112,4 +112,40 @@ private:
     [self waitForExpectations:@[retired] timeout:1];
     XCTAssertEqual(completions, 1);
 }
+
+- (void)testClientSurvivesCEFReleaseBeforeBridgeDeallocNullifiesOwner {
+    // Mirrors the exact retirement ordering observed in crash reports:
+    // 1. CEFBridge creates BridgeClient (refcount = 1).
+    // 2. cef_browser_host_create_browser_sync adopts a retained handle via
+    //    CEFBridgeCopyClientHandle (refcount = 2).
+    // 3. OnBeforeClose completes and CEF releases its adopted reference (2 -> 1).
+    // 4. The retirement completion releases CEFBridge, whose -dealloc calls
+    //    CEFBridgeNullifyClientOwner + CEFBridgeReleaseClient (1 -> 0).
+    CEFBridge *fakeOwner = (CEFBridge *)[NSObject new];
+    BridgeClient *client = CEFBridgeCreateClient(fakeOwner);
+    XCTAssertTrue(client != nullptr);
+
+    cef_client_t *cefAdopted = CEFBridgeCopyClientHandle(client);
+    XCTAssertTrue(cefAdopted != nullptr);
+    XCTAssertEqual(cefAdopted->base.has_one_ref(&cefAdopted->base), 0);
+    XCTAssertEqual(cefAdopted->base.has_at_least_one_ref(&cefAdopted->base), 1);
+
+    // CEF drops its reference after OnBeforeClose; client must remain alive for CEFBridge -dealloc.
+    const int deletedByCEF = cefAdopted->base.release(&cefAdopted->base);
+    XCTAssertEqual(deletedByCEF, 0);
+    XCTAssertEqual(cefAdopted->base.has_one_ref(&cefAdopted->base), 1);
+
+    // CEFBridge -dealloc nullifies owner back-pointers then releases its own reference.
+    CEFBridgeNullifyClientOwner(client);
+    CEFBridgeReleaseClient(client);
+}
+
+- (void)testOwnerlessPopupClientNullifyHandlesNilPermission {
+    BridgeClient *popup = CEFBridgeCreateClient(nil);
+    XCTAssertTrue(popup != nullptr);
+    cef_client_t *handle = CEFBridgeClientHandle(popup);
+    XCTAssertTrue(handle->get_permission_handler == nullptr);
+    CEFBridgeNullifyClientOwner(popup);
+    CEFBridgeReleaseClient(popup);
+}
 @end

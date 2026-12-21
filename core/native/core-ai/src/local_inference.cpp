@@ -119,6 +119,7 @@ json LocalInference::Load(const json& body) {
   settings.n_batch = 256;
   settings.type_k = GGML_TYPE_Q8_0;
   settings.type_v = GGML_TYPE_Q8_0;
+  settings.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_AUTO;
   settings.n_threads = settings.n_threads_batch = std::max(1u, std::min(4u, std::thread::hardware_concurrency()));
   settings.abort_callback = [](void* state) { return static_cast<LocalInference*>(state)->IsCancelled(); };
   settings.abort_callback_data = this;
@@ -144,6 +145,10 @@ json LocalInference::Infer(const json& body) {
     throw Failure("AI_INFERENCE_FAILED", "Could not tokenize the prompt");
   cancelled_ = false;
   llama_memory_clear(llama_get_memory(context_), true);
+  struct KvClearGuard {
+    llama_context* ctx;
+    ~KvClearGuard() { if (ctx) llama_memory_clear(llama_get_memory(ctx), true); }
+  } kv_guard{context_};
   const float temperature = body.value("temperature", 0.7f);
   if (!std::isfinite(temperature) || temperature < 0 || temperature > 2)
     throw Failure("INVALID_PARAM", "temperature must be between 0 and 2");

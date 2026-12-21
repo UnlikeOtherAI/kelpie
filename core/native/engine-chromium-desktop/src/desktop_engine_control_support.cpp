@@ -30,8 +30,12 @@ BrowserControlResult RunDevTools(const std::shared_ptr<DesktopEngine::Impl>& imp
     if (!tab || !tab->browser || !tab->devtools) {
       return BrowserControlResult::Failure("TAB_NOT_FOUND", "The tab does not exist or is stale");
     }
-    tab->last_active_at = std::chrono::steady_clock::now();
-    tab->memory_purged = false;
+    if (fences_actions) {
+      impl->MarkAgentActivity(*tab);
+    } else {
+      tab->last_active_at = std::chrono::steady_clock::now();
+      tab->memory_purged = false;
+    }
     pending->session = tab->devtools;
     pending->operation = pending->session->Begin(tab->browser, method, params, fences_actions);
     return BrowserControlResult::Success(impl->Snapshot(*tab));

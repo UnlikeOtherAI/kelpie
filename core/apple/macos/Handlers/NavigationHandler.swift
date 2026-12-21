@@ -25,7 +25,7 @@ struct NavigationHandler {
             return errorResponse(code: "INVALID_URL", message: "Missing or invalid URL")
         }
         do {
-            let renderer = try context.resolveRenderer(windowId: windowId, tabId: tabId)
+            let renderer = try context.resolveRenderer(windowId: windowId, tabId: tabId, restoreIfDormant: false)
             let start = CFAbsoluteTimeGetCurrent()
             // Drive the SAME renderer reads resolve to, so navigate works even
             // when no window has rendered to wire context.renderer to the active
@@ -193,7 +193,7 @@ struct NavigationHandler {
             return ["url": tab.currentURL, "title": tab.title]
         }
         do {
-            let renderer = try context.resolveRenderer(windowId: windowId, tabId: tabId)
+            let renderer = try await context.resolveReadyRenderer(windowId: windowId, tabId: tabId)
             return ["url": renderer.currentURL?.absoluteString ?? "", "title": renderer.currentTitle]
         } catch {
             if let tabError = tabErrorResponse(from: error) { return tabError }

@@ -3,12 +3,31 @@ import WebKit
 /// JavaScript bridge that intercepts XMLHttpRequest and fetch to capture network traffic.
 /// Must be injected BEFORE ConsoleHandler.bridgeScript (which masks messageHandlers).
 enum NetworkBridge {
-    static var bridgeScript: WKUserScript {
+    @MainActor
+    static let bridgeScript: WKUserScript = {
         let js = """
         (function() {
             var _post = window.webkit.messageHandlers.kelpieNetwork.postMessage.bind(
                 window.webkit.messageHandlers.kelpieNetwork
             );
+
+            var _maxBodyCaptureBytes = 10000;
+            var _maxCloneContentLength = 262144;
+
+            function shouldCaptureBody(contentType, contentLength) {
+                var lower = (contentType || '').toLowerCase();
+                if (lower.indexOf('text/event-stream') !== -1) return false;
+                if (contentLength > _maxCloneContentLength) return false;
+                if (lower.indexOf('image/') === 0 || lower.indexOf('video/') === 0 ||
+                    lower.indexOf('audio/') === 0 || lower.indexOf('font/') === 0 ||
+                    lower.indexOf('application/octet-stream') !== -1 ||
+                    lower.indexOf('application/wasm') !== -1 ||
+                    lower.indexOf('application/pdf') !== -1 ||
+                    lower.indexOf('application/zip') !== -1) {
+                    return false;
+                }
+                return true;
+            }
 
             function requestUrl(input) {
                 try {
@@ -53,7 +72,9 @@ enum NetworkBridge {
                         var i = l.indexOf(': ');
                         if (i > 0) rh[l.substring(0, i).toLowerCase()] = l.substring(i + 2);
                     });
-                    var respText = (self.responseType === '' || self.responseType === 'text')
+                    var ct = self.getResponseHeader('Content-Type') || '';
+                    var cl = parseInt(self.getResponseHeader('Content-Length') || '0', 10) || 0;
+                    var respText = ((self.responseType === '' || self.responseType === 'text') && shouldCaptureBody(ct, cl))
                         ? (self.responseText || '') : null;
                     try {
                         _post({
@@ -64,14 +85,13 @@ enum NetworkBridge {
                             statusCode: self.status,
                             statusText: self.statusText,
                             failure: self.status === 0 ? 'XHR failed or was aborted' : null,
-                            contentType: self.getResponseHeader('Content-Type') || '',
+                            contentType: ct,
                             requestHeaders: m.headers,
                             responseHeaders: rh,
                             requestBody: m.body,
-                            responseBody: respText !== null ? respText.substring(0, 10000) : null,
+                            responseBody: respText !== null ? respText.substring(0, _maxBodyCaptureBytes) : null,
                             duration: duration,
-                            size: parseInt(self.getResponseHeader('Content-Length') || '0', 10)
-                                || (respText !== null ? respText.length : 0)
+                            size: cl || (respText !== null ? respText.length : 0)
                         });
                     } catch(e) {}
                     self._mltv = null;
@@ -83,23 +103,6 @@ enum NetworkBridge {
             var origFetch = window.fetch;
             var _pendingFetches = 0;
             var _maxPendingFetches = 100;
-            var _maxBodyCaptureBytes = 10000;
-            var _maxCloneContentLength = 262144;
-
-            function shouldCaptureBody(contentType, contentLength) {
-                var lower = (contentType || '').toLowerCase();
-                if (lower.indexOf('text/event-stream') !== -1) return false;
-                if (contentLength > _maxCloneContentLength) return false;
-                if (lower.indexOf('image/') === 0 || lower.indexOf('video/') === 0 ||
-                    lower.indexOf('audio/') === 0 || lower.indexOf('font/') === 0 ||
-                    lower.indexOf('application/octet-stream') !== -1 ||
-                    lower.indexOf('application/wasm') !== -1 ||
-                    lower.indexOf('application/pdf') !== -1 ||
-                    lower.indexOf('application/zip') !== -1) {
-                    return false;
-                }
-                return true;
-            }
 
             function readBoundedText(clone) {
                 if (clone.body && typeof clone.body.getReader === 'function' && typeof TextDecoder === 'function') {
@@ -209,5 +212,5 @@ enum NetworkBridge {
         })();
         """
         return WKUserScript(source: js, injectionTime: .atDocumentStart, forMainFrameOnly: false)
-    }
+    }()
 }

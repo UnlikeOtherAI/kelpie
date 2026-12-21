@@ -1,10 +1,9 @@
 #include <jni.h>
 
-#include <codecvt>
 #include <cstdint>
-#include <locale>
 #include <string>
 
+#include "jni_utf8.h"
 #include "kelpie/state_c_api.h"
 #include "kelpie/ai_c_api.h"
 
@@ -13,6 +12,10 @@ namespace {
 using BookmarkStoreRef = KelpieBookmarkStoreRef;
 using HistoryStoreRef = KelpieHistoryStoreRef;
 using NetworkTrafficStoreRef = KelpieNetworkTrafficStoreRef;
+using kelpie::jni::JStringToUtf8;
+using kelpie::jni::TakeOwnedCString;
+using kelpie::jni::Utf8BytesToJString;
+using kelpie::jni::Utf8ToJString;
 
 template <typename T>
 T HandleFromJLong(jlong handle) {
@@ -24,58 +27,14 @@ jlong JLongFromHandle(T handle) {
   return static_cast<jlong>(reinterpret_cast<intptr_t>(handle));
 }
 
-std::string JStringToUtf8(JNIEnv* env, jstring value) {
-  if (value == nullptr) {
-    return {};
-  }
-
-  const jchar* chars = env->GetStringChars(value, nullptr);
-  if (chars == nullptr) {
-    return {};
-  }
-
-  const jsize length = env->GetStringLength(value);
-  const auto* utf16 = reinterpret_cast<const char16_t*>(chars);
-  std::u16string utf16_string(utf16, utf16 + length);
-  env->ReleaseStringChars(value, chars);
-
-  try {
-    std::wstring_convert<std::codecvt_utf8_utf16<char16_t>, char16_t> converter;
-    return converter.to_bytes(utf16_string);
-  } catch (...) {
-    return {};
-  }
-}
-
-jstring Utf8ToJString(JNIEnv* env, const std::string& value) {
-  try {
-    std::wstring_convert<std::codecvt_utf8_utf16<char16_t>, char16_t> converter;
-    const std::u16string utf16 = converter.from_bytes(value);
-    return env->NewString(reinterpret_cast<const jchar*>(utf16.data()),
-                          static_cast<jsize>(utf16.size()));
-  } catch (...) {
-    return nullptr;
-  }
-}
-
-jstring TakeOwnedCString(JNIEnv* env, char* value) {
-  if (value == nullptr) {
-    return nullptr;
-  }
-
-  const std::string utf8(value);
-  kelpie_free_string(value);
-  return Utf8ToJString(env, utf8);
-}
-
 jstring TakeOwnedAiString(JNIEnv* env, char* value) {
   if (value == nullptr) {
     return nullptr;
   }
 
-  const std::string utf8(value);
+  const jstring result = Utf8BytesToJString(env, value, std::char_traits<char>::length(value));
   kelpie_ai_free_string(value);
-  return Utf8ToJString(env, utf8);
+  return result;
 }
 
 }  // namespace
@@ -296,6 +255,22 @@ Java_com_kelpie_browser_nativecore_NativeCore_networkTrafficStoreSelect(JNIEnv*,
                                                                           jint index) {
   return kelpie_network_traffic_store_select(
              HandleFromJLong<NetworkTrafficStoreRef>(handle), index) != 0;
+}
+
+JNIEXPORT void JNICALL
+Java_com_kelpie_browser_nativecore_NativeCore_networkTrafficStoreClearSelection(JNIEnv*,
+                                                                                jobject,
+                                                                                jlong handle) {
+  kelpie_network_traffic_store_clear_selection(HandleFromJLong<NetworkTrafficStoreRef>(handle));
+}
+
+JNIEXPORT void JNICALL
+Java_com_kelpie_browser_nativecore_NativeCore_networkTrafficStoreTrimOldBodies(JNIEnv*,
+                                                                               jobject,
+                                                                               jlong handle,
+                                                                               jint keepRecent) {
+  kelpie_network_traffic_store_trim_old_bodies(
+      HandleFromJLong<NetworkTrafficStoreRef>(handle), keepRecent);
 }
 
 JNIEXPORT jint JNICALL

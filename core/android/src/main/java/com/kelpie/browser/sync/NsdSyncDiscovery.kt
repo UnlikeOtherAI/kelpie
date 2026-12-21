@@ -19,7 +19,10 @@ class NsdSyncDiscovery(
 ) : SyncDiscovery {
     private val context = context.applicationContext
     private val nsd = this.context.getSystemService(Context.NSD_SERVICE) as NsdManager
-    private val resolver = Executors.newSingleThreadExecutor { Thread(it, "kelpie-sync-nsd") }
+    private val resolver =
+        Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "kelpie-sync-nsd").apply { isDaemon = true }
+        }
     private val lock = Any()
     private var listener: SyncDiscovery.Listener? = null
     private var registration: NsdManager.RegistrationListener? = null

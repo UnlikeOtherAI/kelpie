@@ -24,11 +24,23 @@ class ConnectBrowser(
     private var extractionRequest: com.kelpie.browser.ai.InferenceRequest? = null
     private val extractionBusy: Boolean get() = extractionRequest != null
     private var cachedModelReady = false
+    private var cachedModelInstalled = false
+    private var cachedModelCheckedAtMs = 0L
     val ready: Boolean get() = context.tabStore?.activeTab != null
-    val modelInstalled: Boolean get() = cachedModelReady || modelDirectory.listFiles()?.any { it.isFile && it.extension.equals("gguf", ignoreCase = true) } == true
+    val modelInstalled: Boolean
+        get() {
+            if (cachedModelReady || LocalInference.isLoaded) return true
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (now - cachedModelCheckedAtMs > 60_000L) {
+                cachedModelCheckedAtMs = now
+                cachedModelInstalled =
+                    modelDirectory.listFiles()?.any { it.isFile && it.extension.equals("gguf", ignoreCase = true) } == true
+            }
+            return cachedModelInstalled
+        }
 
     suspend fun modelReady(): Boolean {
-        if (!extractionBusy) cachedModelReady = LocalInference.execute("status")["loaded"] == true
+        if (!extractionBusy) cachedModelReady = LocalInference.isLoaded
         return cachedModelReady
     }
 

@@ -14,7 +14,7 @@ struct BrowserTabOverview: View {
     /// Width over height of every card's picture: the shape of the page area the pictures were
     /// taken from, so a wide page is not cut down to a tall card. A phone held upright keeps the tallest.
     private var pictureRatio: CGFloat {
-        guard let page = tabStore.activeBrowserTab?.webView.bounds.size, page.height > 0 else { return BrowserTab.tallestPreview }
+        guard let page = tabStore.activeBrowserTab?.liveWebView?.bounds.size, page.height > 0 else { return BrowserTab.tallestPreview }
         return min(max(page.width / page.height, BrowserTab.tallestPreview), 2)
     }
 

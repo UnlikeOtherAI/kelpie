@@ -62,7 +62,7 @@ internal fun BrowserTabOverview(
 ) {
     // Every card's picture has the shape of the page area the pictures were taken from, so a wide
     // page is not cut down to a tall card. A phone held upright keeps the tallest shape.
-    val page = tabs.firstOrNull { it.id == activeId }?.webView
+    val page = tabs.firstOrNull { it.id == activeId }?.liveWebView
     val pictureRatio = if (page != null && page.height > 0) (page.width.toFloat() / page.height).coerceIn(TALLEST_PREVIEW, 2f) else TALLEST_PREVIEW
     Column(Modifier.fillMaxWidth().fillMaxHeight(0.95f)) {
         SheetHeader(if (tabs.size == 1) "1 Tab" else "${tabs.size} Tabs", onDone = onDismiss)
@@ -125,8 +125,9 @@ private fun TabPreview(
         }
         Box(Modifier.fillMaxWidth().aspectRatio(pictureRatio).clickable(onClick = onSelect), contentAlignment = Alignment.Center) {
             val preview = tab.preview
-            if (preview != null) {
-                Image(preview.asImageBitmap(), "Open ${tabTitle(tab)}", Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
+            if (preview != null && !preview.isRecycled) {
+                val imageBitmap = remember(preview) { preview.asImageBitmap() }
+                Image(imageBitmap, "Open ${tabTitle(tab)}", Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
             } else {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(Icons.Default.Public, "Open ${tabTitle(tab)}", Modifier.size(36.dp))

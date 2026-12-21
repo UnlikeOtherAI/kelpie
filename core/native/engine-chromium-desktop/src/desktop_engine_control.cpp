@@ -327,6 +327,7 @@ BrowserControlResult DesktopEngine::ResolveTab(const std::optional<std::string>&
       tab = impl->ActiveTab();
     }
     if (!tab) return BrowserControlResult::Failure("TAB_NOT_FOUND", "No active tab exists");
+    impl->MarkAgentActivity(*tab);
     *resolved = {tab->id, tab->generation};
     return BrowserControlResult::Success(impl->Snapshot(*tab));
   }, timeout);
@@ -391,7 +392,9 @@ BrowserControlResult DesktopEngine::Navigate(std::optional<TabLease> lease, std:
   const auto impl = impl_;
   const auto started = std::chrono::steady_clock::now();
   if (lease) {
-    const auto mat = impl->EnsureTabMaterialized(*lease, false, timeout);
+    const auto mat = impl->EnsureTabMaterialized(*lease, false, timeout,
+                                                 /*wait_for_restore=*/false,
+                                                 /*restore_url=*/false);
     if (!mat.ok) return mat;
   }
   auto navigated = std::make_shared<TabSnapshot>();
@@ -406,6 +409,7 @@ BrowserControlResult DesktopEngine::Navigate(std::optional<TabLease> lease, std:
     impl->ClearTabCertificateWarning(*target);
     ++target->navigation_requested;
     target->navigation_error.clear();
+    target->restoring_from_dormancy = false;
     target->loading = true;
     target->load_progress = 0;
     target->last_active_at = std::chrono::steady_clock::now();

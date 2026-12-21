@@ -193,6 +193,7 @@ extension BrowserManagementHandler {
         guard entry.tabStore.tabs.contains(where: { $0 === tab }) else {
             return errorResponse(code: "TAB_NOT_FOUND", message: "Tab closed while preparing its session.")
         }
+        entry.tabStore.markAgentActivity(for: tab)
         loadNewTab(tab, urlString: body["url"] as? String, in: entry.tabStore)
         return successResponse([
             "tabId": tab.id.uuidString,
@@ -210,7 +211,8 @@ extension BrowserManagementHandler {
             // without this the renderer stays hidden behind the blank Start
             // Page even though the navigation succeeds (matches `onWillLoad`).
             tab.isStartPage = false
-            let target = store.renderer(for: tab)
+            let target = store.renderer(for: tab, restoreIfDormant: false)
+            store.syncAgentBackgroundHosting()
             tab.currentURL = url.absoluteString
             target?.load(url: url)
         }

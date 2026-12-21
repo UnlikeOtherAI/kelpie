@@ -45,6 +45,8 @@ class NetworkTrafficStore {
                                 std::int32_t duration = 0);
   void Clear();
   bool Select(std::size_t index);
+  void ClearSelection();
+  void TrimOldBodies(std::size_t keep_recent);
   std::optional<TrafficEntry> GetSelected() const;
   std::optional<std::size_t> SelectedIndex() const;
   void LoadJson(const std::string& json);

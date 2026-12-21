@@ -22,6 +22,10 @@ class KeyboardObserver(
         ViewCompat.requestApplyInsets(rootView)
     }
 
+    fun dispose() {
+        ViewCompat.setOnApplyWindowInsetsListener(rootView, null)
+    }
+
     private fun update(insets: WindowInsetsCompat) {
         val imeInsets = insets.getInsets(WindowInsetsCompat.Type.ime())
         val navigationBars = insets.getInsets(WindowInsetsCompat.Type.navigationBars())

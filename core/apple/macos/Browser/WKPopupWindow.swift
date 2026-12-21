@@ -17,6 +17,7 @@ final class WKPopupWindow: NSObject, NSWindowDelegate {
 
     init(opener: Tab, configuration: WKWebViewConfiguration, features: WKWindowFeatures, tabHost: TabStore) {
         let renderer = WKWebViewRenderer(configuration: configuration)
+        renderer.keepHTTPNavigationsInBrowser = tabHost.hasActiveAgentLease(opener)
         let spec = TabSpec(partition: opener.partition, persistent: opener.persistent, pageRenderer: renderer)
         let tab = Tab(spec: spec)
         tabStore = TabStore(isolatedTab: tab, tabHost: tabHost)

@@ -49,7 +49,13 @@ internal class CookieStores(
                     ?.tabs
                     ?.value
                     ?.firstOrNull { it.id == tabId } ?: throw refusal("TAB_NOT_FOUND", "No tab with id $tabId")
-            return Store(PartitionRegistry.cookies(tab.webView), tab.partition?.let { "partition:$it" } ?: DEFAULT, tab.webView.url)
+            val manager =
+                tab.liveWebView?.let(PartitionRegistry::cookies)
+                    ?: tab.partition?.let { id ->
+                        val profile = PartitionRegistry.resolve(id, restoring = true)
+                        ProfileStore.getInstance().getOrCreateProfile(profile).cookieManager
+                    } ?: defaultManager()
+            return Store(manager, tab.partition?.let { "partition:$it" } ?: DEFAULT, tab.liveWebView?.url ?: tab.currentUrl.ifEmpty { null })
         }
         if (partition is String) return partitionStore(partition, create)
         if (currentPage) {
@@ -58,7 +64,7 @@ internal class CookieStores(
                 ctx.tabStore
                     ?.tabs
                     ?.value
-                    ?.firstOrNull { it.webView === view }
+                    ?.firstOrNull { it.liveWebView === view }
             return Store(PartitionRegistry.cookies(view), tab?.partition?.let { "partition:$it" } ?: DEFAULT, view.url)
         }
         return Store(defaultManager(), DEFAULT, null)

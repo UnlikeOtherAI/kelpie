@@ -36,7 +36,7 @@ class NavigationHandler(
             ctx.tabStore
                 ?.tabs
                 ?.value
-                ?.firstOrNull { it.webView === wv }
+                ?.firstOrNull { it.liveWebView === wv }
         // A same-URL reload must replace the document before a subsequent snapshot can be trusted.
         val marker = "__kelpie_navigation_${UUID.randomUUID().toString().replace("-", "")}"
         val previousUrl = ctx.evaluateJSReturningJSON("(window['$marker'] = true, {url: location.href})")["url"] as? String

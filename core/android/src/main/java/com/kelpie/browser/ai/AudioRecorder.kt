@@ -35,6 +35,7 @@ class AudioRecorder(
     private var startedAtMs: Long = 0
     private var audioRecord: AudioRecord? = null
     private var recordThread: Thread? = null
+    private val pcmBufferLock = Any()
     private var pcmBuffer = ByteArrayOutputStream()
     private var lastDurationMs: Int = 0
 
@@ -78,7 +79,9 @@ class AudioRecorder(
             throw IllegalStateException("RECORDING_FAILED: AudioRecord initialization failed")
         }
 
-        pcmBuffer.reset()
+        synchronized(pcmBufferLock) {
+            pcmBuffer = ByteArrayOutputStream()
+        }
         lastDurationMs = 0
         completedResult = null
         startedAtMs = SystemClock.elapsedRealtime()
@@ -96,7 +99,7 @@ class AudioRecorder(
                     }
                     val read = recorder.read(buffer, 0, buffer.size)
                     if (read > 0) {
-                        synchronized(pcmBuffer) {
+                        synchronized(pcmBufferLock) {
                             pcmBuffer.write(buffer, 0, read)
                         }
                     }
@@ -132,9 +135,9 @@ class AudioRecorder(
         recordThread = null
 
         val pcmData: ByteArray
-        synchronized(pcmBuffer) {
+        synchronized(pcmBufferLock) {
             pcmData = pcmBuffer.toByteArray()
-            pcmBuffer.reset()
+            pcmBuffer = ByteArrayOutputStream()
         }
 
         val wavData = makeWav(pcmData)
@@ -148,26 +151,26 @@ class AudioRecorder(
         val byteRate = SAMPLE_RATE * 1 * 16 / 8 // sampleRate * channels * bitsPerSample / 8
         val blockAlign = 1 * 16 / 8 // channels * bitsPerSample / 8
 
-        val header =
-            ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN).apply {
-                // RIFF header
-                put("RIFF".toByteArray(Charsets.US_ASCII))
-                putInt(36 + dataSize)
-                put("WAVE".toByteArray(Charsets.US_ASCII))
-                // fmt sub-chunk
-                put("fmt ".toByteArray(Charsets.US_ASCII))
-                putInt(16) // sub-chunk size
-                putShort(1) // PCM format
-                putShort(1) // mono
-                putInt(SAMPLE_RATE) // sample rate
-                putInt(byteRate) // byte rate
-                putShort(blockAlign.toShort()) // block align
-                putShort(16) // bits per sample
-                // data sub-chunk
-                put("data".toByteArray(Charsets.US_ASCII))
-                putInt(dataSize)
-            }
-
-        return header.array() + pcm
+        val out = ByteArray(44 + dataSize)
+        ByteBuffer.wrap(out, 0, 44).order(ByteOrder.LITTLE_ENDIAN).apply {
+            // RIFF header
+            put("RIFF".toByteArray(Charsets.US_ASCII))
+            putInt(36 + dataSize)
+            put("WAVE".toByteArray(Charsets.US_ASCII))
+            // fmt sub-chunk
+            put("fmt ".toByteArray(Charsets.US_ASCII))
+            putInt(16) // sub-chunk size
+            putShort(1) // PCM format
+            putShort(1) // mono
+            putInt(SAMPLE_RATE) // sample rate
+            putInt(byteRate) // byte rate
+            putShort(blockAlign.toShort()) // block align
+            putShort(16) // bits per sample
+            // data sub-chunk
+            put("data".toByteArray(Charsets.US_ASCII))
+            putInt(dataSize)
+        }
+        System.arraycopy(pcm, 0, out, 44, dataSize)
+        return out
     }
 }

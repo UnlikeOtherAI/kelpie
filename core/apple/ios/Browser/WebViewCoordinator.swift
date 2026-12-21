@@ -50,7 +50,18 @@ struct WebViewContainer: UIViewRepresentable {
     }
 
     static func dismantleUIView(_ webView: WKWebView, coordinator: Coordinator) {
+        coordinator.clearObservations()
+        webView.stopLoading()
+        webView.setAllMediaPlaybackSuspended(true)
+        webView.closeAllMediaPresentations()
+        webView.navigationDelegate = nil
         webView.uiDelegate = nil
+        let ucc = webView.configuration.userContentController
+        ucc.removeScriptMessageHandler(forName: "kelpieNetwork")
+        ucc.removeScriptMessageHandler(forName: "kelpieConsole")
+        ucc.removeScriptMessageHandler(forName: "kelpie3DSnapshot")
+        ucc.removeAllUserScripts()
+        BrowserDiagnostics.clear(forTarget: webView)
         coordinator.handlerContext?.dialogState.dismissPending(for: webView)
     }
 
@@ -71,6 +82,21 @@ struct WebViewContainer: UIViewRepresentable {
             self.browserState = browserState
             self.handlerContext = handlerContext
             super.init()
+        }
+
+        func clearObservations() {
+            progressObservation?.invalidate()
+            titleObservation?.invalidate()
+            urlObservation?.invalidate()
+            loadingObservation?.invalidate()
+            backObservation?.invalidate()
+            forwardObservation?.invalidate()
+            progressObservation = nil
+            titleObservation = nil
+            urlObservation = nil
+            loadingObservation = nil
+            backObservation = nil
+            forwardObservation = nil
         }
 
         func observe(_ webView: WKWebView) {

@@ -10,11 +10,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
-import java.util.TimeZone
+import java.time.Instant
+import java.time.temporal.ChronoUnit
 import java.util.UUID
+
+private fun nowIso8601Utc(): String = Instant.now().truncatedTo(ChronoUnit.SECONDS).toString()
 
 data class TrafficEntry(
     val id: String = UUID.randomUUID().toString(),
@@ -26,7 +26,7 @@ data class TrafficEntry(
     val responseHeaders: Map<String, String> = emptyMap(),
     val requestBody: String? = null,
     val responseBody: String? = null,
-    val startTime: String = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date()),
+    val startTime: String = nowIso8601Utc(),
     val duration: Int = 0,
     val size: Int = 0,
     val initiator: String = "browser", // "browser" or "js"
@@ -45,13 +45,30 @@ data class TrafficEntry(
             }
 }
 
+private const val MAX_TRAFFIC_BODY_BYTES = 16 * 1024
+
+internal fun boundTrafficBodyUtf8(
+    body: String?,
+    maxBytes: Int = MAX_TRAFFIC_BODY_BYTES,
+): String? {
+    if (body.isNullOrEmpty()) return null
+    val utf8 = body.toByteArray(Charsets.UTF_8)
+    if (utf8.size <= maxBytes) return body
+    var end = maxBytes
+    while (end > 0 && (utf8[end].toInt() and 0xC0) == 0x80) {
+        end--
+    }
+    return String(utf8, 0, end, Charsets.UTF_8)
+}
+
 object NetworkTrafficStore {
     private const val PREFS_NAME = "kelpie_network_traffic"
     private const val DATA_KEY = "data"
+    private const val MEMORY_TRIM_KEEP_RECENT_BODIES = 100
 
     private lateinit var prefs: SharedPreferences
     private lateinit var persistence: NetworkTrafficPersistence
-    private val nativeHandle = NativeCore.networkTrafficStoreCreate()
+    private val nativeHandle: Long by lazy { NativeCore.networkTrafficStoreCreate() }
     private val lock = Any()
     private val _entries = MutableStateFlow<List<TrafficEntry>>(emptyList())
     val entries: StateFlow<List<TrafficEntry>> = _entries.asStateFlow()
@@ -77,44 +94,79 @@ object NetworkTrafficStore {
                     migrated = { check(prefs.edit().remove(DATA_KEY).commit()) { "Legacy migration could not be saved" } },
                 )
             val saved = persistence.load()
-            val json =
-                if (saved != null && runCatching { parseTrafficEntries(saved) }.isSuccess) {
-                    saved
+            val parsedSaved = saved?.let { runCatching { parseTrafficEntries(it) }.getOrNull() }
+            val parsedLegacy =
+                if (parsedSaved != null) {
+                    null
                 } else {
                     if (saved != null) persistence.preserveUnreadableFile()
-                    prefs.getString(DATA_KEY, null)?.takeIf { runCatching { parseTrafficEntries(it) }.isSuccess }
+                    prefs.getString(DATA_KEY, null)?.let { runCatching { parseTrafficEntries(it) }.getOrNull() }
                 }
-            NativeCore.networkTrafficStoreLoadJson(nativeHandle, json)
-            _entries.value = parseTrafficEntries(NativeCore.networkTrafficStoreToJson(nativeHandle))
+            val initialEntries = (parsedSaved ?: parsedLegacy).orEmpty().map(::normalizeEntry)
+            val normalizedList = ArrayList<TrafficEntry>(initialEntries.size)
+            for (item in initialEntries) {
+                if (NativeCore.networkTrafficStoreAppendJson(nativeHandle, trafficEntryToJson(item))) {
+                    normalizedList.add(item)
+                }
+            }
+            val nativeCount = NativeCore.networkTrafficStoreCount(nativeHandle)
+            _entries.value = if (normalizedList.size > nativeCount) normalizedList.takeLast(nativeCount) else normalizedList
             synchronizeSelection()
-            if (prefs.contains(DATA_KEY) && json != null) persistence.save(_entries.value)
+            if (prefs.contains(DATA_KEY) && (parsedSaved != null || parsedLegacy != null)) persistence.save(_entries.value)
         }
     }
 
     fun append(entry: TrafficEntry) {
         synchronized(lock) {
             ensureInitialized()
-            val accepted =
-                entry.copy(
-                    id = entry.id.ifEmpty { UUID.randomUUID().toString() },
-                    startTime = entry.startTime.ifEmpty { TrafficEntry(method = "GET", url = "", statusCode = 0, contentType = "").startTime },
-                )
-            if (!NativeCore.networkTrafficStoreAppendJson(nativeHandle, trafficEntryToJson(accepted))) return
-            val normalized =
-                accepted.copy(
-                    method = entry.method.map { if (it in 'a'..'z') it.uppercaseChar() else it }.joinToString(""),
-                    requestHeaders = entry.requestHeaders.toMap(),
-                    responseHeaders = entry.responseHeaders.toMap(),
-                    requestBody = entry.requestBody?.takeIf { it.isNotEmpty() },
-                    responseBody = entry.responseBody?.takeIf { it.isNotEmpty() },
-                    duration = entry.duration.coerceAtLeast(0),
-                    size = entry.size.coerceAtLeast(0),
-                )
+            val normalized = normalizeEntry(entry)
+            if (!NativeCore.networkTrafficStoreAppendJson(nativeHandle, trafficEntryToJson(normalized))) return
             _entries.value = (_entries.value + normalized).takeLast(NativeCore.networkTrafficStoreCount(nativeHandle))
             synchronizeSelection()
             persistence.save(_entries.value)
         }
     }
+
+    /** Release retained request/response bodies on older non-selected entries under memory pressure. */
+    fun trimMemory() {
+        synchronized(lock) {
+            if (!::persistence.isInitialized) return
+            NativeCore.networkTrafficStoreTrimOldBodies(nativeHandle, MEMORY_TRIM_KEEP_RECENT_BODIES)
+            val current = _entries.value
+            val keepFrom = (current.size - MEMORY_TRIM_KEEP_RECENT_BODIES).coerceAtLeast(0)
+            if (keepFrom == 0) return
+            val selected = _selectedIndex.value
+            var changed = false
+            val updated =
+                current.mapIndexed { idx, item ->
+                    if (idx < keepFrom && idx != selected && (item.requestBody != null || item.responseBody != null)) {
+                        changed = true
+                        item.copy(requestBody = null, responseBody = null)
+                    } else {
+                        item
+                    }
+                }
+            if (changed) {
+                _entries.value = updated
+                persistence.flush()
+            }
+        }
+    }
+
+    private fun normalizeEntry(entry: TrafficEntry): TrafficEntry =
+        entry.copy(
+            id = entry.id.ifEmpty { UUID.randomUUID().toString() },
+            method = entry.method.map { if (it in 'a'..'z') it.uppercaseChar() else it }.joinToString(""),
+            requestHeaders = entry.requestHeaders.toMap(),
+            responseHeaders = entry.responseHeaders.toMap(),
+            requestBody = boundedBody(entry.requestBody),
+            responseBody = boundedBody(entry.responseBody),
+            startTime = entry.startTime.ifEmpty { nowIso8601Utc() },
+            duration = entry.duration.coerceAtLeast(0),
+            size = entry.size.coerceAtLeast(0),
+        )
+
+    internal fun boundedBody(body: String?): String? = boundTrafficBodyUtf8(body)
 
     fun appendDocumentNavigation(
         url: String,
