@@ -39,9 +39,10 @@ fun FavouriteEditDialog(
     var title by remember(node.id) { mutableStateOf(node.title) }
     var url by remember(node.id) { mutableStateOf(node.url) }
     val error by BookmarkStore.syncError.collectAsState()
+    val nodes by BookmarkStore.nodes.collectAsState()
     val scope = rememberCoroutineScope()
     // A node the store does not hold yet is being created, not edited.
-    val verb = if (BookmarkStore.nodes.value.any { it.id == node.id }) "Edit" else "New"
+    val verb = if (nodes.any { it.id == node.id }) "Edit" else "New"
     AlertDialog(onDismissRequest = dismiss, title = { Text(if (node.isFolder) "$verb Folder" else "$verb Favourite") }, text = {
         Column {
             OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Name") }, modifier = Modifier.testTag("browser.bookmarks.name"))
