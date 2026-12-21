@@ -10,7 +10,9 @@ import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
 import java.net.URL
 import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
@@ -183,10 +185,18 @@ class HttpURLConnectionTransport(
         const val BUFFER_SIZE = 8 * 1024
         const val MAX_ERROR_BYTES = 16 * 1024
 
-        /** Daemon worker threads for blocking HTTP exchanges. */
+        /** Bounded daemon worker pool for blocking HTTP exchanges; idle workers expire after 30s. */
         val WORKERS: ExecutorService =
-            Executors.newCachedThreadPool { runnable ->
+            ThreadPoolExecutor(
+                6,
+                6,
+                30L,
+                TimeUnit.SECONDS,
+                LinkedBlockingQueue(),
+            ) { runnable ->
                 Thread(runnable, "kelpie-openai-http").apply { isDaemon = true }
+            }.apply {
+                allowCoreThreadTimeOut(true)
             }
     }
 }

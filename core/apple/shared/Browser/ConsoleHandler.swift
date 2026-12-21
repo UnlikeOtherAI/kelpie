@@ -62,7 +62,8 @@ struct ConsoleHandler {
     /// Returns the user script to inject at document start for console capture.
     /// Saves a private reference to postMessage, then masks window.webkit.messageHandlers
     /// so Google OAuth and similar services don't detect WKWebView.
-    static var bridgeScript: WKUserScript {
+    @MainActor
+    static let bridgeScript: WKUserScript = {
         let js = """
         (function() {
             // Save private reference before masking â€” Google OAuth detects messageHandlers
@@ -147,5 +148,5 @@ struct ConsoleHandler {
         })();
         """
         return WKUserScript(source: js, injectionTime: .atDocumentStart, forMainFrameOnly: false)
-    }
+    }()
 }

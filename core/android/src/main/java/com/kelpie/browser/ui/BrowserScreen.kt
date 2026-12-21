@@ -116,8 +116,17 @@ fun BrowserScreen(
     // Every navigation a person starts, from the address field or from a panel.
     fun navigate(url: String) {
         NessieConnection.personInteracted()
-        tabStore.activeTab?.certificateWarning = null
-        tabStore.activeTab?.pendingNavigationUrl = url
+        val tab = tabStore.activeTab
+        if (tab != null) {
+            tab.certificateWarning = null
+            tab.pendingNavigationUrl = url
+            tab.isStartPage = false
+            tab.currentUrl = url
+            val targetWebView = tab.webView
+            webView = targetWebView
+            targetWebView.loadUrl(url)
+            return
+        }
         webView?.loadUrl(url)
     }
 
@@ -127,6 +136,7 @@ fun BrowserScreen(
             if (handlerContext.keyboardObserver === keyboardObserver) {
                 handlerContext.keyboardObserver = null
             }
+            keyboardObserver.dispose()
         }
     }
 

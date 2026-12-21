@@ -231,7 +231,7 @@ class BrowserGatewayBinding(
                 }
             if (view == null) return@withContext errorResponse("TAB_NOT_FOUND", "The context tab is unavailable")
 
-            fun owned(): Boolean = if (store == null) ctx.webView === view else store.tabs.value.any { it.id == target && it.webView === view }
+            fun owned(): Boolean = if (store == null) ctx.webView === view else store.tabs.value.any { it.id == target && it.liveWebView === view }
             val gateway =
                 BrowserGatewaySession(
                     mapOf(

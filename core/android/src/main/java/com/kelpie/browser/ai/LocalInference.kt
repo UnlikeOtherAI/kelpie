@@ -6,24 +6,74 @@ import android.net.Uri
 import com.kelpie.browser.ai.openai.OpenAIRuntime
 import com.kelpie.browser.nativecore.NativeCore
 import com.kelpie.browser.network.errorResponse
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.DataInputStream
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
-/** Embedded CPU inference; importing a model never contacts a server. */
+/**
+ * Embedded CPU inference; importing a model never contacts a server.
+ * Automatically unloads idle models after 5 minutes or on memory pressure / close.
+ */
 object LocalInference {
+    private const val IDLE_UNLOAD_DELAY_MS = 5L * 60L * 1000L
+
+    private val lifecycleScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val loadedState = AtomicBoolean(false)
+    private val activeInferences = AtomicInteger(0)
+    private val timerLock = Any()
+    private var idleUnloadJob: Job? = null
+
+    val isLoaded: Boolean
+        get() = loadedState.get()
+
     suspend fun execute(
         operation: String,
         body: Map<String, Any?> = emptyMap(),
         request: InferenceRequest? = null,
     ): Map<String, Any?> =
         withContext(Dispatchers.IO) {
-            val input = JSONObject(body).toString()
-            val raw = if (request == null) NativeCore.localInference(operation, input) else NativeCore.localInferenceOwned(operation, input, request.handle)
-            AIHttpJson.parseJsonObject(raw)
+            if (operation == "infer") {
+                activeInferences.incrementAndGet()
+                cancelIdleUnload()
+            } else if (operation == "load" || operation == "unload") {
+                cancelIdleUnload()
+            }
+            val result =
+                try {
+                    val input = JSONObject(body).toString()
+                    val raw =
+                        if (request == null) {
+                            NativeCore.localInference(operation, input)
+                        } else {
+                            NativeCore.localInferenceOwned(operation, input, request.handle)
+                        }
+                    AIHttpJson.parseJsonObject(raw)
+                } finally {
+                    if (operation == "infer") {
+                        val remaining = activeInferences.decrementAndGet().coerceAtLeast(0)
+                        if (remaining == 0 && loadedState.get()) scheduleIdleUnload()
+                    }
+                }
+            when (operation) {
+                "load" -> {
+                    val loaded = (result["loaded"] as? Boolean) ?: (result["success"] == true)
+                    loadedState.set(loaded)
+                    if (loaded && activeInferences.get() == 0) scheduleIdleUnload()
+                }
+                "unload" -> loadedState.set(false)
+                "status" -> (result["loaded"] as? Boolean)?.let(loadedState::set)
+            }
+            result
         }
 
     fun cancel() = NativeCore.cancelLocalInference()
@@ -48,6 +98,48 @@ object LocalInference {
             AIState.activeModel = path
         }
         return result
+    }
+
+    /** Release native GGUF weights and KV cache if no inference is running. */
+    suspend fun unloadIfIdle() {
+        if (!loadedState.get() || activeInferences.get() > 0) return
+        cancelIdleUnload()
+        execute("unload")
+        clearNativeUiState()
+    }
+
+    /** Cancel any in-flight local inference and release GGUF memory immediately. */
+    suspend fun unloadImmediately() {
+        cancelIdleUnload()
+        if (!loadedState.get() && activeInferences.get() == 0) return
+        cancel()
+        execute("unload")
+        clearNativeUiState()
+    }
+
+    private fun clearNativeUiState() {
+        if (AIState.backend == "native") {
+            AIState.backend = "platform"
+            AIState.activeModel = null
+        }
+    }
+
+    private fun scheduleIdleUnload() {
+        synchronized(timerLock) {
+            idleUnloadJob?.cancel()
+            idleUnloadJob =
+                lifecycleScope.launch {
+                    delay(IDLE_UNLOAD_DELAY_MS)
+                    unloadIfIdle()
+                }
+        }
+    }
+
+    private fun cancelIdleUnload() {
+        synchronized(timerLock) {
+            idleUnloadJob?.cancel()
+            idleUnloadJob = null
+        }
     }
 
     suspend fun importModel(

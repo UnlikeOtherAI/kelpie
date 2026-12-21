@@ -54,8 +54,7 @@ final class ConnectBrowser {
     func modelReady() async -> Bool {
         if extractionBusy { return cachedModelReady }
         #if os(iOS)
-        let status = await LocalInference.shared.execute("status")
-        cachedModelReady = status["loaded"] as? Bool == true
+        cachedModelReady = LocalInference.shared.isLoaded
         #else
         cachedModelReady = InferenceEngine.shared.isLoaded
         #endif
@@ -230,8 +229,9 @@ final class ConnectBrowser {
     func tabs() -> [[String: Any]] {
         #if os(iOS)
         return context.tabStore?.tabs.map { tab in
-            ["tabId": tab.id.uuidString, "tabVersion": ConnectDocument.version(tab.webView),
-             "url": tab.currentURL, "title": tab.pageTitle, "loading": tab.webView.isLoading,
+            ["tabId": tab.id.uuidString,
+             "tabVersion": tab.liveWebView.map { ConnectDocument.version($0) } ?? "",
+             "url": tab.currentURL, "title": tab.pageTitle, "loading": tab.isLoading,
              "active": tab.id == context.tabStore?.activeBrowserTabID]
         } ?? []
         #else
@@ -253,9 +253,12 @@ final class ConnectBrowser {
                     return nil
                     #endif
                 }
-                return ["tabId": tab.id.uuidString, "tabVersion": ConnectDocument.version(tab.renderer),
-                        "url": tab.renderer.currentURL?.absoluteString ?? "", "title": tab.renderer.currentTitle,
-                        "loading": tab.renderer.isLoading, "active": tab.id == entry.tabStore.activeTabID]
+                return ["tabId": tab.id.uuidString,
+                        "tabVersion": tab.webkitRenderer.map { ConnectDocument.version($0) } ?? "",
+                        "url": tab.webkitRenderer?.currentURL?.absoluteString ?? tab.currentURL,
+                        "title": tab.webkitRenderer?.currentTitle ?? tab.title,
+                        "loading": tab.webkitRenderer?.isLoading ?? tab.isLoading,
+                        "active": tab.id == entry.tabStore.activeTabID]
             }
         }
         #endif

@@ -21,7 +21,12 @@ final class Router: @unchecked Sendable {
     func retire() {
         retired = true
         for entry in browserGateways { entry.gateway?.retire() }
+        browserGateways.removeAll()
+        browserGateway = nil
         invalidateAllBrowserReferences()
+        routes.removeAll()
+        handlerContext = nil
+        scriptPlaybackState = nil
     }
 
     func register(_ method: String, handler: @escaping RouteHandler) {

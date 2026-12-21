@@ -62,17 +62,30 @@ class ConsoleHandler(
             """
             (function() {
                 if (console.log.__kelpieInstrumented) return;
+                var MAX_TEXT = 8192;
+                var MAX_STACK = 4096;
+                function clip(value, maxLen) {
+                    if (typeof value !== 'string') return value;
+                    return value.length > maxLen ? value.substring(0, maxLen) : value;
+                }
                 var _origConsole = {};
                 ['log','warn','error','info','debug'].forEach(function(level) {
                     _origConsole[level] = console[level];
                     console[level] = function() {
-                        var args = Array.from(arguments).map(function(a) {
-                            try { return typeof a === 'object' ? JSON.stringify(a) : String(a); }
-                            catch(e) { return String(a); }
-                        });
+                        var parts = [];
+                        var total = 0;
+                        for (var i = 0; i < arguments.length && total < MAX_TEXT; i++) {
+                            var a = arguments[i];
+                            var s;
+                            try { s = typeof a === 'object' ? JSON.stringify(a) : String(a); }
+                            catch(e) { s = String(a); }
+                            if (s && s.length > MAX_TEXT - total) s = s.substring(0, MAX_TEXT - total);
+                            parts.push(s || '');
+                            total += (s ? s.length : 0) + 1;
+                        }
                         var msg = {
                             level: level,
-                            text: args.join(' '),
+                            text: clip(parts.join(' '), MAX_TEXT),
                             timestamp: new Date().toISOString(),
                             source: '',
                             line: 0,
@@ -89,7 +102,7 @@ class ConsoleHandler(
                                     msg.line = parseInt(match[2]) || 0;
                                     msg.column = parseInt(match[3]) || 0;
                                 }
-                                msg.stackTrace = lines.slice(2).join('\n');
+                                msg.stackTrace = clip(lines.slice(2).join('\n'), MAX_STACK);
                             }
                         } catch(e) {}
                         if (window.KelpieBridge) window.KelpieBridge.onConsoleMessage(JSON.stringify(msg));
@@ -101,24 +114,24 @@ class ConsoleHandler(
                     if (window.KelpieBridge) window.KelpieBridge.onConsoleMessage(JSON.stringify({
                         level: 'error',
                         type: 'uncaught-exception',
-                        text: e.message || String(e),
+                        text: clip(e.message || String(e), MAX_TEXT),
                         source: e.filename || '',
                         line: e.lineno || 0,
                         column: e.colno || 0,
                         timestamp: new Date().toISOString(),
-                        stackTrace: e.error ? e.error.stack : null
+                        stackTrace: e.error ? clip(e.error.stack, MAX_STACK) : null
                     }));
                 });
                 window.addEventListener('unhandledrejection', function(e) {
                     if (window.KelpieBridge) window.KelpieBridge.onConsoleMessage(JSON.stringify({
                         level: 'error',
                         type: 'unhandled-rejection',
-                        text: 'Unhandled Promise rejection: ' + (e.reason ? (e.reason.message || String(e.reason)) : 'unknown'),
+                        text: clip('Unhandled Promise rejection: ' + (e.reason ? (e.reason.message || String(e.reason)) : 'unknown'), MAX_TEXT),
                         source: '',
                         line: 0,
                         column: 0,
                         timestamp: new Date().toISOString(),
-                        stackTrace: e.reason ? e.reason.stack : null
+                        stackTrace: e.reason ? clip(e.reason.stack, MAX_STACK) : null
                     }));
                 });
             })();

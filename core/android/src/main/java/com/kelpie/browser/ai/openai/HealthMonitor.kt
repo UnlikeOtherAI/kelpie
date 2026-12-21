@@ -22,15 +22,24 @@ class HealthMonitor(
     @Volatile
     private var sheetOpen = false
 
+    @Volatile
+    private var foreground = true
+
     fun setSheetOpen(open: Boolean) {
         sheetOpen = open
+        refresh()
+    }
+
+    fun setForeground(inForeground: Boolean) {
+        if (foreground == inForeground) return
+        foreground = inForeground
         refresh()
     }
 
     /** Call after selection or backend changes. */
     @Synchronized
     fun refresh() {
-        val shouldRun = service.activeEndpoint() != null && (service.isOpenAIActive || sheetOpen)
+        val shouldRun = foreground && service.activeEndpoint() != null && (service.isOpenAIActive || sheetOpen)
         if (!shouldRun) {
             job?.cancel()
             job = null
@@ -51,7 +60,7 @@ class HealthMonitor(
         var failures = 0
         while (scope.isActive) {
             val endpoint = service.activeEndpoint() ?: return
-            if (!service.isOpenAIActive && !sheetOpen) return
+            if (!foreground || (!service.isOpenAIActive && !sheetOpen)) return
             service.probe(endpoint, service.store.active()?.model ?: endpoint.model)
             val state = service.healthOf(endpoint.id).state
             failures = if (HealthPollSchedule.isHealthy(state)) 0 else failures + 1

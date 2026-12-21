@@ -128,11 +128,15 @@ extension BrowserView {
                 webViewContainer
                     .frame(width: stageSize.width, height: stageSize.height)
                     .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+                    .background {
+                        RoundedRectangle(cornerRadius: 26, style: .continuous)
+                            .fill(Color(uiColor: .systemBackground))
+                            .shadow(color: .black.opacity(0.18), radius: 18, y: 8)
+                    }
                     .overlay {
                         RoundedRectangle(cornerRadius: 26, style: .continuous)
                             .stroke(Color.white.opacity(0.7), lineWidth: 1)
                     }
-                    .shadow(color: .black.opacity(0.18), radius: 18, y: 8)
             }
             .frame(width: stageSize.width, height: stageSize.height + tabletViewportStageTopChromeHeight)
         }

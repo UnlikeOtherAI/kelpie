@@ -145,9 +145,9 @@ private fun AccountAvatar(
     data: ByteArray?,
     label: String?,
 ) {
-    val avatar = remember(data) { data?.let(::decodeAvatar) }
+    val avatar = remember(data) { data?.let(::decodeAvatar)?.asImageBitmap() }
     if (avatar != null) {
-        Image(avatar.asImageBitmap(), label, Modifier.size(32.dp).clip(CircleShape))
+        Image(avatar, label, Modifier.size(32.dp).clip(CircleShape))
     } else {
         Icon(Icons.Default.PersonOutline, label)
     }
@@ -156,7 +156,10 @@ private fun AccountAvatar(
 private fun decodeAvatar(data: ByteArray): android.graphics.Bitmap? {
     val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(data, 0, data.size, options)
-    options.inSampleSize = maxOf(1, maxOf(options.outWidth, options.outHeight) / 128)
+    var sample = 1
+    val largest = maxOf(options.outWidth, options.outHeight)
+    while (largest / (sample * 2) >= 128) sample *= 2
+    options.inSampleSize = sample
     options.inJustDecodeBounds = false
     return BitmapFactory.decodeByteArray(data, 0, data.size, options)
 }
