@@ -83,7 +83,7 @@ void DesktopEngine::Impl::MarkAgentActivity(Tab& tab) {
   tab.last_active_at = now;
   tab.last_agent_activity_at = now;
   tab.memory_purged = false;
-  if (tab.browser && !IsTabActive(tab)) {
+  if (tab.browser && (!IsTabActive(tab) || window_hidden)) {
     if (CefRefPtr<CefBrowserHost> host = tab.browser->GetHost()) {
       host->WasHidden(false);
     }
@@ -180,6 +180,8 @@ BrowserControlResult DesktopEngine::Impl::MaterializeTabOnUi(Tab& tab, bool visi
 
   tab.browser = created;
   tab.devtools = NewDevToolsSession(created, tab.id);
+  tab.navigation_error.clear();
+  tab.certificate_warning.reset();
   tab.pending_navigation_url = should_restore ? tab.url : std::string();
   tab.restoring_from_dormancy = should_restore;
   tab.loading = should_restore;
@@ -207,10 +209,15 @@ BrowserControlResult DesktopEngine::Impl::EnsureTabMaterialized(TabLease lease, 
   while (true) {
     const auto remaining = engine_control::RemainingTimeout(started, timeout);
     if (remaining <= Timeout::zero()) break;
-    const auto result = RunOnUi([this, lease, visible, restore_url] {
+    auto needs_restore_wait = std::make_shared<bool>(false);
+    const auto result = RunOnUi([this, lease, visible, restore_url, needs_restore_wait] {
       auto* tab = FindTab(lease);
       if (!tab) return BrowserControlResult::Failure("TAB_NOT_FOUND", "The tab does not exist or is stale");
-      return MaterializeTabOnUi(*tab, visible, restore_url);
+      const auto materialized = MaterializeTabOnUi(*tab, visible, restore_url);
+      if (materialized.ok) {
+        *needs_restore_wait = tab->restoring_from_dormancy;
+      }
+      return materialized;
     }, remaining);
     if (!result.ok) {
       if (result.error_code != kPartitionNotReady && result.error_code != kTabDiscarding) {
@@ -219,7 +226,7 @@ BrowserControlResult DesktopEngine::Impl::EnsureTabMaterialized(TabLease lease, 
       std::this_thread::sleep_for(std::chrono::milliseconds(20));
       continue;
     }
-    if (!wait_for_restore) return result;
+    if (!wait_for_restore || !*needs_restore_wait) return result;
 
     while (true) {
       const auto wait_remaining = engine_control::RemainingTimeout(started, timeout);
@@ -230,9 +237,10 @@ BrowserControlResult DesktopEngine::Impl::EnsureTabMaterialized(TabLease lease, 
         if (!tab) return BrowserControlResult::Failure("TAB_NOT_FOUND", "The tab does not exist or is stale");
         if (!tab->restoring_from_dormancy || !tab->loading ||
             !tab->navigation_error.empty() || tab->certificate_warning.has_value()) {
+          const bool was_restoring = tab->restoring_from_dormancy;
           tab->restoring_from_dormancy = false;
           *ready = true;
-          if (!tab->navigation_error.empty()) {
+          if (was_restoring && !tab->navigation_error.empty()) {
             return BrowserControlResult::Failure("NAVIGATION_ERROR", tab->navigation_error);
           }
           return BrowserControlResult::Success(Snapshot(*tab));
