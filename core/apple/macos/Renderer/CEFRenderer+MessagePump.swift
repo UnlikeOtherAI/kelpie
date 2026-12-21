@@ -71,8 +71,23 @@ extension CEFRenderer {
         }
     }
 
+    func purgeBackgroundMemory() {
+        guard !isActive, !isRetired else { return }
+        bridge?.purgeMemory()
+    }
+
     var hasActiveMediaAccess: Bool {
         bridge?.hasActiveMediaAccess() ?? false
+    }
+
+    func setBackgroundAgentActive(_ active: Bool) {
+        guard isBackgroundAgentActive != active else { return }
+        isBackgroundAgentActive = active
+        if active {
+            bridge?.setHidden(false)
+        } else if containerView.isHidden {
+            bridge?.setHidden(true)
+        }
     }
 
     private static let mediaPlaybackProbeJS = """

@@ -22,6 +22,7 @@ constexpr auto kMaintenanceInterval = std::chrono::seconds(2);
 constexpr auto kBackgroundPurgeIdleDelay = std::chrono::seconds(4);
 constexpr auto kExcessBackgroundDiscardDelay = std::chrono::seconds(12);
 constexpr auto kDeepIdleDiscardDelay = std::chrono::seconds(25);
+constexpr auto kAgentActivityProtectionInterval = std::chrono::minutes(5);
 // Keep the active tab plus 2 MRU background tabs hot for instant switching,
 // tightening to active + 1 MRU after deep idle or when minimized.
 constexpr std::size_t kWarmBackgroundTabLimit = 2;
@@ -71,11 +72,32 @@ bool DesktopEngine::Impl::IsTabActive(const Tab& tab) const {
   return browser && tab.browser && browser->IsSame(tab.browser);
 }
 
+bool DesktopEngine::Impl::HasActiveAgentLease(
+    const Tab& tab, std::chrono::steady_clock::time_point now) const {
+  return tab.last_agent_activity_at.has_value() &&
+         (now - *tab.last_agent_activity_at) < kAgentActivityProtectionInterval;
+}
+
+void DesktopEngine::Impl::MarkAgentActivity(Tab& tab) {
+  const auto now = std::chrono::steady_clock::now();
+  tab.last_active_at = now;
+  tab.last_agent_activity_at = now;
+  tab.memory_purged = false;
+  if (tab.browser && !IsTabActive(tab)) {
+    if (CefRefPtr<CefBrowserHost> host = tab.browser->GetHost()) {
+      host->WasHidden(false);
+    }
+  }
+}
+
 void DesktopEngine::Impl::SetTabVisible(CefRefPtr<CefBrowser> target, bool visible) {
   if (!target) return;
   CefRefPtr<CefBrowserHost> host = target->GetHost();
   if (!host) return;
-  const bool effective_hidden = !visible || window_hidden;
+  const auto now = std::chrono::steady_clock::now();
+  const Tab* tab = FindTab(target);
+  const bool agent_active = tab != nullptr && HasActiveAgentLease(*tab, now);
+  const bool effective_hidden = (!visible || window_hidden) && !agent_active;
 #if defined(_WIN32)
   const HWND hwnd = host->GetWindowHandle();
   if (visible) {
@@ -91,7 +113,7 @@ void DesktopEngine::Impl::SetTabVisible(CefRefPtr<CefBrowser> target, bool visib
     }
     host->WasHidden(effective_hidden);
   } else {
-    host->WasHidden(true);
+    host->WasHidden(effective_hidden);
     if (hwnd != nullptr && ::IsWindow(hwnd)) {
       ::ShowWindow(hwnd, SW_HIDE);
     }
@@ -101,7 +123,7 @@ void DesktopEngine::Impl::SetTabVisible(CefRefPtr<CefBrowser> target, bool visib
 #endif
 }
 
-BrowserControlResult DesktopEngine::Impl::MaterializeTabOnUi(Tab& tab, bool visible) {
+BrowserControlResult DesktopEngine::Impl::MaterializeTabOnUi(Tab& tab, bool visible, bool restore_url) {
   if (tab.closing) {
     return BrowserControlResult::Failure("TAB_NOT_FOUND", "The tab is closing");
   }
@@ -147,17 +169,20 @@ BrowserControlResult DesktopEngine::Impl::MaterializeTabOnUi(Tab& tab, bool visi
     return BrowserControlResult::Failure("INTERNAL", "No native browser window factory is configured");
   }
 
+  const bool should_restore = restore_url && !tab.url.empty() && tab.url != "about:blank";
+  const std::string initial_url = should_restore ? tab.url : std::string("about:blank");
   CefBrowserSettings settings;
   CefRefPtr<CefBrowser> created =
-      CefBrowserHost::CreateBrowserSync(window_info, client, tab.url, settings, nullptr, request_context);
+      CefBrowserHost::CreateBrowserSync(window_info, client, initial_url, settings, nullptr, request_context);
   if (!created) {
     return BrowserControlResult::Failure("INTERNAL", "CEF did not create the tab");
   }
 
   tab.browser = created;
   tab.devtools = NewDevToolsSession(created, tab.id);
-  tab.pending_navigation_url = tab.url;
-  tab.loading = true;
+  tab.pending_navigation_url = should_restore ? tab.url : std::string();
+  tab.restoring_from_dormancy = should_restore;
+  tab.loading = should_restore;
   tab.load_progress = 0;
   tab.memory_purged = false;
   tab.media_access_active = false;
@@ -169,32 +194,63 @@ BrowserControlResult DesktopEngine::Impl::MaterializeTabOnUi(Tab& tab, bool visi
 }
 
 BrowserControlResult DesktopEngine::Impl::EnsureTabMaterialized(TabLease lease, bool visible,
-                                                                Timeout timeout) {
+                                                                Timeout timeout,
+                                                                bool wait_for_restore,
+                                                                bool restore_url) {
   if (CefCurrentlyOn(TID_UI)) {
     auto* tab = FindTab(lease);
     if (!tab) return BrowserControlResult::Failure("TAB_NOT_FOUND", "The tab does not exist or is stale");
-    return MaterializeTabOnUi(*tab, visible);
+    return MaterializeTabOnUi(*tab, visible, restore_url);
   }
 
   const auto started = std::chrono::steady_clock::now();
   while (true) {
     const auto remaining = engine_control::RemainingTimeout(started, timeout);
     if (remaining <= Timeout::zero()) break;
-    const auto result = RunOnUi([this, lease, visible] {
+    const auto result = RunOnUi([this, lease, visible, restore_url] {
       auto* tab = FindTab(lease);
       if (!tab) return BrowserControlResult::Failure("TAB_NOT_FOUND", "The tab does not exist or is stale");
-      return MaterializeTabOnUi(*tab, visible);
+      return MaterializeTabOnUi(*tab, visible, restore_url);
     }, remaining);
-    if (result.ok || (result.error_code != kPartitionNotReady && result.error_code != kTabDiscarding)) {
-      return result;
+    if (!result.ok) {
+      if (result.error_code != kPartitionNotReady && result.error_code != kTabDiscarding) {
+        return result;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(20));
+      continue;
     }
-    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    if (!wait_for_restore) return result;
+
+    while (true) {
+      const auto wait_remaining = engine_control::RemainingTimeout(started, timeout);
+      if (wait_remaining <= Timeout::zero()) break;
+      auto ready = std::make_shared<bool>(false);
+      const auto poll = RunOnUi([this, lease, ready] {
+        auto* tab = FindTab(lease);
+        if (!tab) return BrowserControlResult::Failure("TAB_NOT_FOUND", "The tab does not exist or is stale");
+        if (!tab->restoring_from_dormancy || !tab->loading ||
+            !tab->navigation_error.empty() || tab->certificate_warning.has_value()) {
+          tab->restoring_from_dormancy = false;
+          *ready = true;
+          if (!tab->navigation_error.empty()) {
+            return BrowserControlResult::Failure("NAVIGATION_ERROR", tab->navigation_error);
+          }
+          return BrowserControlResult::Success(Snapshot(*tab));
+        }
+        return BrowserControlResult::Success(Snapshot(*tab));
+      }, wait_remaining);
+      if (!poll.ok) return poll;
+      if (*ready) return poll;
+      std::this_thread::sleep_for(std::chrono::milliseconds(25));
+    }
+    return result;
   }
   return BrowserControlResult::Failure("TIMEOUT", "Tab materialization timed out");
 }
 
 bool DesktopEngine::Impl::CanDiscardTab(const Tab& tab) const {
   if (!tab.browser || tab.closing || tab.discarding || IsTabActive(tab)) return false;
+  if (HasActiveAgentLease(tab, std::chrono::steady_clock::now())) return false;
   if (tab.loading || tab.media_access_active || tab.inspector.active || tab.certificate_warning.has_value()) {
     return false;
   }
@@ -235,6 +291,12 @@ void DesktopEngine::Impl::RunTabMemoryMaintenanceOnUi() {
   bool reclaimed = false;
   for (std::size_t i = 0; i < background.size(); ++i) {
     Tab* tab = background[i];
+    if (HasActiveAgentLease(*tab, now)) continue;
+    if (tab->last_agent_activity_at.has_value()) {
+      // Agent lease expired: restore hidden throttling before normal reclamation.
+      tab->last_agent_activity_at.reset();
+      SetTabVisible(tab->browser, false);
+    }
     const auto idle = now - tab->last_active_at;
     const bool over_warm_budget = i >= kWarmBackgroundTabLimit && idle >= kExcessBackgroundDiscardDelay;
     const bool deep_idle_excess =
@@ -306,12 +368,16 @@ void DesktopEngine::SetWindowHidden(bool hidden) {
     if (impl->window_hidden == hidden) return BrowserControlResult::Success();
     impl->window_hidden = hidden;
     if (impl->browser && impl->browser->GetHost()) {
-      impl->browser->GetHost()->WasHidden(hidden);
+      const auto now = std::chrono::steady_clock::now();
+      const auto* active = impl->ActiveTab();
+      const bool keep_active = active != nullptr && impl->HasActiveAgentLease(*active, now);
+      impl->browser->GetHost()->WasHidden(hidden && !keep_active);
     }
     if (hidden && impl->unknown_operations->load() == 0) {
+      const auto now = std::chrono::steady_clock::now();
       for (auto& tab : impl->tabs) {
         if (!tab.browser || tab.closing || tab.discarding || tab.loading ||
-            tab.inspector.active || tab.certificate_warning) {
+            tab.inspector.active || tab.certificate_warning || impl->HasActiveAgentLease(tab, now)) {
           continue;
         }
         if (tab.devtools) {

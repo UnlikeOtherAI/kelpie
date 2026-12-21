@@ -31,6 +31,25 @@ enum WebKitWindowPolicy {
     }
 
     private static let webSchemes: Set<String> = ["http", "https", "about", "data", "blob", "file", "javascript"]
+
+    /// WebKit's `_WKNavigationActionPolicyAllowWithoutTryingAppLink` (`allow + 2`):
+    /// allows an HTTP(S) navigation inside the WebView without asking LaunchServices
+    /// to hand it off to a Universal Link app.
+    static let allowWithoutAppLink: WKNavigationActionPolicy =
+        WKNavigationActionPolicy(rawValue: WKNavigationActionPolicy.allow.rawValue + 2) ?? .allow
+
+    static func navigationPolicy(
+        for action: WKNavigationAction,
+        keepHTTPInBrowser: Bool
+    ) -> WKNavigationActionPolicy {
+        if action.shouldPerformDownload { return .download }
+        if keepHTTPInBrowser,
+           let scheme = action.request.url?.scheme?.lowercased(),
+           scheme == "http" || scheme == "https" {
+            return allowWithoutAppLink
+        }
+        return .allow
+    }
 }
 
 /// A page's request to open another app, as shown to the person.

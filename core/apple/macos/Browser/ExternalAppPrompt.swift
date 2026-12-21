@@ -40,6 +40,11 @@ enum ExternalAppPrompt {
 
     private static func isOnScreen(_ view: NSView) -> Bool {
         guard let window = view.window else { return false }
+        var ancestor = view.superview
+        while let current = ancestor {
+            if current is BackgroundWebKitHostView { return false }
+            ancestor = current.superview
+        }
         return window.isVisible && !view.isHiddenOrHasHiddenAncestor
     }
 
