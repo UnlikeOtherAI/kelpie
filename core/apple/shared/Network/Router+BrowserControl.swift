@@ -90,7 +90,11 @@ extension Router {
         let owned: @MainActor () -> Bool = { [weak self] in
             guard let self, self.browserProfile == profile else { return false }
             if external && (self.selectedBrowserTabId != nil || context.tabStore(windowId: nil, tabId: nil) != nil) { return false }
-            guard let current = try? context.resolveRenderer(tabId: external ? nil : target) else { return false }
+            guard let current = try? context.resolveRenderer(
+                tabId: external ? nil : target,
+                restoreIfDormant: false,
+                markAgentActivity: false
+            ) else { return false }
             return current === renderer
         }
         #endif
@@ -251,10 +255,14 @@ extension Router {
                 }
                 #else
                 let targetTabId = params["tabId"] as? String
-                let renderer = try context.resolveRenderer(tabId: targetTabId)
+                let renderer = try await context.resolveReadyRenderer(tabId: targetTabId)
                 let result = try await renderer.evaluateBrowserControlJS(expression)
                 if context.targetsRegisteredTabs {
-                    guard (try? context.resolveRenderer(tabId: targetTabId)) === renderer else {
+                    guard (try? context.resolveRenderer(
+                        tabId: targetTabId,
+                        restoreIfDormant: false,
+                        markAgentActivity: false
+                    )) === renderer else {
                         return errorResponse(code: "TAB_CHANGED", message: "The target renderer changed")
                     }
                 }

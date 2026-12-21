@@ -78,7 +78,15 @@ final class Tab: ObservableObject, Identifiable {
     @Published var isStartPage: Bool = true
     @Published var certificateWarning: CertificateWarning?
     var lastActiveAt = Date()
+    var lastAgentActivityAt: Date?
+    var isRestoringFromDormancy = false
     var backgroundMemoryPurged = false
+
+    func markAgentActivity(at now: Date = Date()) {
+        lastActiveAt = now
+        lastAgentActivityAt = now
+        backgroundMemoryPurged = false
+    }
 
     /// Label shown in the tab bar: the caller-supplied name when there is one,
     /// otherwise the page title.
@@ -166,6 +174,7 @@ final class Tab: ObservableObject, Identifiable {
         retireWebKitRenderer()
         retireChromiumRenderer()
         isLoading = false
+        isRestoringFromDormancy = false
         backgroundMemoryPurged = false
     }
 

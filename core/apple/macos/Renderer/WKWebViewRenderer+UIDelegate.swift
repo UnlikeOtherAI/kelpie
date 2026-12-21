@@ -10,7 +10,7 @@ extension WKWebViewRenderer: WKUIDelegate {
         initiatedByFrame frame: WKFrameInfo,
         completionHandler: @escaping @MainActor @Sendable ([URL]?) -> Void
     ) {
-        guard let window = webView.window, window.attachedSheet == nil,
+        guard !isBackgroundHosted, let window = webView.window, window.attachedSheet == nil,
               !webView.isHiddenOrHasHiddenAncestor else {
             completionHandler(nil)
             return
@@ -38,6 +38,34 @@ extension WKWebViewRenderer: WKUIDelegate {
     }
 
     func webViewDidClose(_ webView: WKWebView) { onClose?() }
+
+    func webView(
+        _ webView: WKWebView,
+        requestMediaCapturePermissionFor origin: WKSecurityOrigin,
+        initiatedByFrame frame: WKFrameInfo,
+        type: WKMediaCaptureType,
+        decisionHandler: @escaping (WKPermissionDecision) -> Void
+    ) {
+        guard type == .microphone else {
+            decisionHandler(.prompt)
+            return
+        }
+        guard frame.isMainFrame, !isBackgroundHosted, webView.window?.isKeyWindow == true,
+              let site = MacMicrophonePermission.origin(scheme: origin.protocol, host: origin.host, port: origin.port)
+        else { decisionHandler(.deny); return }
+
+        let navigationStart = documentNavigationStart
+        MacMicrophonePermission.request(
+            site,
+            stillCurrent: { [weak self, weak webView] in
+                guard let self, let webView, !self.isBackgroundHosted, webView.window?.isVisible == true,
+                      !webView.isHiddenOrHasHiddenAncestor,
+                      self.documentNavigationStart == navigationStart else { return false }
+                return MacMicrophonePermission.origin(for: webView.url) == site
+            },
+            completion: { decisionHandler($0 ? .grant : .deny) }
+        )
+    }
 
     // MARK: - JavaScript dialogs
 
