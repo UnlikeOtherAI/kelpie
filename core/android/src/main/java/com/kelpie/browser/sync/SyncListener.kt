@@ -9,8 +9,6 @@ import io.ktor.server.application.call
 import io.ktor.server.engine.ApplicationEngine
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.netty.Netty
-import io.netty.buffer.UnpooledByteBufAllocator
-import io.netty.channel.ChannelOption
 import io.ktor.server.plugins.origin
 import io.ktor.server.request.receiveChannel
 import io.ktor.server.response.header
@@ -20,6 +18,8 @@ import io.ktor.server.routing.route
 import io.ktor.server.routing.routing
 import io.ktor.utils.io.core.readBytes
 import io.ktor.utils.io.readRemaining
+import io.netty.buffer.UnpooledByteBufAllocator
+import io.netty.channel.ChannelOption
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**

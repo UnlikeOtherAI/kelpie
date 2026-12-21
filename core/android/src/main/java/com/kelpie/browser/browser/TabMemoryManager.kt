@@ -6,7 +6,6 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.webkit.WebView
 import com.kelpie.browser.ai.LocalInference
 import com.kelpie.browser.connect.NessieConnection
 import com.kelpie.browser.network.KelpieHttpClient
@@ -123,7 +122,9 @@ class TabMemoryManager(
         if (tab.id == tabStore.activeTabId.value) return false
         if (tab.isLoading || tab.certificateWarning != null) return false
         if (NessieConnection.isTabPinned(tab.id)) return false
-        if (tabStore.handlerContext.dialogState.current?.tabId == tab.id) return false
+        val activeDialogTabId = tabStore.handlerContext.dialogState.current
+            ?.tabId
+        if (activeDialogTabId == tab.id) return false
         if (tabStore.popupPresenter?.hasPopupFor(wv) == true) return false
         if (BrowserDownloads.hasActiveDownload(tab.id)) return false
         if (tabStore.microphonePermission?.hasPendingFor(wv) == true) return false

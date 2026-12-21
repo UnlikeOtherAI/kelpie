@@ -27,6 +27,7 @@ internal class WebMicrophonePermission(
     private var systemPromptInFlight = false
 
     fun hasPendingFor(view: WebView): Boolean = pending?.view === view
+
     private val launcher =
         activity.activityResultRegistry.register(
             "kelpie.microphone.${UUID.randomUUID()}",
