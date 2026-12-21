@@ -262,9 +262,10 @@ internal fun ChromeButton(
     IconButton(
         onClick = action,
         enabled = enabled,
-        colors = IconButtonDefaults.iconButtonColors(
-            disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-        ),
+        colors =
+            IconButtonDefaults.iconButtonColors(
+                disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+            ),
         modifier = Modifier.size(44.dp).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f), CircleShape),
     ) {
         Icon(icon, label, Modifier.size(20.dp))
