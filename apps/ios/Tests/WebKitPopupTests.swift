@@ -396,19 +396,23 @@ final class WebKitPopupTests: XCTestCase {
         }
         let parentPopup = try XCTUnwrap(store.popups.first)
         XCTAssertEqual(parentPopup.openerTabID, secondTab.id)
+        let parentWebView = parentPopup.tab.webView
 
-        _ = try await parentPopup.tab.webView.evaluateJavaScript("window.nested = window.open('about:blank', 'nested', 'width=320,height=420'); 0")
+        _ = try await parentWebView.evaluateJavaScript("window.nested = window.open('about:blank', 'nested', 'width=320,height=420'); 0")
         try await waitFor {
             store.popups.count == 2 &&
                 root.presentedViewController?.presentedViewController?.isBeingPresented == false
         }
         let childPopup = try XCTUnwrap(store.popups.last)
         XCTAssertEqual(childPopup.openerTabID, parentPopup.tab.id)
+        let childWebView = childPopup.tab.webView
 
         store.closeBrowserTab(id: secondTab.id)
         XCTAssertTrue(store.popups.isEmpty)
-        XCTAssertNil(parentPopup.tab.webView.uiDelegate)
-        XCTAssertNil(childPopup.tab.webView.uiDelegate)
+        XCTAssertNil(parentPopup.tab.liveWebView)
+        XCTAssertNil(childPopup.tab.liveWebView)
+        XCTAssertNil(parentWebView.uiDelegate)
+        XCTAssertNil(childWebView.uiDelegate)
         XCTAssertEqual(store.tabs.count, 1)
         try await waitFor { root.presentedViewController == nil }
     }
