@@ -257,6 +257,10 @@ The Windows shell places curved tabs in the title bar, a new-tab plus at the top
 
 Every platform keeps a persisted home page URL. Fresh launches load that URL instead of a hard-coded blank tab, and automation can change it remotely with `set-home` / `get-home` or the matching CLI commands `kelpie home set` / `kelpie home get`.
 
+### Memory Management & Lazy Session Restore
+
+On macOS, Windows, Linux, iOS, and Android, session restore materializes only the active tab on launch while keeping inactive restored tabs (and unvisited start-page tabs) dormant until selected or targeted by automation/MCP, preserving tab identity, URL, title, and storage partition isolation. During browsing, Kelpie keeps the active tab plus warm most-recently-used background tabs for instant switching (2 on desktop and >= 6 GB mobile devices; 1 on < 6 GB mobile devices), suspends hidden renderers and non-playing media, purges idle JavaScript heaps on desktop, and hibernates excess untouched background tabs (preserving bounded WebKit `interactionState` on iOS and bounded `WebView.saveState` bundles on Android, tightening on deep idle, window minimize/hide, app backgrounding, or OS memory warnings/pressure, while skipping tabs that are loading, showing dialogs or certificate warnings, owning pop-ups, downloading files, playing media or using camera/microphone, pinned by Nessie, or actively targeted by automation within a 5-minute activity lease). While an automation lease is active, background tabs remain unthrottled without stealing focus or breaking `rendererVisibility`/`screenshot` visibility rules, and Apple WebKit automation tabs keep HTTP(S) navigations inside Kelpie instead of handing them off to Universal Link apps; once idle past the lease window, they rejoin normal background throttling and hibernation. On-device GGUF models automatically unload when idle (5 minutes on mobile, 15 minutes on macOS) or under background/memory pressure. Selecting or automating a dormant tab re-materializes it transparently and waits for the restored page to load before running page evaluation or browser-control reads.
+
 ### Untrusted HTTPS certificates
 
 When a site presents a self-signed, expired, or hostname-mismatched TLS certificate (for example a local device on `https://192.168.1.105/`), Kelpie pauses the navigation and displays a per-tab certificate warning naming the URL, host, error reason, subject, issuer, and SHA-256 fingerprint on macOS (WebKit and Chromium), Windows, Linux, iOS, and Android. Choose **Continue Anyway (Unsafe)** to trust that exact leaf certificate for that host and port for the current session (scoped to the tab's storage partition) and reload the page including its subresources and WebSockets, or **Go Back** to cancel. Automation and MCP agents receive `CERTIFICATE_WARNING` from `navigate` / `tab.goto` and can inspect or dismiss the warning via `get-certificate-warning` / `handle-certificate-warning` (`kelpie_get_certificate_warning`, `kelpie_handle_certificate_warning`, CLI `kelpie certificate check|proceed|cancel`).
@@ -273,7 +277,7 @@ When an iPhone or iPad running Kelpie connects to an Apple TV via AirPlay, the a
 
 ## Screenshots
 
-Capture viewport or full-page screenshots on demand in PNG or JPEG. Full-page mode now works across iOS, Android, and macOS, each using its renderer's native mechanism: iOS takes an unclipped `WKWebView` snapshot of the full content, Android paints the whole document into a full-height bitmap via `WebView.draw`, and macOS scrolls-and-stitches the page viewport-by-viewport (covering both the WebKit and Chromium renderers). Quality is adjustable for JPEG. Screenshot responses now include explicit viewport-mapping metadata: viewport width and height, device pixel ratio, and computed image-to-viewport scale factors. That makes the coordinate space visible to LLMs instead of forcing them to guess from image size alone.
+Capture viewport or full-page screenshots on demand in PNG or JPEG. Full-page mode works across iOS, Android, and macOS, each scrolling and stitching viewport-by-viewport with bounded memory: macOS and iOS cap full-page height to 16,384 CSS px (and 24 MP backing canvas on iOS), Android caps to a heap-bounded 16,384 px ceiling and draws `viewport`-resolution captures directly at CSS scale, and all three emit `truncated: true` when clamped to avoid unbounded bitmap allocation. Quality is adjustable for JPEG. Screenshot responses include explicit viewport-mapping metadata: viewport width and height, device pixel ratio, and computed image-to-viewport scale factors. That makes the coordinate space visible to LLMs instead of forcing them to guess from image size alone.
 
 On macOS, WebKit and Chromium can pause animation frames and WebGL painting
 while the selected tab's window is fully covered. Tab listings report native
@@ -602,6 +606,8 @@ On iOS, Android, macOS, and Linux, the current tab set is also persisted automat
 
 On iOS and Android, the bottom address toolbar expands to 62 points/dp and
 collapses to a 34-point/dp domain lane during deliberate finger scrolling.
+On narrow screens, Back, Forward and More sit farther from the screen edges.
+Back and Forward stay visible when no history is available in their direction.
 Programmatic scrolling leaves its geometry unchanged. Tablets keep a persistent
 top tab strip with a left-side plus button, neutral grey inactive tabs, and a
 page-coloured selected tab. Every tab can close, including the final tab, which
@@ -803,6 +809,11 @@ iPad keeps a horizontally scrolling tab strip at the top, with curved tab
 shoulders, active-tab close and a New Tab control. Only the active tab follows
 the visible page background using the same median color sampler and 200ms
 transition as Mac; inactive tabs and the strip remain neutral grey.
+On iPhone, iPad and macOS WebKit, the area revealed when a page bounces past
+its edge uses the sampled page colour. Pulling a dark header down keeps the
+space above it dark until the page settles back into place.
+On iPhone and iPad, reaching the top of the page refreshes that colour even
+when the page jumps there without a scrolling gesture.
 iPhone opens a two-column tab overview by dragging upward on the bottom address
 bar, or selecting Tabs in More. Tap a preview to switch; swipe a card sideways
 or use its close button to close it. Closing the last tab creates a start tab.

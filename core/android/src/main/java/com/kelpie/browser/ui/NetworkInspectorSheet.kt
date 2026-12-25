@@ -66,7 +66,7 @@ fun NetworkInspectorSheet(onDismiss: () -> Unit) {
         NetworkRequestDetail(entry = selected, onBack = { selectedId = null }, onDone = onDismiss)
         return
     }
-    val filtered = entries.filter(filter::matches)
+    val filtered = remember(entries, filter) { entries.filter(filter::matches) }
     Column {
         SheetHeader("Network", onDone = onDismiss) {
             TextButton(onClick = NetworkTrafficStore::clear, enabled = entries.isNotEmpty()) { Text("Clear") }

@@ -50,6 +50,8 @@ final class NetworkTrafficStore: ObservableObject {
     private let persistence: NetworkTrafficPersistence
     private let storeHandle = kelpie_network_traffic_store_create()
     private var isSynchronizingSelection = false
+    private static let maxBodyBytes = 16 * 1024
+    private static let memoryTrimKeepRecentBodies = 100
 
     fileprivate static let iso8601Formatter: ISO8601DateFormatter = {
         let formatter = ISO8601DateFormatter()
@@ -84,28 +86,44 @@ final class NetworkTrafficStore: ObservableObject {
         }
         guard appended == 1 else { return }
 
-        // The core normalizes only this entry and evicts from the front. Avoid
-        // exporting and decoding every retained response body for each request.
-        let normalized = TrafficEntry(
-            id: entry.id,
-            method: String(bytes: entry.method.utf8.map { (97...122).contains($0) ? $0 - 32 : $0 }, encoding: .utf8) ?? entry.method,
-            url: entry.url,
-            statusCode: Int(Int32(truncatingIfNeeded: entry.statusCode)),
-            contentType: entry.contentType,
-            requestHeaders: entry.requestHeaders,
-            responseHeaders: entry.responseHeaders,
-            requestBody: entry.requestBody.flatMap { $0.isEmpty ? nil : $0 },
-            responseBody: entry.responseBody.flatMap { $0.isEmpty ? nil : $0 },
-            startTime: Self.iso8601Formatter.date(from: Self.iso8601Formatter.string(from: entry.startTime)) ?? entry.startTime,
-            duration: max(0, Int(Int32(truncatingIfNeeded: entry.duration))),
-            size: max(0, entry.size),
-            initiator: entry.initiator
-        )
+        let normalized = Self.normalizeEntry(entry)
         entries.append(normalized)
         let removed = entries.count - Int(kelpie_network_traffic_store_count(storeHandle))
         if removed > 0 { entries.removeFirst(removed) }
         synchronizeSelectionFromCore()
         persistence.save(entries)
+    }
+
+    /// Release retained request/response bodies on older non-selected entries under memory pressure.
+    func trimMemory() {
+        if let storeHandle {
+            kelpie_network_traffic_store_trim_old_bodies(storeHandle, Int32(Self.memoryTrimKeepRecentBodies))
+        }
+        let keepFrom = max(0, entries.count - Self.memoryTrimKeepRecentBodies)
+        guard keepFrom > 0 else { return }
+        var changed = false
+        for idx in 0..<keepFrom where idx != selectedIndex {
+            let item = entries[idx]
+            if item.requestBody != nil || item.responseBody != nil {
+                entries[idx] = TrafficEntry(
+                    id: item.id,
+                    method: item.method,
+                    url: item.url,
+                    statusCode: item.statusCode,
+                    contentType: item.contentType,
+                    requestHeaders: item.requestHeaders,
+                    responseHeaders: item.responseHeaders,
+                    requestBody: nil,
+                    responseBody: nil,
+                    startTime: item.startTime,
+                    duration: item.duration,
+                    size: item.size,
+                    initiator: item.initiator
+                )
+                changed = true
+            }
+        }
+        if changed { persistence.flush() }
     }
 
     func appendDocumentNavigation(
@@ -210,35 +228,33 @@ final class NetworkTrafficStore: ObservableObject {
 
     private func load() {
         guard let storeHandle else { return }
-
-        guard let persistedJSON = loadPersistedJSON() else { return }
-        persistedJSON.withCString { jsonPointer in
-            kelpie_network_traffic_store_load_json(storeHandle, jsonPointer)
+        autoreleasepool {
+            guard let decoded = loadPersistedEntries() else { return }
+            var normalized: [TrafficEntry] = []
+            normalized.reserveCapacity(decoded.count)
+            for entry in decoded {
+                autoreleasepool {
+                    let bounded = Self.normalizeEntry(entry)
+                    guard let entryJSON = Self.makeJSONString(from: entryPayload(for: bounded)) else { return }
+                    let appended = entryJSON.withCString { kelpie_network_traffic_store_append_json(storeHandle, $0) }
+                    if appended == 1 { normalized.append(bounded) }
+                }
+            }
+            let count = Int(kelpie_network_traffic_store_count(storeHandle))
+            if normalized.count > count {
+                normalized.removeFirst(normalized.count - count)
+            }
+            entries = normalized
+            synchronizeSelectionFromCore()
         }
-        refreshFromCore()
         if persistence.hasLegacyData { persistence.save(entries) }
-    }
-
-    private func refreshFromCore() {
-        guard let json = exportedJSON() else {
-            entries = []
-            updateSelectedIndex(nil)
-            return
-        }
-
-        entries = Self.decodeEntries(from: json) ?? []
-        synchronizeSelectionFromCore()
     }
 
     private func syncSelectionToCore() {
         guard !isSynchronizingSelection else { return }
         guard let storeHandle else { return }
         guard let index = selectedIndex else {
-            // The C API clears selection when loading a snapshot. This happens
-            // only on explicit deselection, never on the capture hot path.
-            if let json = Self.makeJSONString(from: entries.map(Self.persistedJSONObject)) {
-                json.withCString { kelpie_network_traffic_store_load_json(storeHandle, $0) }
-            }
+            kelpie_network_traffic_store_clear_selection(storeHandle)
             return
         }
         guard entries.indices.contains(index) else { return }
@@ -265,25 +281,42 @@ final class NetworkTrafficStore: ObservableObject {
         isSynchronizingSelection = false
     }
 
-    private func exportedJSON() -> String? {
-        guard let storeHandle else { return nil }
-        guard let rawPointer = kelpie_network_traffic_store_to_json(storeHandle) else { return nil }
-        defer { kelpie_free_string(rawPointer) }
-        return String(cString: rawPointer)
-    }
-
-    private func loadPersistedJSON() -> String? {
+    private func loadPersistedEntries() -> [TrafficEntry]? {
         if let data = persistence.load() {
-            if let json = normalizedPersistedJSON(from: data) { return json }
+            if let decoded = Self.decodeEntries(from: data) { return decoded }
             persistence.preserveUnreadableFile()
         }
-        if let legacy = persistence.legacyData { return normalizedPersistedJSON(from: legacy) }
+        if let legacy = persistence.legacyData { return Self.decodeEntries(from: legacy) }
         return nil
     }
 
-    private func normalizedPersistedJSON(from data: Data) -> String? {
-        guard let decoded = Self.decodeEntries(from: data) else { return nil }
-        return Self.makeJSONString(from: decoded.map(Self.persistedJSONObject))
+    private static func normalizeEntry(_ entry: TrafficEntry) -> TrafficEntry {
+        TrafficEntry(
+            id: entry.id,
+            method: String(bytes: entry.method.utf8.map { (97...122).contains($0) ? $0 - 32 : $0 }, encoding: .utf8) ?? entry.method,
+            url: entry.url,
+            statusCode: Int(Int32(truncatingIfNeeded: entry.statusCode)),
+            contentType: entry.contentType,
+            requestHeaders: entry.requestHeaders,
+            responseHeaders: entry.responseHeaders,
+            requestBody: boundedBody(entry.requestBody),
+            responseBody: boundedBody(entry.responseBody),
+            startTime: iso8601Formatter.date(from: iso8601Formatter.string(from: entry.startTime)) ?? entry.startTime,
+            duration: max(0, Int(Int32(truncatingIfNeeded: entry.duration))),
+            size: max(0, entry.size),
+            initiator: entry.initiator
+        )
+    }
+
+    private static func boundedBody(_ body: String?) -> String? {
+        guard let body, !body.isEmpty else { return nil }
+        let utf8 = body.utf8
+        guard utf8.count > maxBodyBytes else { return body }
+        var end = utf8.index(utf8.startIndex, offsetBy: maxBodyBytes)
+        while end > utf8.startIndex && end.samePosition(in: body) == nil {
+            end = utf8.index(before: end)
+        }
+        return String(body[..<end])
     }
 
     private func entryPayload(for entry: TrafficEntry) -> [String: Any] {

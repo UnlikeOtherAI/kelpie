@@ -106,6 +106,7 @@ class WindowsApp final : public ShellDelegate, public BrowserStateObserver {
   void OnActivateTabRequested(std::string id, std::uint64_t generation) override;
   void OnCloseTabRequested(std::string id, std::uint64_t generation) override;
   void OnWindowCloseRequested() override;
+  void OnWindowMinimizedChanged(bool minimized) override;
 
   void OnBrowserStateChanged(const BrowserState& state) override;
 
@@ -162,6 +163,10 @@ class WindowsApp final : public ShellDelegate, public BrowserStateObserver {
   std::unique_ptr<account::AccountService> account_;
   std::unique_ptr<connect::Client> connection_;
   bool connect_model_ready_=false,connect_model_installed_=false;
+  bool window_minimized_ = false;
+  bool force_state_refresh_ = true;
+  std::uint64_t last_runtime_poll_ms_ = 0;
+  std::uint64_t last_ai_status_poll_ms_ = 0;
   std::unique_ptr<InferenceService> inference_;
   ProfileSession profile_session_;
   StartupDiagnostics startup_diagnostics_;

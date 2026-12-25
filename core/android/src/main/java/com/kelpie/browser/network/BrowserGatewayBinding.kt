@@ -225,7 +225,7 @@ class BrowserGatewayBinding(
                 if (store == null) {
                     ctx.webView === view
                 } else {
-                    store.findControllableTab(target)?.webView === view
+                    store.findControllableTab(target)?.liveWebView === view
                 }
             val gateway =
                 BrowserGatewaySession(

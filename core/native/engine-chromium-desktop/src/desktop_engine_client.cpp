@@ -167,13 +167,33 @@ void DesktopCefClient::OnBeforeClose(CefRefPtr<CefBrowser> browser) {
     if (child && child->GetHost()) child->GetHost()->CloseBrowser(true);
   }
   bool was_popup = opener_ != 0;
+  bool was_discard = false;
   for (auto& tab : owner_->tabs) {
     if (tab.browser && tab.browser->IsSame(browser)) {
       was_popup = tab.is_popup;
+      if (tab.discarding && !tab.closing && !tab.is_popup && !owner_->shutting_down.load()) {
+        // Transition hibernated tab back to dormant state while retaining its
+        // identity, URL, title, favicon, partition, and chat session.
+        tab.browser = nullptr;
+        tab.devtools = nullptr;
+        tab.discarding = false;
+        tab.restoring_from_dormancy = false;
+        tab.media_access_active = false;
+        tab.media_probe_in_flight = false;
+        tab.loading = false;
+        tab.load_progress = 0;
+        tab.memory_purged = false;
+        was_discard = true;
+        break;
+      }
       owner_->ClearTabCertificateWarning(tab);
       tab.chat_session->Close();
       if (tab.devtools) tab.devtools->CancelAll();
     }
+  }
+  if (was_discard) {
+    owner_->UpdateActiveState();
+    return;
   }
   owner_->tabs.erase(std::remove_if(owner_->tabs.begin(), owner_->tabs.end(),
       [&browser](const DesktopEngine::Impl::Tab& tab) { return tab.browser && tab.browser->IsSame(browser); }),
@@ -182,15 +202,19 @@ void DesktopCefClient::OnBeforeClose(CefRefPtr<CefBrowser> browser) {
   if (was_popup) return;
   if (owner_->browser && owner_->browser->IsSame(browser)) {
     owner_->browser = nullptr;
-    for (const auto& candidate : owner_->tabs) {
-      if (!candidate.closing && !candidate.is_popup) {
+    for (auto& candidate : owner_->tabs) {
+      if (!candidate.closing && !candidate.is_popup && candidate.browser) {
         owner_->browser = candidate.browser;
-#if defined(_WIN32)
-        if (owner_->browser && owner_->browser->GetHost()) {
-          ShowWindow(owner_->browser->GetHost()->GetWindowHandle(), SW_SHOW);
-        }
-#endif
+        owner_->SetTabVisible(owner_->browser, true);
         break;
+      }
+    }
+    if (!owner_->browser) {
+      for (auto& candidate : owner_->tabs) {
+        if (!candidate.closing && !candidate.is_popup && owner_->MaterializeTabOnUi(candidate, true).ok) {
+          owner_->browser = candidate.browser;
+          break;
+        }
       }
     }
   }
@@ -228,6 +252,7 @@ void DesktopCefClient::OnLoadEnd(CefRefPtr<CefBrowser> browser,
     }
     tab->url = loaded_url;
     tab->last_committed_url = loaded_url;
+    tab->restoring_from_dormancy = false;
     if (owner_->navigation_sink) owner_->navigation_sink(tab->url, tab->title, tab->is_popup);
     // Partitioned tabs never contribute to cookie sync.
     if (!tab->partition) owner_->NotifyDefaultStoreLoad();
@@ -246,6 +271,7 @@ void DesktopCefClient::OnLoadStart(CefRefPtr<CefBrowser> browser,CefRefPtr<CefFr
       }
       tab->document_version = NextDocumentVersion();
       tab->inspector = {};
+      tab->media_access_active = false;
     }
   }
 }
@@ -261,6 +287,7 @@ void DesktopCefClient::OnLoadError(CefRefPtr<CefBrowser> browser,
   if (error_code == ERR_ABORTED) return;
   if (auto* tab = owner_->FindTab(browser)) {
     tab->loading = false;
+    tab->restoring_from_dormancy = false;
     // A certificate warning already replaced this load with Kelpie's interstitial.
     if (tab->certificate_warning && error_code <= ERR_CERT_COMMON_NAME_INVALID &&
         error_code >= ERR_CERT_END) {
@@ -307,6 +334,14 @@ void DesktopCefClient::OnAddressChange(CefRefPtr<CefBrowser> browser,
 
 void DesktopCefClient::OnLoadingProgressChange(CefRefPtr<CefBrowser> browser, double progress) {
   if (auto* tab = owner_->FindTab(browser)) tab->load_progress = progress;
+}
+
+void DesktopCefClient::OnMediaAccessChange(CefRefPtr<CefBrowser> browser,
+                                           bool has_video_access,
+                                           bool has_audio_access) {
+  if (auto* tab = owner_->FindTab(browser)) {
+    tab->media_access_active = has_video_access || has_audio_access;
+  }
 }
 
 void DesktopCefClient::OnTitleChange(CefRefPtr<CefBrowser> browser, const CefString& title) {
@@ -439,42 +474,6 @@ bool DesktopCefClient::OnFileDialog(CefRefPtr<CefBrowser>,
     callback->Continue(std::vector<CefString>(paths.begin(), paths.end()));
   });
   return true;
-}
-
-void DesktopCefClient::GetViewRect(CefRefPtr<CefBrowser>, CefRect& rect) {
-  rect = CefRect(0, 0, owner_->viewport.width, owner_->viewport.height);
-}
-
-void DesktopCefClient::OnPopupShow(CefRefPtr<CefBrowser> browser, bool show) {
-  if (!show && owner_->browser && browser->IsSame(owner_->browser)) {
-    std::lock_guard<std::mutex> lock(owner_->mutex); owner_->popup = {};
-  }
-}
-void DesktopCefClient::OnPopupSize(CefRefPtr<CefBrowser> browser, const CefRect& rect) {
-  if (owner_->browser && browser->IsSame(owner_->browser)) {
-    std::lock_guard<std::mutex> lock(owner_->mutex); owner_->popup_rect = rect;
-  }
-}
-
-void DesktopCefClient::OnPaint(CefRefPtr<CefBrowser> browser,
-                               PaintElementType type,
-                               const RectList&,
-                               const void* buffer,
-                               int width,
-                               int height) {
-  const auto* tab = owner_->FindTab(browser);
-  if (!tab || tab->closing || !owner_->browser || !browser->IsSame(owner_->browser) ||
-      buffer == nullptr || width <= 0 || height <= 0 ||
-      (type == PET_VIEW && (width != owner_->viewport.width || height != owner_->viewport.height)) ||
-      width > 16384 || height > 16384) {
-    return;
-  }
-  const std::size_t size = static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4U;
-  std::lock_guard<std::mutex> lock(owner_->mutex);
-  auto& frame = type == PET_VIEW ? owner_->frame : owner_->popup;
-  frame = {tab->id, tab->generation, width, height,
-      std::vector<std::uint8_t>(static_cast<const std::uint8_t*>(buffer),
-                               static_cast<const std::uint8_t*>(buffer) + size)};
 }
 
 }  // namespace kelpie

@@ -48,7 +48,7 @@ final class AudioRecorder: ObservableObject {
             throw RecordingError.configurationFailed("Unable to create audio converter")
         }
 
-        pcmBuffer.removeAll(keepingCapacity: true)
+        pcmBuffer.removeAll(keepingCapacity: false)
         finalizedAudio = nil
         elapsedMs = 0
         startedAt = Date()
@@ -137,6 +137,7 @@ final class AudioRecorder: ObservableObject {
 
         engine = nil
         converter = nil
+        pcmBuffer.removeAll(keepingCapacity: false)
         isRecording = false
         if resetElapsed {
             elapsedMs = 0

@@ -80,7 +80,8 @@ struct WindowChromeBridge: NSViewRepresentable {
 
             fullscreenObservers.forEach(NotificationCenter.default.removeObserver)
             fullscreenObservers = [NSWindow.didEnterFullScreenNotification, NSWindow.didExitFullScreenNotification].map { name in
-                NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
+                NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self, weak window] _ in
+                    guard let window else { return }
                     self?.onFullscreenChange(window.styleMask.contains(.fullScreen))
                 }
             }
@@ -91,7 +92,8 @@ struct WindowChromeBridge: NSViewRepresentable {
                 forName: NSWindow.didResizeNotification,
                 object: window,
                 queue: .main
-            ) { [weak self] _ in
+            ) { [weak self, weak window] _ in
+                guard let window else { return }
                 self?.tabAccessory.resize(width: window.frame.width - 96)
                 self?.positionTrafficLights(in: window)
                 guard !window.styleMask.contains(.fullScreen) else { return }
@@ -106,8 +108,8 @@ struct WindowChromeBridge: NSViewRepresentable {
                 forName: NSWindow.didMoveNotification,
                 object: window,
                 queue: .main
-            ) { _ in
-                guard !window.styleMask.contains(.fullScreen) else { return }
+            ) { [weak window] _ in
+                guard let window, !window.styleMask.contains(.fullScreen) else { return }
                 let origin = window.frame.origin
                 Task { @MainActor in
                     ViewportState.persistShellWindowOrigin(origin)

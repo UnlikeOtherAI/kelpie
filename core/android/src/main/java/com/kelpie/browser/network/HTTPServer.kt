@@ -6,14 +6,11 @@ import com.kelpie.browser.device.DeviceInfo
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
-import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.application.call
-import io.ktor.server.application.install
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.netty.Netty
 import io.ktor.server.netty.NettyApplicationEngine
-import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.server.request.httpMethod
 import io.ktor.server.request.receiveText
 import io.ktor.server.request.uri
@@ -24,6 +21,8 @@ import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.route
 import io.ktor.server.routing.routing
+import io.netty.buffer.UnpooledByteBufAllocator
+import io.netty.channel.ChannelOption
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -95,6 +94,14 @@ class HTTPServer(
                 factory = Netty,
                 port = port,
                 configure = {
+                    // Bound Netty worker threads and avoid multi-MB direct buffer arenas on mobile.
+                    connectionGroupSize = 1
+                    workerGroupSize = 1
+                    callGroupSize = 2
+                    configureBootstrap = {
+                        option(ChannelOption.ALLOCATOR, UnpooledByteBufAllocator.DEFAULT)
+                        childOption(ChannelOption.ALLOCATOR, UnpooledByteBufAllocator.DEFAULT)
+                    }
                     // Cap request line + header bytes at the Netty layer so
                     // oversized headers never make it as far as the routing
                     // pipeline. Netty returns 431 automatically for overflow.
@@ -103,8 +110,6 @@ class HTTPServer(
                     maxChunkSize = 64 * 1024
                 },
             ) {
-                install(ContentNegotiation) { json(json) }
-
                 routing {
                     post("/mcp") {
                         val parsed = parsedRequest(call)

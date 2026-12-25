@@ -47,6 +47,12 @@ bool Win32Shell::RefreshTabs() {
   }
   if (SameTabs(tabs_, next) && active_tab_id_ == active) return false;
   const bool active_changed = active_tab_id_ != active;
+  bool structure_changed = tabs_.size() != next.size();
+  for (std::size_t index = 0; !structure_changed && index < tabs_.size(); ++index) {
+    if (tabs_[index].id != next[index].id || tabs_[index].generation != next[index].generation) {
+      structure_changed = true;
+    }
+  }
   tabs_ = std::move(next);
   active_tab_id_ = active;
   TabCtrl_DeleteAllItems(tab_strip_);
@@ -61,7 +67,15 @@ bool Win32Shell::RefreshTabs() {
   }
   TabCtrl_SetCurSel(tab_strip_, selected >= 0 ? selected : 0);
   ApplyTabMetrics();
-  RebuildTabCloseButtons();
+  if (structure_changed || tab_close_buttons_.size() != std::min<std::size_t>(tabs_.size(), 256)) {
+    RebuildTabCloseButtons();
+  } else {
+    for (std::size_t index = 0; index < tab_close_buttons_.size(); ++index) {
+      const std::wstring title = utf::Utf8ToWideDisplay(tabs_[index].label);
+      SetWindowTextW(tab_close_buttons_[index].hwnd, (L"Close " + title).c_str());
+    }
+    LayoutTabCloseButtons();
+  }
   InvalidateRect(tab_strip_, nullptr, FALSE);
   return active_changed;
 }

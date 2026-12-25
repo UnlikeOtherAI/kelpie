@@ -42,10 +42,6 @@ DesktopCookieSync::Impl::Impl(Config config) : config_(std::move(config)) {
                  std::chrono::system_clock::now().time_since_epoch()).count();
     };
   }
-  if (config_.cookies) {
-    store_ = std::make_unique<desktop_sync::StoreHost>(
-        config_.cookies, [this] { OnHeadChanged(); }, [this](const std::string& message) { Log(message); });
-  }
   control_ = std::thread([this] { ControlLoop(); });
 }
 
@@ -106,7 +102,12 @@ void DesktopCookieSync::Impl::ControlLoop() {
     std::optional<account::AccountService::Identity> desired;
     {
       std::unique_lock lock(mu_);
-      wake_.wait_for(lock, kTick, [this] { return woken_ || stopping_; });
+      const bool idle = !epoch_ && !failed_generation_.has_value() && workers_.empty();
+      if (idle) {
+        wake_.wait(lock, [this] { return woken_ || stopping_; });
+      } else {
+        wake_.wait_for(lock, kTick, [this] { return woken_ || stopping_; });
+      }
       woken_ = false;
       if (stopping_) break;
       desired = desired_;
@@ -128,12 +129,12 @@ void DesktopCookieSync::Impl::Fail(const std::string& reason, std::uint64_t gene
 
 void DesktopCookieSync::Impl::Reconcile(const account::AccountService::Identity& identity) {
   const EpochRef epoch = CurrentEpoch();
-  const bool runnable = identity.signed_in && !identity.hosted && config_.discovery && store_;
+  const bool runnable = identity.signed_in && !identity.hosted && config_.discovery && config_.cookies;
   if (!runnable) {
     if (epoch) StopEpoch();
     std::lock_guard lock(mu_);
     reason_ = identity.hosted ? "embedded" : !config_.discovery ? "mdns-unavailable"
-                                           : !store_ ? "no-cef" : "";
+                                           : !config_.cookies ? "no-cef" : "";
     return;
   }
   if (epoch && epoch->subject == identity.subject && epoch->account_generation == identity.generation) return;
@@ -156,9 +157,13 @@ void DesktopCookieSync::Impl::StartEpoch(const account::AccountService::Identity
   epoch->replica = desktop_sync::RandomToken(16);  // fresh per open, never persisted
   epoch->launch = !opened_once_;                    // the first open in this process only
   epoch->opened = Clock::now();
+  if (!store_ && config_.cookies) {
+    store_ = std::make_unique<desktop_sync::StoreHost>(
+        config_.cookies, [this] { OnHeadChanged(); }, [this](const std::string& message) { Log(message); });
+  }
   const std::string path = Utf8(PathFromUtf8(config_.profile_dir) / "sync" / "cookie-sync.json");
   std::string error;
-  if (!store_->Open(path, {identity.subject, epoch->replica, epoch->launch, Now()}, &error)) {
+  if (!store_ || !store_->Open(path, {identity.subject, epoch->replica, epoch->launch, Now()}, &error)) {
     Fail("store-unavailable", identity.generation);
     return;
   }
@@ -234,7 +239,7 @@ void DesktopCookieSync::Impl::StopEpoch() {
     listener_->Stop();
     listener_.reset();
   }
-  store_->Close();
+  if (store_) store_->Close();
   Log("cookie-sync: stopped");
 }
 

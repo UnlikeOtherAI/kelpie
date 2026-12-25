@@ -127,6 +127,11 @@ void SitePreviewCapture::CaptureActiveTab() {
   if (FaviconRegistry::HostForUrl(captured.value("url", std::string())) != host) return;
   const auto preview = encoder_ ? encoder_(captured["data"].get<std::string>()) : std::nullopt;
   if (!preview || !store_.StoreThumbnail(host, *preview)) return;
+  if (captured_at_.size() >= SitePreviewStore::kDefaultCapacity && !captured_at_.contains(host)) {
+    auto oldest = std::min_element(captured_at_.begin(), captured_at_.end(),
+                                   [](const auto& a, const auto& b) { return a.second < b.second; });
+    if (oldest != captured_at_.end()) captured_at_.erase(oldest);
+  }
   captured_at_[host] = now;
 }
 

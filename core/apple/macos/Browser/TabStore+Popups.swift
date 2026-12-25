@@ -34,8 +34,11 @@ extension TabStore {
             persistent: opener.persistent
         )
         let tab = WindowRegistry.shared.entry(hosting: self)?.callbacks?.onNewTab(spec) ?? addTab(spec: spec)
+        if hasActiveAgentLease(opener) {
+            markAgentActivity(for: tab)
+        }
         tab.isStartPage = false
-        let target = renderer(for: tab)
+        let target = renderer(for: tab, restoreIfDormant: false)
         tab.currentURL = url.absoluteString
         target?.load(url: url)
     }

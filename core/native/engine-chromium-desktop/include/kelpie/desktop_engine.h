@@ -150,6 +150,7 @@ class DesktopEngine final : public DesktopBrowserControl {
 
   ViewportState viewport() const;
   bool ResizeViewport(int width, int height);
+  void SetWindowHidden(bool hidden);
   bool SendFocusEvent(bool focused);
   bool SendMouseMoveEvent(int x, int y, bool mouse_leave);
   bool SendMouseClickEvent(int x, int y, int button, bool mouse_up, int click_count);

@@ -136,6 +136,13 @@ object NativeCore {
         index: Int,
     ): Boolean
 
+    external fun networkTrafficStoreClearSelection(handle: Long)
+
+    external fun networkTrafficStoreTrimOldBodies(
+        handle: Long,
+        keepRecent: Int,
+    )
+
     external fun networkTrafficStoreSelectedIndex(handle: Long): Int
 
     external fun networkTrafficStoreGetSelectedJson(handle: Long): String?

@@ -37,6 +37,7 @@ NS_ASSUME_NONNULL_BEGIN
     BOOL _appLinkAsked;
     /// Ensures `onBrowserClose` fires at most once and never re-enters during retirement.
     BOOL _browserCloseNotified;
+    BOOL _mediaAccessActive;
 }
 
 /// Returns the live browser handle, preferring `_createdBrowser` over `_callbackBrowser`.

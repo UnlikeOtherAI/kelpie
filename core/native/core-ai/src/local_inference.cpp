@@ -105,6 +105,9 @@ json LocalInference::Load(const json& body) {
   static std::once_flag init;
   std::call_once(init, [] { llama_backend_init(); });
   cancelled_ = false;
+  // Release any previously loaded model and KV cache before mapping a new one so
+  // switching models never doubles multi-GB peak RAM.
+  Unload();
   auto params = llama_model_default_params();
   params.n_gpu_layers = 0; // Portable CPU baseline on all supported devices.
   params.progress_callback = [](float, void* state) { return !static_cast<LocalInference*>(state)->IsCancelled(); };
@@ -114,12 +117,15 @@ json LocalInference::Load(const json& body) {
   auto settings = llama_context_default_params();
   settings.n_ctx = context;
   settings.n_batch = 256;
+  settings.type_k = GGML_TYPE_Q8_0;
+  settings.type_v = GGML_TYPE_Q8_0;
+  settings.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_AUTO;
   settings.n_threads = settings.n_threads_batch = std::max(1u, std::min(4u, std::thread::hardware_concurrency()));
   settings.abort_callback = [](void* state) { return static_cast<LocalInference*>(state)->IsCancelled(); };
   settings.abort_callback_data = this;
   auto* next_context = llama_init_from_model(next.get(), settings);
   if (!next_context) throw Failure("MODEL_LOAD_FAILED", "Not enough memory for this context; use a smaller model or LAN endpoint");
-  Unload(); model_ = next.release(); context_ = next_context; path_ = path;
+  model_ = next.release(); context_ = next_context; path_ = path;
   return {{"success", true}, {"backend", "native"}, {"model", path}, {"loaded", true}, {"contextSize", llama_n_ctx(context_)}};
 }
 json LocalInference::Infer(const json& body) {
@@ -139,6 +145,10 @@ json LocalInference::Infer(const json& body) {
     throw Failure("AI_INFERENCE_FAILED", "Could not tokenize the prompt");
   cancelled_ = false;
   llama_memory_clear(llama_get_memory(context_), true);
+  struct KvClearGuard {
+    llama_context* ctx;
+    ~KvClearGuard() { if (ctx) llama_memory_clear(llama_get_memory(ctx), true); }
+  } kv_guard{context_};
   const float temperature = body.value("temperature", 0.7f);
   if (!std::isfinite(temperature) || temperature < 0 || temperature > 2)
     throw Failure("INVALID_PARAM", "temperature must be between 0 and 2");

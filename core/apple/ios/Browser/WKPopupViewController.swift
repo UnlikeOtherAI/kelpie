@@ -54,6 +54,19 @@ final class WKPopupViewController: UIViewController, WKNavigationDelegate, WKUID
         return popup.webView
     }
 
+    static func hasActivePopup(openedBy opener: WKWebView) -> Bool {
+        var presenter = opener.window?.rootViewController
+        while let presented = presenter?.presentedViewController {
+            if let navigation = presented as? UINavigationController,
+               let popup = navigation.viewControllers.first as? WKPopupViewController,
+               popup.opener === opener {
+                return true
+            }
+            presenter = presented
+        }
+        return false
+    }
+
     static func dismiss(openedBy opener: WKWebView) {
         var matches: [WKPopupViewController] = []
         var presenter = opener.window?.rootViewController
@@ -141,8 +154,7 @@ final class WKPopupViewController: UIViewController, WKNavigationDelegate, WKUID
     func finalizeDismissal(skippingUIDismissUnder ancestor: UIViewController? = nil) {
         guard !didFinalizeDismissal else { return }
         didFinalizeDismissal = true
-        webView.navigationDelegate = nil
-        webView.uiDelegate = nil
+        teardownWebView()
         if let tab {
             tabStore?.unregisterPopup(id: tab.id)
             tabStore?.closePopups(openedBy: tab.id, skippingUIDismissUnder: ancestor)
@@ -218,7 +230,16 @@ final class WKPopupViewController: UIViewController, WKNavigationDelegate, WKUID
         if navigationAction.targetFrame?.isMainFrame == true, let url = navigationAction.request.url {
             tab?.pendingNavigationURL = url
         }
-        ExternalAppPrompt.decide(navigationAction, in: webView, decisionHandler: decisionHandler)
+        let openerLeased = opener
+            .flatMap { tabStore?.controllableTab(hosting: $0) }
+            .map { tabStore?.hasActiveAgentLease($0) == true } ?? false
+        let keepHTTP = (tab.map { tabStore?.hasActiveAgentLease($0) == true } ?? false) || openerLeased
+        ExternalAppPrompt.decide(
+            navigationAction,
+            in: webView,
+            keepHTTPInBrowser: keepHTTP,
+            decisionHandler: decisionHandler
+        )
     }
 
     func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
@@ -367,4 +388,12 @@ final class WKPopupViewController: UIViewController, WKNavigationDelegate, WKUID
     }
 
     @objc private func close() { dismissFromStore() }
+
+    private func teardownWebView() {
+        webView.stopLoading()
+        webView.setAllMediaPlaybackSuspended(true)
+        webView.closeAllMediaPresentations()
+        webView.navigationDelegate = nil
+        webView.uiDelegate = nil
+    }
 }

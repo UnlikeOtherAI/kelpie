@@ -18,6 +18,8 @@ import io.ktor.server.routing.route
 import io.ktor.server.routing.routing
 import io.ktor.utils.io.core.readBytes
 import io.ktor.utils.io.readRemaining
+import io.netty.buffer.UnpooledByteBufAllocator
+import io.netty.channel.ChannelOption
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -61,6 +63,13 @@ class SyncListener(
             port = 0,
             host = host,
             configure = {
+                connectionGroupSize = 1
+                workerGroupSize = 1
+                callGroupSize = 2
+                configureBootstrap = {
+                    option(ChannelOption.ALLOCATOR, UnpooledByteBufAllocator.DEFAULT)
+                    childOption(ChannelOption.ALLOCATOR, UnpooledByteBufAllocator.DEFAULT)
+                }
                 maxInitialLineLength = 4096
                 maxHeaderSize = 16 * 1024
                 maxChunkSize = 64 * 1024

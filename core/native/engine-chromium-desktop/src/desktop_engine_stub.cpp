@@ -75,6 +75,10 @@ bool DesktopEngine::ResizeViewport(int width, int height) {
   return true;
 }
 
+void DesktopEngine::SetWindowHidden(bool hidden) {
+  (void)hidden;
+}
+
 bool DesktopEngine::SendFocusEvent(bool focused) {
   (void)focused;
   return false;

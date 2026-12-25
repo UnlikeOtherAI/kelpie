@@ -49,6 +49,8 @@ internal class WebPopupPresenter(
 
     private val popups = LinkedHashMap<WebView, PopupRecord>()
 
+    fun hasPopupFor(opener: WebView): Boolean = synchronized(popups) { popups.values.any { it.opener === opener } }
+
     @SuppressLint("SetJavaScriptEnabled")
     fun open(
         opener: WebView,
@@ -90,12 +92,21 @@ internal class WebPopupPresenter(
                 closeFor(view)
                 handlerContext.dialogState.dismissPending(tab.id)
                 handlerContext.browserDocumentChanged?.invoke(tab.id)
+                content.removeView(view)
+                view.stopLoading()
+                view.onPause()
+                view.setDownloadListener(null)
                 view.webChromeClient = null
+                view.webViewClient = WebViewClient()
                 try {
                     view.removeJavascriptInterface(TabStore.JS_BRIDGE_NAME)
                 } catch (_: Exception) {
                 }
-                content.removeView(view)
+                try {
+                    view.loadUrl("about:blank")
+                    view.removeAllViews()
+                } catch (_: Exception) {
+                }
                 view.destroy()
                 handlerContext.browserRetirement.retireTarget(view)
             }

@@ -40,6 +40,12 @@ struct ScreenshotViewportMetrics {
 }
 
 func bitmapRepresentation(of image: NSImage) -> NSBitmapImageRep? {
+    if let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+        return NSBitmapImageRep(cgImage: cgImage)
+    }
+    if let existing = image.representations.first(where: { $0 is NSBitmapImageRep }) as? NSBitmapImageRep {
+        return existing
+    }
     if let data = image.tiffRepresentation,
        let bitmap = NSBitmapImageRep(data: data) {
         return bitmap
@@ -114,19 +120,24 @@ private struct FullPageGeometry {
 struct FullPageCapture {
     let image: NSImage
     let contentHeightCss: Int
+    let truncated: Bool
+
+    init(image: NSImage, contentHeightCss: Int, truncated: Bool = false) {
+        self.image = image
+        self.contentHeightCss = contentHeightCss
+        self.truncated = truncated
+    }
 }
 
 /// Rewrites a viewport-based screenshot payload so its `imageScaleY` and
 /// `contentHeight` describe the full captured document instead of one viewport.
 /// Shared by the regular and annotated full-page paths so both emit identical
-/// full-page metadata. `truncated` is always false on macOS, which stitches the
-/// whole page (no height cap); the key is emitted for response-shape parity
-/// with Android.
-func applyFullPageMetadata(to payload: inout [String: Any], contentHeightCss: Int) {
+/// full-page metadata.
+func applyFullPageMetadata(to payload: inout [String: Any], contentHeightCss: Int, truncated: Bool = false) {
     guard contentHeightCss > 0, let imageHeight = payload["height"] as? Int else { return }
     payload["contentHeight"] = contentHeightCss
     payload["imageScaleY"] = Double(imageHeight) / Double(contentHeightCss)
-    payload["truncated"] = false
+    payload["truncated"] = truncated
 }
 
 /// Handles screenshot (viewport and full-page).
@@ -149,10 +160,12 @@ struct ScreenshotHandler {
         do {
             let image: NSImage
             var fullPageContentHeight: Int?
+            var fullPageTruncated = false
             if fullPage {
                 let capture = try await captureFullPage(tabId: tabId)
                 image = capture.image
                 fullPageContentHeight = capture.contentHeightCss
+                fullPageTruncated = capture.truncated
             } else {
                 image = try await context.takeSnapshot(tabId: tabId)
             }
@@ -169,7 +182,11 @@ struct ScreenshotHandler {
             // Rewrite them against the full captured CSS content height so a
             // consumer can map full-page image pixels back to CSS coordinates.
             if let contentHeight = fullPageContentHeight {
-                applyFullPageMetadata(to: &payload, contentHeightCss: contentHeight)
+                applyFullPageMetadata(
+                    to: &payload,
+                    contentHeightCss: contentHeight,
+                    truncated: fullPageTruncated
+                )
             }
             return successResponse(payload)
         } catch {
@@ -209,9 +226,24 @@ struct ScreenshotHandler {
             return FullPageCapture(image: image, contentHeightCss: Int(geometry.viewportHeight.rounded()))
         }
 
-        let tiles = planTiles(for: geometry)
-        let image = try await stitch(tiles: tiles, geometry: geometry, tabId: tabId)
-        return FullPageCapture(image: image, contentHeightCss: Int(geometry.pageHeight.rounded()))
+        let maxCssHeight = 16_384.0
+        let effectiveHeight = min(geometry.pageHeight, maxCssHeight)
+        let truncated = geometry.pageHeight > maxCssHeight
+        let clampedGeometry = FullPageGeometry(
+            pageWidth: geometry.pageWidth,
+            pageHeight: effectiveHeight,
+            viewportWidth: geometry.viewportWidth,
+            viewportHeight: geometry.viewportHeight,
+            originalScrollX: geometry.originalScrollX,
+            originalScrollY: geometry.originalScrollY
+        )
+        let tiles = planTiles(for: clampedGeometry)
+        let image = try await stitch(tiles: tiles, geometry: clampedGeometry, tabId: tabId)
+        return FullPageCapture(
+            image: image,
+            contentHeightCss: Int(effectiveHeight.rounded()),
+            truncated: truncated
+        )
     }
 
     @MainActor
@@ -309,7 +341,9 @@ struct ScreenshotHandler {
                 try await scroll(to: origin, tabId: tabId)
                 snapshot = try await context.takeSnapshot(tabId: tabId)
             }
-            draw(snapshot, at: origin, scaleX: scaleX, scaleY: scaleY, canvasHeight: canvasHeight, into: ctx)
+            autoreleasepool {
+                draw(snapshot, at: origin, scaleX: scaleX, scaleY: scaleY, canvasHeight: canvasHeight, into: ctx)
+            }
         }
 
         guard let composited = ctx.makeImage() else {

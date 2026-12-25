@@ -44,14 +44,19 @@ final class CEFRenderer: RendererEngine {
     let engineName = "chromium"
     let connectionTabID: String
 
-    private static var cefInitialized = false
-    private static var messageLoopTimer: Timer?
+    static var cefInitialized = false
+    static var messageLoopTimer: Timer?
+    static var scheduledPumpDeadline: TimeInterval = .greatestFiniteMagnitude
+    static var isPumpingWork = false
+    static var pendingPumpAfterWork = false
+    static var liveRendererCount = 0
 
     var bridge: CEFBridge?
     let containerView: CEFHostView
     var pendingURL: URL?
-    private var isActive = false
-    private var isRetired = false
+    var isActive = false
+    var isRetired = false
+    var isBackgroundAgentActive = false
     private var documentNavigationStart = Date()
     private var capturedDocumentResponseURL: String?
     private var surfaceRefreshTask: Task<Void, Never>?
@@ -76,22 +81,6 @@ final class CEFRenderer: RendererEngine {
     /// CEF closed the browser natively (for example via `window.close()`).
     var onClose: (() -> Void)?
     let dialogState = DialogState()
-
-    /// Initialize CEF on a clean run loop iteration. Must be called before
-    /// creating any CEFRenderer instance during a live renderer switch.
-    /// Safe to call multiple times — only the first call initializes.
-    static func ensureCEFInitialized() {
-        guard !cefInitialized else { return }
-        let ok = CEFBridge.initializeCEF(userAgent: BrowserUserAgent.activeOverride)
-        cefInitialized = ok
-        if ok {
-            messageLoopTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60.0, repeats: true) { _ in
-                CEFBridge.doMessageLoopWork()
-            }
-        } else {
-            NSLog("[CEFRenderer] CEF initialization failed")
-        }
-    }
 
     deinit {
         MainActor.assumeIsolated { retire() }
@@ -118,6 +107,8 @@ final class CEFRenderer: RendererEngine {
         self.containerView.isHidden = false
         self.bridge = popupBridge
         self.isActive = true
+        Self.liveRendererCount += 1
+        Self.scheduleMessagePumpWork(delayMs: 0)
         let initialAddress = popupBridge.currentURL()
         self.currentURL = initialAddress.isEmpty ? nil : URL(string: initialAddress)
         configureHostView()
@@ -141,7 +132,10 @@ final class CEFRenderer: RendererEngine {
                 self.prepareAttachedSurface()
             }
         }
-        containerView.onBecomeHidden = { [weak self] in self?.bridge?.setHidden(true) }
+        containerView.onBecomeHidden = { [weak self] in
+            guard let self, !self.isBackgroundAgentActive else { return }
+            self.bridge?.setHidden(true)
+        }
     }
 
     private var surfaceReady: Bool {
@@ -161,23 +155,28 @@ final class CEFRenderer: RendererEngine {
     private func prepareAttachedSurface() {
         guard Self.cefInitialized, !isRetired, containerView.window != nil, !containerView.bounds.isEmpty else { return }
         if bridge == nil {
-            let hidden = !surfaceReady
+            let viewHidden = !surfaceReady
             guard let bridge = CEFBridge(
                 parentView: containerView,
                 url: "about:blank",
                 identifier: connectionTabID,
-                initiallyHidden: hidden,
+                initiallyHidden: viewHidden,
                 partition: partition
             ) else { return }
             configureBridge(bridge)
             self.bridge = bridge
-            bridge.setHidden(hidden)
-            if !hidden { scheduleSurfaceRefresh() }
+            Self.liveRendererCount += 1
+            Self.scheduleMessagePumpWork(delayMs: 0)
+            bridge.setHidden(viewHidden && !isBackgroundAgentActive)
+            if !viewHidden { scheduleSurfaceRefresh() }
         }
         bridge?.resize(to: containerView.bounds.size)
         guard let url = pendingURL else { return }
         pendingURL = nil
-        bridge?.loadURL(url.absoluteString)
+        if let bridge {
+            documentLoading = true
+            bridge.loadURL(url.absoluteString)
+        }
     }
 
     func retire() {
@@ -200,7 +199,11 @@ final class CEFRenderer: RendererEngine {
         bridge.onBrowserClose = nil
         bridge.onCreatePopup = nil
         self.bridge = nil
-        bridge.retireEmbeddedBrowser { view.removeFromSuperview() }
+        Self.scheduleMessagePumpWork(delayMs: 0)
+        bridge.retireEmbeddedBrowser {
+            Self.liveRendererCount = max(0, Self.liveRendererCount - 1)
+            view.removeFromSuperview()
+        }
     }
 
     private func configureBridge(_ bridge: CEFBridge) {
@@ -355,7 +358,7 @@ final class CEFRenderer: RendererEngine {
     func willDeactivate() {
         isActive = false
         surfaceRefreshTask?.cancel()
-        bridge?.setHidden(true)
+        if !isBackgroundAgentActive { bridge?.setHidden(true) }
     }
 
     func didActivate() {

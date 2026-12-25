@@ -31,6 +31,7 @@ class NetworkInspector final : public PanelWindow {
   void Layout(const RECT& client) override;
   void ApplyTheme() override;
   void OnShown() override;
+  void OnHidden() override;
   bool HandlePanelMessage(UINT message, WPARAM wparam, LPARAM lparam, LRESULT* result) override;
 
   static LRESULT CALLBACK ButtonProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam,

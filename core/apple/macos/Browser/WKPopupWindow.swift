@@ -19,6 +19,7 @@ final class WKPopupWindow: NSObject, NSWindowDelegate, BrowserPopupWindow {
 
     init(opener: Tab, configuration: WKWebViewConfiguration, features: WKWindowFeatures, tabHost: TabStore) {
         let renderer = WKWebViewRenderer(configuration: configuration)
+        renderer.keepHTTPNavigationsInBrowser = tabHost.hasActiveAgentLease(opener)
         let spec = TabSpec(
             partition: opener.partition,
             persistent: opener.persistent,
@@ -32,7 +33,7 @@ final class WKPopupWindow: NSObject, NSWindowDelegate, BrowserPopupWindow {
         tabStore = TabStore(isolatedTab: tab, tabHost: tabHost)
         webView = renderer.webView
 
-        let parent = opener.renderer.webView.window
+        let parent = opener.webkitRenderer?.webView.window
         openerWindow = parent
         let screen = parent?.screen ?? NSScreen.main
         let available = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 900, height: 750)
@@ -52,7 +53,7 @@ final class WKPopupWindow: NSObject, NSWindowDelegate, BrowserPopupWindow {
         window.setFrameOrigin(NSPoint(x: available.midX - width / 2, y: available.midY - window.frame.height / 2))
         window.contentView = webView
         window.delegate = self
-        let openerScriptMessage = opener.renderer.onScriptMessage
+        let openerScriptMessage = opener.webkitRenderer?.onScriptMessage
         renderer.onScriptMessage = { name, body in
             if let openerScriptMessage {
                 openerScriptMessage(name, body)

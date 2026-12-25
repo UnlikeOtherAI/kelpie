@@ -4,6 +4,53 @@
 import SwiftUI
 import WebKit
 
+/// Non-interactive host placed behind the active renderer inside
+/// `RendererContainerView`. Keeps actively agent-targeted background
+/// `WKWebView`s attached to the live window (`isHidden == false`) so macOS
+/// WebKit maintains a live rendering update pipeline and foreground WebContent
+/// QoS without stealing focus, intercepting input, or drawing over the active
+/// tab.
+final class BackgroundWebKitHostView: NSView {
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        autoresizingMask = [.width, .height]
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+
+    override var acceptsFirstResponder: Bool { false }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override func isAccessibilityElement() -> Bool { false }
+    override func accessibilityChildren() -> [Any]? { [] }
+}
+
+/// Opaque, non-interactive backing placed immediately above
+/// `BackgroundWebKitHostView` and below the active renderer whenever background
+/// WebKit tabs are hosted, preventing visual bleed-through during loads or
+/// transparent pages while keeping background WebViews unoccluded to WebKit.
+final class BackgroundCoverView: NSView {
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        autoresizingMask = [.width, .height]
+        updateLayer()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+
+    override var wantsUpdateLayer: Bool { true }
+    override func updateLayer() {
+        layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+    }
+    override var acceptsFirstResponder: Bool { false }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override func isAccessibilityElement() -> Bool { false }
+    override func accessibilityChildren() -> [Any]? { [] }
+}
+
 /// Wraps the active renderer's NSView in SwiftUI.
 struct RendererContainerView: NSViewRepresentable {
     let chromeAppearance: BrowserChromeAppearance
@@ -96,12 +143,7 @@ struct RendererContainerView: NSViewRepresentable {
         tabStore.rendererContainer = container
         attachActiveRenderer(to: container, coordinator: context.coordinator)
         updateHover(in: container, coordinator: context.coordinator)
-        let nonCEFCount = container.subviews.filter {
-            !NSStringFromClass(type(of: $0)).contains("CEF")
-        }.count
-        if nonCEFCount > tabStore.tabs.count {
-            removeClosedTabViews(from: container)
-        }
+        removeClosedTabViews(from: container)
     }
 
     private func updateHover(in container: NSView, coordinator: Coordinator) {
@@ -118,11 +160,18 @@ struct RendererContainerView: NSViewRepresentable {
         )
     }
 
-    /// Removes subviews that belong to tabs that no longer exist.
-    /// CEF views are never removed — only WKWebView subviews are eligible.
+    /// Removes subviews that belong to closed or hibernated WebKit tabs.
+    /// CEF views are retired asynchronously by `CEFRenderer.retire()`.
     private func removeClosedTabViews(from container: NSView) {
-        let activeViews = Set(tabStore.tabs.map { ObjectIdentifier($0.renderer.makeView()) })
+        let activeViews = Set(tabStore.tabs.compactMap { $0.webkitRenderer.map { ObjectIdentifier($0.makeView()) } })
         for subview in container.subviews {
+            if let bgHost = subview as? BackgroundWebKitHostView {
+                for hosted in bgHost.subviews where !activeViews.contains(ObjectIdentifier(hosted)) {
+                    hosted.removeFromSuperview()
+                }
+                continue
+            }
+            if subview is BackgroundCoverView { continue }
             let isCEF = NSStringFromClass(type(of: subview)).contains("CEF")
             guard !isCEF else { continue }
             if !activeViews.contains(ObjectIdentifier(subview)) {
@@ -136,15 +185,23 @@ struct RendererContainerView: NSViewRepresentable {
         let selectionChanged = renderer !== coordinator.attachedRenderer
         if selectionChanged { coordinator.attachedRenderer?.willDeactivate() }
         guard let renderer else {
-            container.subviews.forEach { $0.isHidden = true }
+            for subview in container.subviews where !(subview is BackgroundWebKitHostView) && !(subview is BackgroundCoverView) {
+                subview.isHidden = true
+            }
+            tabStore.syncAgentBackgroundHosting()
             coordinator.attachedRenderer = nil
             return
+        }
+        if let wk = renderer as? WKWebViewRenderer {
+            wk.isBackgroundHosted = false
+            let leased = tabStore.activeTab.map { tabStore.hasActiveAgentLease($0) } ?? false
+            wk.applyAgentActivityPolicy(backgroundHosted: false, agentLeased: leased)
         }
         let activeView = renderer.makeView()
 
         if #available(macOS 26.0, *) {
             for tab in tabStore.tabs {
-                (tab.renderer.makeView() as? WKWebView)?.obscuredContentInsets = NSEdgeInsets(
+                (tab.webkitRenderer?.makeView() as? WKWebView)?.obscuredContentInsets = NSEdgeInsets(
                     top: tab.id == tabStore.activeTabID && tab.engine == .webkit ? chromeUnderlap : 0,
                     left: 0,
                     bottom: 0,
@@ -168,9 +225,19 @@ struct RendererContainerView: NSViewRepresentable {
         }
         #endif
 
-        // Show the active view, hide all others.
+        tabStore.syncAgentBackgroundHosting()
+
+        // Ensure the active renderer always stacks above the background cover.
+        if let cover = container.subviews.first(where: { $0 is BackgroundCoverView }),
+           let coverIdx = container.subviews.firstIndex(of: cover),
+           let activeIdx = container.subviews.firstIndex(of: activeView),
+           activeIdx < coverIdx {
+            container.addSubview(activeView, positioned: .above, relativeTo: cover)
+        }
+
+        // Show the active view, hide all other foreground-slot subviews.
         let hidesRenderer = tabStore.activeTab?.isStartPage == true || tabStore.activeTab?.certificateWarning != nil
-        for subview in container.subviews {
+        for subview in container.subviews where !(subview is BackgroundWebKitHostView) && !(subview is BackgroundCoverView) {
             subview.isHidden = subview !== activeView || hidesRenderer
         }
 

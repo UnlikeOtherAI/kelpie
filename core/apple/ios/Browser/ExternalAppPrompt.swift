@@ -37,11 +37,15 @@ enum ExternalAppPrompt {
     static func decide(
         _ action: WKNavigationAction,
         in webView: WKWebView,
+        keepHTTPInBrowser: Bool = false,
         decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
     ) {
         switch WebKitWindowPolicy.externalAppDecision(for: action, in: webView) {
         case .load:
-            decisionHandler(action.shouldPerformDownload ? .download : .allow)
+            decisionHandler(WebKitWindowPolicy.navigationPolicy(
+                for: action,
+                keepHTTPInBrowser: keepHTTPInBrowser
+            ))
         case .drop:
             decisionHandler(.cancel)
         case .ask(let request):

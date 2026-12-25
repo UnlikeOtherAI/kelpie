@@ -39,6 +39,8 @@ struct AIChatPanel: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(Color(nsColor: .windowBackgroundColor))
+        .onAppear { aiState.beginMonitoring() }
+        .onDisappear { aiState.endMonitoring() }
     }
 
     private var header: some View {

@@ -159,17 +159,25 @@ void DesktopDevToolsSession::Attach(CefRefPtr<CefBrowser> browser, NetworkEventS
     if (!registration_) return;
     enable_id = next_message_id_++;
   }
-  host->ExecuteDevToolsMethod(enable_id, "Network.enable", CefDictionaryValue::Create());
+  auto params = CefDictionaryValue::Create();
+  // Kelpie records network metadata only and never calls Network.getResponseBody.
+  // Zeroing Blink's DevTools body buffers avoids up to 100 MB/tab of idle RAM.
+  params->SetInt("maxTotalBufferSize", 0);
+  params->SetInt("maxResourceBufferSize", 0);
+  params->SetInt("maxPostDataSize", 0);
+  host->ExecuteDevToolsMethod(enable_id, "Network.enable", params);
 }
 
 std::shared_ptr<DesktopDevToolsSession::Operation> DesktopDevToolsSession::Begin(
-    CefRefPtr<CefBrowser> browser, const std::string& method, const Json& params, bool fences_actions) {
+    CefRefPtr<CefBrowser> browser, const std::string& method, const Json& params,
+    bool fences_actions, std::function<void(const Result&)> on_complete) {
   int message_id = 0;
   {
     std::lock_guard<std::mutex> lock(mutex_);
     message_id = next_message_id_++;
   }
   auto operation = std::shared_ptr<Operation>(new Operation(message_id, unknown_operations_, fences_actions));
+  operation->on_complete_ = std::move(on_complete);
   if (!browser || method.empty() || !CefCurrentlyOn(TID_UI)) {
     Complete(operation, Failure("INTERNAL", "DevTools methods must begin on the CEF UI thread"));
     return operation;
@@ -183,24 +191,31 @@ std::shared_ptr<DesktopDevToolsSession::Operation> DesktopDevToolsSession::Begin
     Complete(operation, Failure("TAB_NOT_FOUND", "The tab has no CEF browser host"));
     return operation;
   }
+  std::optional<Result> setup_error;
   {
     std::lock_guard<std::mutex> lock(mutex_);
     if (browser_ && !browser_->IsSame(browser)) {
-      Complete(operation, Failure("INTERNAL", "A DevTools session may only serve its owning tab"));
-      return operation;
+      setup_error = Failure("INTERNAL", "A DevTools session may only serve its owning tab");
+    } else {
+      browser_ = browser;
+      if (!registration_) registration_ = host->AddDevToolsMessageObserver(this);
+      if (!registration_) {
+        setup_error = Failure("INTERNAL", "CEF did not register the DevTools observer");
+      } else {
+        pending_.emplace(message_id, operation);
+      }
     }
-    browser_ = browser;
-    if (!registration_) registration_ = host->AddDevToolsMessageObserver(this);
-    if (!registration_) {
-      Complete(operation, Failure("INTERNAL", "CEF did not register the DevTools observer"));
-      return operation;
-    }
-    pending_.emplace(message_id, operation);
   }
-  if (host->ExecuteDevToolsMethod(message_id, method, ToCefDictionary(params)) == 0) {
+  if (setup_error) { Complete(operation, std::move(*setup_error)); return operation; }
+  const int assigned = host->ExecuteDevToolsMethod(message_id, method, ToCefDictionary(params));
+  if (assigned == 0) {
+    { std::lock_guard<std::mutex> lock(mutex_); pending_.erase(message_id); }
+    Complete(operation, Failure("DEVTOOLS_REJECTED", "CEF rejected the DevTools method"));
+  } else if (assigned != message_id) {
     std::lock_guard<std::mutex> lock(mutex_);
     pending_.erase(message_id);
-    Complete(operation, Failure("DEVTOOLS_REJECTED", "CEF rejected the DevTools method"));
+    pending_.emplace(assigned, operation);
+    next_message_id_ = std::max(next_message_id_, assigned + 1);
   }
   return operation;
 }
@@ -361,6 +376,11 @@ void DesktopDevToolsSession::OnDevToolsMethodResult(CefRefPtr<CefBrowser>, int m
 
 void DesktopDevToolsSession::OnDevToolsEvent(CefRefPtr<CefBrowser> browser, const CefString& method,
                                              const void* params, size_t params_size) {
+  const std::string name = method.ToString();
+  if (name != "Network.requestWillBeSent" && name != "Network.responseReceived" &&
+      name != "Network.loadingFinished" && name != "Network.loadingFailed") {
+    return;
+  }
   const std::string raw = params == nullptr ? std::string()
                                             : std::string(static_cast<const char*>(params), params_size);
   const Json parsed = Json::parse(raw, nullptr, false);
@@ -370,7 +390,7 @@ void DesktopDevToolsSession::OnDevToolsEvent(CefRefPtr<CefBrowser> browser, cons
   {
     std::lock_guard<std::mutex> lock(mutex_);
     if (!browser_ || !browser_->IsSame(browser) || !network_sink_) return;
-    event = network_events_.Observe(method.ToString(), parsed);
+    event = network_events_.Observe(name, parsed);
     sink = network_sink_;
   }
   if (event) sink(*event);
@@ -429,12 +449,17 @@ std::optional<DesktopDevToolsSession::Result> DesktopDevToolsSession::ReadComple
 }
 
 void DesktopDevToolsSession::Complete(const std::shared_ptr<Operation>& operation, Result result) {
-  std::lock_guard<std::mutex> lock(operation->mutex_);
-  if (operation->done_) return;
-  operation->ownership_.Retire();
-  operation->result_ = std::move(result);
-  operation->done_ = true;
-  operation->completed_.notify_all();
+  std::function<void(const Result&)> callback;
+  {
+    std::lock_guard<std::mutex> lock(operation->mutex_);
+    if (operation->done_) return;
+    operation->ownership_.Retire();
+    operation->result_ = std::move(result);
+    operation->done_ = true;
+    callback = std::move(operation->on_complete_);
+    operation->completed_.notify_all();
+  }
+  if (callback) callback(operation->result_);
 }
 
 bool DesktopDialogAdapter::Observe(CefRefPtr<CefBrowser> browser, cef_jsdialog_type_t type, const CefString& origin,
@@ -454,12 +479,12 @@ bool DesktopDialogAdapter::Observe(CefRefPtr<CefBrowser> browser, cef_jsdialog_t
 }
 
 DesktopDialogAdapter::Json DesktopDialogAdapter::Current(CefRefPtr<CefBrowser> browser) const {
-  if (!dialog_ || !dialog_->browser || !dialog_->browser->IsSame(browser)) return {{"showing", false}};
+  if (!browser || !dialog_ || !dialog_->browser || !dialog_->browser->IsSame(browser)) return {{"showing", false}};
   return dialog_->value;
 }
 
 bool DesktopDialogAdapter::Handle(CefRefPtr<CefBrowser> browser, const Json& action, Json* result) {
-  if (!dialog_ || !dialog_->browser || !dialog_->browser->IsSame(browser) || !dialog_->callback) return false;
+  if (!browser || !dialog_ || !dialog_->browser || !dialog_->browser->IsSame(browser) || !dialog_->callback) return false;
   const bool accept = action.value("action", "dismiss") == "accept";
   const Json handled = {{"action", accept ? "accept" : "dismiss"}, {"dialogType", dialog_->value["dialog"]["type"]}};
   dialog_->callback->Continue(accept, action.value("promptText", ""));
@@ -469,7 +494,7 @@ bool DesktopDialogAdapter::Handle(CefRefPtr<CefBrowser> browser, const Json& act
 }
 
 void DesktopDialogAdapter::Reset(CefRefPtr<CefBrowser> browser) {
-  if (dialog_ && dialog_->browser && dialog_->browser->IsSame(browser)) dialog_.reset();
+  if (browser && dialog_ && dialog_->browser && dialog_->browser->IsSame(browser)) dialog_.reset();
 }
 
 }  // namespace kelpie

@@ -115,7 +115,12 @@ class AccountLoginActivity : Activity() {
     override fun onDestroy() {
         if (registered) unregisterReceiver(cancelled)
         webView?.apply {
+            (parent as? android.view.ViewGroup)?.removeView(this)
             stopLoading()
+            onPause()
+            webViewClient = WebViewClient()
+            loadUrl("about:blank")
+            removeAllViews()
             destroy()
         }
         webView = null

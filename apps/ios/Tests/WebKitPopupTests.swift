@@ -296,6 +296,8 @@ final class WebKitPopupTests: XCTestCase {
         ])
         XCTAssertEqual(selected["ok"] as? Bool, true, "tabs.select failed: \(selected)")
         XCTAssertEqual(store.activeBrowserTabID, mainTab.id)
+        let canHibernateOpener = await store.canHibernateTab(mainTab)
+        XCTAssertFalse(canHibernateOpener, "Opener tab with active pop-up must not be hibernated")
 
         // Verify tabs.close dismisses the sheet, unregisters the popup, and leaves main tab intact.
         let closed = await router.browserControl([

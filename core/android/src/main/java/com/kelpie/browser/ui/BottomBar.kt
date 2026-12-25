@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.ViewInAr
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -107,7 +108,7 @@ fun BottomBar(
             val wide = maxWidth >= 600.dp
             val toolsInToolbar = wide && activity.resources.configuration.smallestScreenWidthDp >= 600
             Row(
-                Modifier.fillMaxSize().padding(horizontal = 8.dp),
+                Modifier.fillMaxSize().padding(horizontal = if (wide) 8.dp else 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
@@ -258,7 +259,15 @@ internal fun ChromeButton(
     enabled: Boolean = true,
     action: () -> Unit,
 ) {
-    IconButton(onClick = action, enabled = enabled, modifier = Modifier.size(44.dp).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f), CircleShape)) {
+    IconButton(
+        onClick = action,
+        enabled = enabled,
+        colors =
+            IconButtonDefaults.iconButtonColors(
+                disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+            ),
+        modifier = Modifier.size(44.dp).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f), CircleShape),
+    ) {
         Icon(icon, label, Modifier.size(20.dp))
     }
 }

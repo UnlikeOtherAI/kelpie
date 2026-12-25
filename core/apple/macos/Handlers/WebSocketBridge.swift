@@ -14,10 +14,11 @@ enum WebSocketBridge {
         var NativeWebSocket = window.WebSocket;
         if (!NativeWebSocket) return;
 
-        var DEFAULT_MESSAGE_LIMIT = 50;
-        var MAX_MESSAGE_LIMIT = 200;
-        var MESSAGE_PREVIEW_LIMIT = 2000;
-        var MAX_CONNECTIONS = 200;
+        var DEFAULT_MESSAGE_LIMIT = 25;
+        var MAX_MESSAGE_LIMIT = 100;
+        var MESSAGE_PREVIEW_LIMIT = 1024;
+        var MAX_CONNECTIONS = 40;
+        var CLOSED_MESSAGE_KEEP = 10;
 
         if (!Array.isArray(window.__kelpieWebSockets)) window.__kelpieWebSockets = [];
         if (typeof window.__kelpieWebSocketMessageLimit !== 'number' || window.__kelpieWebSocketMessageLimit < 1) {
@@ -120,6 +121,10 @@ enum WebSocketBridge {
             });
             socket.addEventListener('close', function() {
                 syncState(record, socket);
+                if (Array.isArray(record.lastMessages) && record.lastMessages.length > CLOSED_MESSAGE_KEEP) {
+                    record.lastMessages.splice(0, record.lastMessages.length - CLOSED_MESSAGE_KEEP);
+                }
+                trimConnections();
             });
             socket.addEventListener('error', function() {
                 syncState(record, socket);

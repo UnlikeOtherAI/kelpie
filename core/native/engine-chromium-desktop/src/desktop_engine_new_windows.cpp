@@ -114,11 +114,9 @@ void DesktopCefClient::ReplayPopupAsTab(CefRefPtr<CefBrowser> opener, const std:
   if (!root_browser || !owner_->browser || !owner_->browser->IsSame(root_browser)) return;
   auto* tab = owner_->FindTab(TabLease{created.id, created.generation});
   if (tab == nullptr) return;
-#if defined(_WIN32)
-  if (owner_->browser && owner_->browser->GetHost()) ShowWindow(owner_->browser->GetHost()->GetWindowHandle(), SW_HIDE);
-  if (tab->browser && tab->browser->GetHost()) ShowWindow(tab->browser->GetHost()->GetWindowHandle(), SW_SHOW);
-#endif
+  owner_->SetTabVisible(owner_->browser, false);
   owner_->browser = tab->browser;
+  owner_->SetTabVisible(tab->browser, true);
   owner_->UpdateActiveState();
 }
 

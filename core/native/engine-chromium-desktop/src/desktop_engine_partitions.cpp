@@ -73,13 +73,19 @@ BrowserControlResult DesktopEngine::DeletePartition(const std::string& id,
     outcome->existed = true;
     entry->deleting = true;
     std::vector<CefRefPtr<CefBrowser>> closing;
+    std::size_t closed_count = 0;
     for (Impl::Tab& tab : impl->tabs) {
       if (tab.closing || !tab.partition || *tab.partition != id) continue;
       tab.closing = true;
+      tab.discarding = false;
       tab.chat_session->Close();
-        closing.push_back(tab.browser);
+      ++closed_count;
+      if (tab.browser) closing.push_back(tab.browser);
     }
-    outcome->tabs_closed = closing.size();
+    impl->tabs.erase(std::remove_if(impl->tabs.begin(), impl->tabs.end(),
+        [](const Impl::Tab& tab) { return tab.closing && tab.browser == nullptr; }),
+        impl->tabs.end());
+    outcome->tabs_closed = closed_count;
     std::size_t live_tabs = 0;
     for (const Impl::Tab& tab : impl->tabs) {
       if (!tab.closing && !tab.is_popup) ++live_tabs;
@@ -93,19 +99,20 @@ BrowserControlResult DesktopEngine::DeletePartition(const std::string& id,
     for (const auto& browser : closing) {
       if (browser && browser->GetHost()) browser->GetHost()->CloseBrowser(true);
     }
-    if (!impl->ActiveTab()) {
-      for (const Impl::Tab& tab : impl->tabs) {
-        if (!tab.closing && !tab.is_popup) {
-          impl->browser = tab.browser;
+    CefRefPtr<CefBrowser> next_active;
+    for (Impl::Tab& tab : impl->tabs) {
+      if (!tab.closing && !tab.is_popup && tab.browser) { next_active = tab.browser; break; }
+    }
+    if (!next_active) {
+      for (Impl::Tab& tab : impl->tabs) {
+        if (!tab.closing && !tab.is_popup && impl->MaterializeTabOnUi(tab, true).ok) {
+          next_active = tab.browser;
           break;
         }
       }
     }
-#if defined(_WIN32)
-    if (impl->browser && impl->browser->GetHost()) {
-      ShowWindow(impl->browser->GetHost()->GetWindowHandle(), SW_SHOW);
-    }
-#endif
+    impl->browser = next_active;
+    impl->SetTabVisible(impl->browser, true);
     impl->UpdateActiveState();
     return BrowserControlResult::Success();
   }, timeout);

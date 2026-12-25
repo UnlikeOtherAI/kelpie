@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <malloc.h>
 #include <thread>
 
 #include <atomic>
@@ -50,6 +51,19 @@ std::string NewIsolatedPartitionId() {
   std::string id = "isolated-" + std::string(reinterpret_cast<const char*>(text));
   RpcStringFreeA(&text);
   return id;
+}
+
+void ApplyBackgroundMemoryPolicy(bool background) {
+  PROCESS_POWER_THROTTLING_STATE throttling{};
+  throttling.Version = PROCESS_POWER_THROTTLING_CURRENT_VERSION;
+  throttling.ControlMask = PROCESS_POWER_THROTTLING_EXECUTION_SPEED;
+  throttling.StateMask = background ? PROCESS_POWER_THROTTLING_EXECUTION_SPEED : 0;
+  SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &throttling, sizeof(throttling));
+  if (background) {
+    _heapmin();
+    HeapCompact(GetProcessHeap(), 0);
+    SetProcessWorkingSetSizeEx(GetCurrentProcess(), static_cast<SIZE_T>(-1), static_cast<SIZE_T>(-1), 0);
+  }
 }
 
 }  // namespace
@@ -139,7 +153,25 @@ void WindowsApp::Tick() {
 }
 
 void WindowsApp::RequestClose() { OnWindowCloseRequested(); }
-void WindowsApp::SetForeground(bool foreground) { if(connection_)connection_->SetForeground(foreground); }
+void WindowsApp::SetForeground(bool foreground) {
+  if (connection_) connection_->SetForeground(foreground);
+  if (desktop_app_) desktop_app_->engine().SetWindowHidden(!foreground || window_minimized_);
+  ApplyBackgroundMemoryPolicy(!foreground);
+  if (foreground) {
+    force_state_refresh_ = true;
+    page_color_sampler_.Invalidate();
+  }
+}
+
+void WindowsApp::OnWindowMinimizedChanged(bool minimized) {
+  window_minimized_ = minimized;
+  if (desktop_app_) desktop_app_->engine().SetWindowHidden(minimized);
+  ApplyBackgroundMemoryPolicy(minimized);
+  if (!minimized) {
+    force_state_refresh_ = true;
+    page_color_sampler_.Invalidate();
+  }
+}
 
 void WindowsApp::AttachTo(HWND parent) {
   if (shell_) shell_->AttachTo(parent);
@@ -276,7 +308,10 @@ void WindowsApp::OnActivateTabRequested(std::string id, std::uint64_t generation
   if(connection_)connection_->UserTabChanged();
   if (!desktop_app_) return;
   const auto result = desktop_app_->engine().ActivateTab({std::move(id), generation}, std::chrono::seconds(2));
-  if (result.ok) SaveSession();
+  if (result.ok) {
+    force_state_refresh_ = true;
+    SaveSession();
+  }
   if (!result.ok && shell_) shell_->ShowToast(utf::Utf8ToWideDisplay(result.message));
 }
 
@@ -284,7 +319,10 @@ void WindowsApp::OnCloseTabRequested(std::string id, std::uint64_t generation) {
   if(connection_)connection_->UserTabChanged();
   if (!desktop_app_) return;
   const auto result = desktop_app_->engine().CloseTab({std::move(id), generation}, std::chrono::seconds(5));
-  if (result.ok) SaveSession();
+  if (result.ok) {
+    force_state_refresh_ = true;
+    SaveSession();
+  }
   if (!result.ok && shell_) shell_->ShowToast(utf::Utf8ToWideDisplay(result.message));
 }
 

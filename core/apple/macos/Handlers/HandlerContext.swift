@@ -64,7 +64,12 @@ final class HandlerContext {
     /// Resolves the renderer for a specific tab in a specific window. Multi-
     /// tab windows reject empty `tabId` so LLMs are forced to be explicit
     /// about which tab they target.
-    func resolveRenderer(windowId: String?, tabId: String?) throws -> any RendererEngine {
+    func resolveRenderer(
+        windowId: String?,
+        tabId: String?,
+        restoreIfDormant: Bool = true,
+        markAgentActivity: Bool = true
+    ) throws -> any RendererEngine {
         try Task.checkCancellation()
         if let remoteDocumentGuard, !remoteDocumentGuard() { throw CancellationError() }
         if let browserControlEngineName, !targetsRegisteredTabs, browserControlEngineName != renderer?.engineName {
@@ -74,40 +79,81 @@ final class HandlerContext {
             guard let renderer else { throw HandlerError.noWebView }
             return renderer
         }
-
         if let windowId, WindowRegistry.shared.entry(for: windowId) == nil {
             throw HandlerError.windowNotFound(windowId)
         }
-
         if tabId == nil || (activeEngineIsChromium && !targetsRegisteredTabs && tabId == "chromium") {
-            // No tabId: auto-select if the resolved window has exactly one tab,
-            // otherwise require explicit targeting.
-            let entry = resolveWindow(windowId: windowId, tabId: nil)
-            if let store = entry?.tabStore, store.tabs.count > 1 {
-                let listing = store.tabs.map { tab in
-                    "\(tab.id.uuidString)  \(tab.title)  \(tab.currentURL)"
-                }.joined(separator: "\n")
-                throw HandlerError.tabRequired(listing)
-            }
-            if let active = entry?.tabStore.activeRenderer { return active }
-            guard let renderer else { throw HandlerError.noWebView }
-            return renderer
+            return try resolveImplicitRenderer(
+                windowId: windowId,
+                restoreIfDormant: restoreIfDormant,
+                markAgentActivity: markAgentActivity
+            )
         }
-
         guard let tabId, let uuid = UUID(uuidString: tabId),
               let entry = resolveWindow(windowId: windowId, tabId: tabId),
               let tab = entry.tabStore.tabs.first(where: { $0.id == uuid }),
-              let target = entry.tabStore.renderer(for: tab) else {
+              let target = materializeRenderer(
+                  for: tab,
+                  in: entry.tabStore,
+                  restoreIfDormant: restoreIfDormant,
+                  markAgentActivity: markAgentActivity
+              ) else {
             throw HandlerError.tabNotFound(tabId ?? "")
         }
+        return target
+    }
+
+    private func resolveImplicitRenderer(
+        windowId: String?,
+        restoreIfDormant: Bool,
+        markAgentActivity: Bool
+    ) throws -> any RendererEngine {
+        let entry = resolveWindow(windowId: windowId, tabId: nil)
+        if let store = entry?.tabStore, store.tabs.count > 1 {
+            let listing = store.tabs.map { tab in
+                "\(tab.id.uuidString)  \(tab.title)  \(tab.currentURL)"
+            }.joined(separator: "\n")
+            throw HandlerError.tabRequired(listing)
+        }
+        if let store = entry?.tabStore, let tab = store.activeTab,
+           let active = materializeRenderer(
+               for: tab,
+               in: store,
+               restoreIfDormant: restoreIfDormant,
+               markAgentActivity: markAgentActivity
+           ) {
+            return active
+        }
+        guard let renderer else { throw HandlerError.noWebView }
+        return renderer
+    }
+
+    private func materializeRenderer(
+        for tab: Tab,
+        in store: TabStore,
+        restoreIfDormant: Bool,
+        markAgentActivity: Bool
+    ) -> (any RendererEngine)? {
+        if markAgentActivity { store.markAgentActivity(for: tab) }
+        guard let target = store.renderer(for: tab, restoreIfDormant: restoreIfDormant) else { return nil }
+        if markAgentActivity { store.syncAgentBackgroundHosting() }
         return target
     }
 
     /// Legacy single-window form retained for handlers that have not yet been
     /// updated to accept a `windowId`. Routes through the registry using the
     /// front-window default.
-    func resolveRenderer(tabId: String?) throws -> any RendererEngine {
-        try resolveRenderer(windowId: nil, tabId: tabId)
+    func resolveRenderer(
+        tabId: String?,
+        restoreIfDormant: Bool = true,
+        markAgentActivity: Bool = true
+    ) throws -> any RendererEngine {
+        try resolveRenderer(
+            windowId: nil,
+            tabId: tabId,
+            restoreIfDormant: restoreIfDormant,
+            markAgentActivity: markAgentActivity
+        )
     }
 
     /// Extract tabId from a request body dict.
@@ -122,7 +168,7 @@ final class HandlerContext {
 
     /// Convenience: evaluate JS on a specific tab.
     func evaluateJS(_ script: String, windowId: String? = nil, tabId: String?, awaitPromise: Bool = false) async throws -> Any? {
-        let target = try resolveRenderer(windowId: windowId, tabId: tabId)
+        let target = try await resolveReadyRenderer(windowId: windowId, tabId: tabId)
         guard remoteDocumentGuard?() != false else { throw CancellationError() }
         let result = try await awaitPromise ? target.evaluatePageJS(script) : target.evaluateJS(script)
         guard remoteDocumentGuard?() != false else { throw CancellationError() }

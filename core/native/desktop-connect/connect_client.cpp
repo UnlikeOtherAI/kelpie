@@ -109,7 +109,11 @@ void Client::Run() {
     { std::unique_lock lock(mutex_); owner=owner_; enabled=enabled_; paused=paused_ || !foreground_; ready=model_ready_;installed=model_installed_;
       if(owner.empty() || !enabled) {
         status_=owner.empty()?"Nessie: signed out":"Nessie: stopped";
-        changed_.wait_for(lock,std::chrono::milliseconds(250));
+        if (!discard_ && !task.valid()) {
+          changed_.wait(lock,[this] { return shutdown_ || discard_ || (!owner_.empty() && enabled_); });
+        } else {
+          changed_.wait_for(lock,std::chrono::milliseconds(100));
+        }
       }
     }
     try {

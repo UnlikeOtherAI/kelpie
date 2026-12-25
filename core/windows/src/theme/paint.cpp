@@ -55,9 +55,9 @@ void BuildRoundedPath(Gdiplus::GraphicsPath* path, const Gdiplus::RectF& bounds,
 }  // namespace
 
 void FillSolid(HDC dc, const RECT& rect, COLORREF color) {
-  HBRUSH brush = CreateSolidBrush(color);
-  FillRect(dc, &rect, brush);
-  DeleteObject(brush);
+  const COLORREF previous = SetDCBrushColor(dc, color);
+  FillRect(dc, &rect, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
+  if (previous != CLR_INVALID) SetDCBrushColor(dc, previous);
 }
 
 void PaintBrowserTab(HDC dc, RECT rect, COLORREF fill, COLORREF border, int radius) {

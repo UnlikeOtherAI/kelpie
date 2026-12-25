@@ -320,6 +320,9 @@ static cef_request_handler_t *GetRequestHandler(cef_client_t *self) {
 
 static cef_permission_handler_t *GetPermissionHandler(cef_client_t *self) {
     auto *client = StructFromBase<BridgeClient>(&self->base, offsetof(BridgeClient, client));
+    if (client->permission == nullptr) {
+        return nullptr;
+    }
     auto *handler = &client->permission->handler;
     handler->base.add_ref(&handler->base);
     return handler;
@@ -375,7 +378,10 @@ static int ClientRelease(cef_base_ref_counted_t *base) {
             client->request->base.release(&client->request->base);
             client->request = nullptr;
         }
-        if (client->permission != nullptr) client->permission->handler.base.release(&client->permission->handler.base);
+        if (client->permission != nullptr) {
+            client->permission->handler.base.release(&client->permission->handler.base);
+            client->permission = nullptr;
+        }
         delete client;
         return 1;
     }
@@ -449,25 +455,39 @@ static int OnBeforePopup(cef_life_span_handler_t *self, cef_browser_t *browser, 
     return client == nullptr;
 }
 
-static void OnAfterCreated(cef_life_span_handler_t *self, cef_browser_t *browser) {
-    [StructFromBase<LifeSpanHandler>(&self->base, offsetof(LifeSpanHandler, handler))->owner cefBridgeDidCreateBrowser:browser];
+static void ReleaseBrowser(cef_browser_t *browser) {
+    if (browser != nullptr) browser->base.release(&browser->base);
 }
 
-static int DoClose(cef_life_span_handler_t *, cef_browser_t *) { return 0; }
+static void ReleaseFrame(cef_frame_t *frame) {
+    if (frame != nullptr) frame->base.release(&frame->base);
+}
+
+static void OnAfterCreated(cef_life_span_handler_t *self, cef_browser_t *browser) {
+    [StructFromBase<LifeSpanHandler>(&self->base, offsetof(LifeSpanHandler, handler))->owner cefBridgeDidCreateBrowser:browser];
+    ReleaseBrowser(browser);
+}
+
+static int DoClose(cef_life_span_handler_t *, cef_browser_t *browser) {
+    ReleaseBrowser(browser);
+    return 0;
+}
 
 static void OnBeforeClose(cef_life_span_handler_t *self, cef_browser_t *browser) {
     CEFBridgeRetireBrowserControlCommands(browser);
     [StructFromBase<LifeSpanHandler>(&self->base, offsetof(LifeSpanHandler, handler))->owner cefBridgeWillCloseBrowser];
+    ReleaseBrowser(browser);
 }
 
-static void OnLoadingStateChange(cef_load_handler_t *self, cef_browser_t *, int isLoading, int canGoBack, int canGoForward) {
+static void OnLoadingStateChange(cef_load_handler_t *self, cef_browser_t *browser, int isLoading, int canGoBack, int canGoForward) {
     [StructFromBase<LoadHandler>(&self->base, offsetof(LoadHandler, handler))->owner
         cefBridgeUpdateLoadingStateWithIsLoading:isLoading != 0
                                      canGoBack:canGoBack != 0
                                   canGoForward:canGoForward != 0];
+    ReleaseBrowser(browser);
 }
 
-static void OnLoadStart(cef_load_handler_t *self, cef_browser_t *, cef_frame_t *frame, cef_transition_type_t) {
+static void OnLoadStart(cef_load_handler_t *self, cef_browser_t *browser, cef_frame_t *frame, cef_transition_type_t) {
     if (frame != nullptr && frame->is_main != nullptr && frame->is_main(frame)) {
         CEFBridge *owner = StructFromBase<LoadHandler>(&self->base, offsetof(LoadHandler, handler))->owner;
         // Reset the captured status so a stale value from the previous
@@ -475,19 +495,23 @@ static void OnLoadStart(cef_load_handler_t *self, cef_browser_t *, cef_frame_t *
         [owner cefBridgeUpdateMainFrameHTTPStatusCode:0];
         [owner cefBridgeUpdateCurrentURL:CEFBridgeStringFromUserFree(frame->get_url ? frame->get_url(frame) : nullptr)];
     }
+    ReleaseFrame(frame);
+    ReleaseBrowser(browser);
 }
 
-static void OnLoadEnd(cef_load_handler_t *self, cef_browser_t *, cef_frame_t *frame, int httpStatusCode) {
+static void OnLoadEnd(cef_load_handler_t *self, cef_browser_t *browser, cef_frame_t *frame, int httpStatusCode) {
     if (frame != nullptr && frame->is_main != nullptr && frame->is_main(frame)) {
         CEFBridge *owner = StructFromBase<LoadHandler>(&self->base, offsetof(LoadHandler, handler))->owner;
         [owner cefBridgeUpdateMainFrameHTTPStatusCode:httpStatusCode];
         [owner cefBridgeUpdateCurrentURL:CEFBridgeStringFromUserFree(frame->get_url ? frame->get_url(frame) : nullptr)];
         [owner cefBridgeUpdateLoadingStateWithIsLoading:NO canGoBack:NO canGoForward:NO];
     }
+    ReleaseFrame(frame);
+    ReleaseBrowser(browser);
 }
 
 static void OnLoadError(cef_load_handler_t *self,
-                        cef_browser_t *,
+                        cef_browser_t *browser,
                         cef_frame_t *frame,
                         cef_errorcode_t errorCode,
                         const cef_string_t *errorText,
@@ -498,13 +522,17 @@ static void OnLoadError(cef_load_handler_t *self,
                                        errorText:StringFromCEFString(errorText)
                                        failedURL:StringFromCEFString(failedURL)];
     }
+    ReleaseFrame(frame);
+    ReleaseBrowser(browser);
 }
 
-static void OnAddressChange(cef_display_handler_t *self, cef_browser_t *, cef_frame_t *frame, const cef_string_t *url) {
+static void OnAddressChange(cef_display_handler_t *self, cef_browser_t *browser, cef_frame_t *frame, const cef_string_t *url) {
     if (frame != nullptr && frame->is_main != nullptr && frame->is_main(frame)) {
         [StructFromBase<DisplayHandler>(&self->base, offsetof(DisplayHandler, handler))->owner
             cefBridgeUpdateCurrentURL:StringFromCEFString(url)];
     }
+    ReleaseFrame(frame);
+    ReleaseBrowser(browser);
 }
 
 static void OnPopupAddressChange(cef_display_handler_t *, cef_browser_t *browser, cef_frame_t *frame, const cef_string_t *address) {
@@ -526,65 +554,93 @@ static void OnPopupAddressChange(cef_display_handler_t *, cef_browser_t *browser
     if (browser != nullptr) browser->base.release(&browser->base);
 }
 
-static void OnTitleChange(cef_display_handler_t *self, cef_browser_t *, const cef_string_t *title) {
+static void OnTitleChange(cef_display_handler_t *self, cef_browser_t *browser, const cef_string_t *title) {
     [StructFromBase<DisplayHandler>(&self->base, offsetof(DisplayHandler, handler))->owner
         cefBridgeUpdateCurrentTitle:StringFromCEFString(title)];
+    ReleaseBrowser(browser);
 }
 
-static void OnLoadingProgressChange(cef_display_handler_t *self, cef_browser_t *, double progress) {
+static void OnLoadingProgressChange(cef_display_handler_t *self, cef_browser_t *browser, double progress) {
     [StructFromBase<DisplayHandler>(&self->base, offsetof(DisplayHandler, handler))->owner
         cefBridgeUpdateLoadingProgress:progress];
+    ReleaseBrowser(browser);
+}
+
+static void OnMediaAccessChange(cef_display_handler_t *self,
+                                cef_browser_t *browser,
+                                int hasVideoAccess,
+                                int hasAudioAccess) {
+    [StructFromBase<DisplayHandler>(&self->base, offsetof(DisplayHandler, handler))->owner
+        cefBridgeUpdateMediaAccessActive:(hasVideoAccess != 0 || hasAudioAccess != 0)];
+    ReleaseBrowser(browser);
 }
 
 static void LogFrameEvent(const char *event, cef_browser_t *browser, cef_frame_t *frame, int reattached) {
-    const int browserID = browser != nullptr && browser->get_identifier != nullptr ? browser->get_identifier(browser) : 0;
-    const int browserValid = browser != nullptr && browser->is_valid != nullptr ? browser->is_valid(browser) : 0;
-    const int frameValid = frame != nullptr && frame->is_valid != nullptr ? frame->is_valid(frame) : 0;
-    const int frameMain = frame != nullptr && frame->is_main != nullptr ? frame->is_main(frame) : 0;
-    NSString *frameID = frame != nullptr && frame->get_identifier != nullptr
-        ? CEFBridgeStringFromUserFree(frame->get_identifier(frame))
-        : @"";
-    NSString *frameURL = frame != nullptr && frame->get_url != nullptr
-        ? CEFBridgeStringFromUserFree(frame->get_url(frame))
-        : @"";
-    fprintf(
-        stderr,
-        "[CEFFrame] %s browser=%p(id=%d valid=%d) frame=%p(valid=%d main=%d id=%s url=%s) reattached=%d\n",
-        event,
-        browser,
-        browserID,
-        browserValid,
-        frame,
-        frameValid,
-        frameMain,
-        frameID.UTF8String ?: "",
-        frameURL.UTF8String ?: "",
-        reattached
-    );
+#if DEBUG
+    @autoreleasepool {
+        const int browserID = browser != nullptr && browser->get_identifier != nullptr ? browser->get_identifier(browser) : 0;
+        const int browserValid = browser != nullptr && browser->is_valid != nullptr ? browser->is_valid(browser) : 0;
+        const int frameValid = frame != nullptr && frame->is_valid != nullptr ? frame->is_valid(frame) : 0;
+        const int frameMain = frame != nullptr && frame->is_main != nullptr ? frame->is_main(frame) : 0;
+        NSString *frameID = frame != nullptr && frame->get_identifier != nullptr
+            ? CEFBridgeStringFromUserFree(frame->get_identifier(frame))
+            : @"";
+        NSString *frameURL = frame != nullptr && frame->get_url != nullptr
+            ? CEFBridgeStringFromUserFree(frame->get_url(frame))
+            : @"";
+        fprintf(
+            stderr,
+            "[CEFFrame] %s browser=%p(id=%d valid=%d) frame=%p(valid=%d main=%d id=%s url=%s) reattached=%d\n",
+            event,
+            browser,
+            browserID,
+            browserValid,
+            frame,
+            frameValid,
+            frameMain,
+            frameID.UTF8String ?: "",
+            frameURL.UTF8String ?: "",
+            reattached
+        );
+    }
+#else
+    (void)event; (void)browser; (void)frame; (void)reattached;
+#endif
 }
 
 static void OnFrameCreated(cef_frame_handler_t *, cef_browser_t *browser, cef_frame_t *frame) {
     LogFrameEvent("created", browser, frame, 0);
+    ReleaseFrame(frame);
+    ReleaseBrowser(browser);
 }
 
 static void OnFrameDestroyed(cef_frame_handler_t *, cef_browser_t *browser, cef_frame_t *frame) {
     LogFrameEvent("destroyed", browser, frame, 0);
+    ReleaseFrame(frame);
+    ReleaseBrowser(browser);
 }
 
 static void OnFrameAttached(cef_frame_handler_t *, cef_browser_t *browser, cef_frame_t *frame, int reattached) {
     LogFrameEvent("attached", browser, frame, reattached);
+    ReleaseFrame(frame);
+    ReleaseBrowser(browser);
 }
 
 static void OnFrameDetached(cef_frame_handler_t *, cef_browser_t *browser, cef_frame_t *frame) {
     LogFrameEvent("detached", browser, frame, 0);
+    ReleaseFrame(frame);
+    ReleaseBrowser(browser);
 }
 
 static void OnMainFrameChanged(cef_frame_handler_t *, cef_browser_t *browser, cef_frame_t *oldFrame, cef_frame_t *newFrame) {
     LogFrameEvent("main_changed_old", browser, oldFrame, 0);
     LogFrameEvent("main_changed_new", browser, newFrame, 0);
+    ReleaseFrame(oldFrame);
+    ReleaseFrame(newFrame);
+    ReleaseBrowser(browser);
 }
 
-static int OnConsoleMessage(cef_display_handler_t *self, cef_browser_t *, cef_log_severity_t severity, const cef_string_t *message, const cef_string_t *source, int line) {
+static int OnConsoleMessage(cef_display_handler_t *self, cef_browser_t *browser, cef_log_severity_t severity, const cef_string_t *message, const cef_string_t *source, int line) {
     NSString *level = @"log";
     if (severity == LOGSEVERITY_WARNING) level = @"warn";
     else if (severity == LOGSEVERITY_ERROR || severity == LOGSEVERITY_FATAL) level = @"error";
@@ -595,6 +651,7 @@ static int OnConsoleMessage(cef_display_handler_t *self, cef_browser_t *, cef_lo
                                    source:StringFromCEFString(source)
                                      line:line
                                     level:level];
+    ReleaseBrowser(browser);
     return 0;
 }
 
@@ -649,6 +706,7 @@ BridgeClient *CEFBridgeCreateClient(CEFBridge *owner) {
     client->display->handler.on_address_change = OnAddressChange;
     client->display->handler.on_title_change = OnTitleChange;
     client->display->handler.on_loading_progress_change = OnLoadingProgressChange;
+    client->display->handler.on_media_access_change = OnMediaAccessChange;
     client->display->handler.on_console_message = OnConsoleMessage;
 
     client->load = CreateHandler<LoadHandler>(owner);
@@ -688,16 +746,22 @@ cef_client_t *CEFBridgeClientHandle(BridgeClient *client) {
     return client != nullptr ? &client->client : nullptr;
 }
 
+cef_client_t *CEFBridgeCopyClientHandle(BridgeClient *client) {
+    if (client == nullptr) { return nullptr; }
+    client->client.base.add_ref(&client->client.base);
+    return &client->client;
+}
+
 void CEFBridgeNullifyClientOwner(BridgeClient *client) {
     if (client == nullptr) { return; }
     client->owner = nil;
-    if (client->lifeSpan != nullptr) { client->lifeSpan->owner = nil; }
-    if (client->load     != nullptr) { client->load->owner     = nil; }
-    if (client->display  != nullptr) { client->display->owner  = nil; }
-    if (client->frame    != nullptr) { client->frame->owner    = nil; }
-    if (client->jsDialog != nullptr) { CEFBridgeNullifyJSDialogHandler(client->jsDialog); }
-    if (client->download != nullptr) { CEFBridgeNullifyDownloadHandler(client->download); }
-    if (client->request  != nullptr) { CEFBridgeNullifyRequestHandler(client->request); }
+    if (client->lifeSpan   != nullptr) { client->lifeSpan->owner   = nil; }
+    if (client->load       != nullptr) { client->load->owner       = nil; }
+    if (client->display    != nullptr) { client->display->owner    = nil; }
+    if (client->frame      != nullptr) { client->frame->owner      = nil; }
+    if (client->jsDialog   != nullptr) { CEFBridgeNullifyJSDialogHandler(client->jsDialog); }
+    if (client->download   != nullptr) { CEFBridgeNullifyDownloadHandler(client->download); }
+    if (client->request    != nullptr) { CEFBridgeNullifyRequestHandler(client->request); }
     if (client->permission != nullptr) { client->permission->owner = nil; }
 }
 
@@ -921,12 +985,13 @@ static Observer *CopyDevToolsObserver(cef_browser_host_t *host, std::mutex& mute
     return observer;
 }
 
-static int OnDevToolsScreenshotMessage(cef_dev_tools_message_observer_t *, cef_browser_t *, const void *, size_t) {
+static int OnDevToolsScreenshotMessage(cef_dev_tools_message_observer_t *, cef_browser_t *browser, const void *, size_t) {
+    ReleaseBrowser(browser);
     return 0;
 }
 
 static void OnDevToolsScreenshotResult(cef_dev_tools_message_observer_t *self,
-                                       cef_browser_t *,
+                                       cef_browser_t *browser,
                                        int messageID,
                                        int success,
                                        const void *result,
@@ -938,32 +1003,38 @@ static void OnDevToolsScreenshotResult(cef_dev_tools_message_observer_t *self,
             : @"<no error payload>";
         NSLog(@"[CEFBridge] DevTools screenshot failed id=%d error=%@", messageID, errorText);
         CompletePendingDevToolsScreenshot(observer, messageID, nil);
+        ReleaseBrowser(browser);
         return;
     }
     CompletePendingDevToolsScreenshot(observer, messageID, PNGDataFromDevToolsResult(result, resultSize));
+    ReleaseBrowser(browser);
 }
 
 static void OnDevToolsScreenshotEvent(cef_dev_tools_message_observer_t *,
-                                      cef_browser_t *,
+                                      cef_browser_t *browser,
                                       const cef_string_t *,
                                       const void *,
                                       size_t) {
+    ReleaseBrowser(browser);
 }
 
-static void OnDevToolsScreenshotAgentAttached(cef_dev_tools_message_observer_t *, cef_browser_t *) {
+static void OnDevToolsScreenshotAgentAttached(cef_dev_tools_message_observer_t *, cef_browser_t *browser) {
+    ReleaseBrowser(browser);
 }
 
-static void OnDevToolsScreenshotAgentDetached(cef_dev_tools_message_observer_t *self, cef_browser_t *) {
+static void OnDevToolsScreenshotAgentDetached(cef_dev_tools_message_observer_t *self, cef_browser_t *browser) {
     DevToolsScreenshotObserver *observer = StructFromBase<DevToolsScreenshotObserver>(&self->base, offsetof(DevToolsScreenshotObserver, observer));
     CompleteAllPendingDevToolsScreenshots(observer, nil);
+    ReleaseBrowser(browser);
 }
 
-static int OnDevToolsCookieMessage(cef_dev_tools_message_observer_t *, cef_browser_t *, const void *, size_t) {
+static int OnDevToolsCookieMessage(cef_dev_tools_message_observer_t *, cef_browser_t *browser, const void *, size_t) {
+    ReleaseBrowser(browser);
     return 0;
 }
 
 static void OnDevToolsCookieResult(cef_dev_tools_message_observer_t *self,
-                                   cef_browser_t *,
+                                   cef_browser_t *browser,
                                    int messageID,
                                    int success,
                                    const void *result,
@@ -977,21 +1048,25 @@ static void OnDevToolsCookieResult(cef_dev_tools_message_observer_t *self,
         NSLog(@"[CEFBridge] DevTools cookie command failed id=%d error=%@", messageID, errorText);
     }
     CompletePendingDevToolsCookieCommand(observer, messageID, success != 0, payload);
+    ReleaseBrowser(browser);
 }
 
 static void OnDevToolsCookieEvent(cef_dev_tools_message_observer_t *,
-                                  cef_browser_t *,
+                                  cef_browser_t *browser,
                                   const cef_string_t *,
                                   const void *,
                                   size_t) {
+    ReleaseBrowser(browser);
 }
 
-static void OnDevToolsCookieAgentAttached(cef_dev_tools_message_observer_t *, cef_browser_t *) {
+static void OnDevToolsCookieAgentAttached(cef_dev_tools_message_observer_t *, cef_browser_t *browser) {
+    ReleaseBrowser(browser);
 }
 
-static void OnDevToolsCookieAgentDetached(cef_dev_tools_message_observer_t *self, cef_browser_t *) {
+static void OnDevToolsCookieAgentDetached(cef_dev_tools_message_observer_t *self, cef_browser_t *browser) {
     DevToolsCookieObserver *observer = StructFromBase<DevToolsCookieObserver>(&self->base, offsetof(DevToolsCookieObserver, observer));
     CompleteAllPendingDevToolsCookieCommands(observer, NO, nil, NO);
+    ReleaseBrowser(browser);
 }
 
 static void SendDevToolsCommand(cef_browser_host_t *host,

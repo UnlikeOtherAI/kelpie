@@ -263,6 +263,34 @@ final class PopupMCPControlTests: XCTestCase {
         XCTAssertFalse(syntheticPopup.isStartPage)
     }
 
+    func testPopupAndOpenerSurviveMemoryMaintenanceUnderPressure() async throws {
+        let (_, store, opener, _) = try await makeRegisteredMainWindow()
+        _ = try await opener.renderer.webView.evaluateJavaScript(
+            "window.oauthWin = window.open('about:blank', 'oauth-mem', 'width=440,height=560'); true"
+        )
+        let popupEntry = try await waitForPopupEntry(for: opener.id)
+        let popupTab = try XCTUnwrap(popupEntry.tabStore.activeTab)
+
+        // Move opener to background past the discard threshold and add extra warm tabs.
+        let second = store.addTab(spec: TabSpec(selectOnCreate: true, dataStore: .nonPersistent()))
+        let third = store.addTab(spec: TabSpec(selectOnCreate: true, dataStore: .nonPersistent()))
+        opener.lastActiveAt = Date(timeIntervalSinceNow: -600)
+        opener.lastAgentActivityAt = nil
+        popupTab.lastActiveAt = Date(timeIntervalSinceNow: -600)
+        popupTab.lastAgentActivityAt = nil
+        XCTAssertNotEqual(store.activeTabID, opener.id)
+        XCTAssertEqual(store.activeTabID, third.id)
+        XCTAssertNotNil(second)
+
+        store.runMemoryMaintenance(underPressure: true)
+        popupEntry.tabStore.runMemoryMaintenance(underPressure: true)
+        try await Task.sleep(for: .milliseconds(150))
+
+        XCTAssertTrue(opener.hasLiveRenderer, "Opener tab with an active pop-up must not be retired")
+        XCTAssertTrue(popupTab.hasLiveRenderer, "Open pop-up tab must not be retired")
+        XCTAssertNotNil(WindowRegistry.shared.entry(for: popupEntry.id))
+    }
+
     // MARK: - Helpers
 
     private func makeRegisteredMainWindow() async throws -> (String, TabStore, KelpieBrowser.Tab, Router) {

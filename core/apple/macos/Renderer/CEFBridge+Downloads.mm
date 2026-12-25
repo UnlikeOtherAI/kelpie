@@ -50,16 +50,23 @@ int Begin(cef_download_handler_t *self, cef_browser_t *browser, cef_download_ite
         callback->cont(callback, &path, 0);
         CEFBridgeStringClear(&path);
     }
+    if (callback != nullptr) callback->base.release(&callback->base);
+    if (item != nullptr) item->base.release(&item->base);
+    if (browser != nullptr) browser->base.release(&browser->base);
     return 1;
 }
 
 void Updated(cef_download_handler_t *, cef_browser_t *browser, cef_download_item_t *item,
-             cef_download_item_callback_t *) {
-    if (!item->is_valid(item)) return;
-    const int complete = item->is_complete(item);
-    KelpieUpdateChromiumDownload(browser->get_identifier(browser), item->get_id(item),
-                                 item->get_received_bytes(item), item->get_total_bytes(item),
-                                 complete, !complete && !item->is_in_progress(item));
+             cef_download_item_callback_t *callback) {
+    if (item != nullptr && item->is_valid(item)) {
+        const int complete = item->is_complete(item);
+        KelpieUpdateChromiumDownload(browser->get_identifier(browser), item->get_id(item),
+                                     item->get_received_bytes(item), item->get_total_bytes(item),
+                                     complete, !complete && !item->is_in_progress(item));
+    }
+    if (callback != nullptr) callback->base.release(&callback->base);
+    if (item != nullptr) item->base.release(&item->base);
+    if (browser != nullptr) browser->base.release(&browser->base);
 }
 }  // namespace
 
@@ -76,7 +83,10 @@ cef_download_handler_t *CEFBridgeCreateDownloadHandler(CEFBridge * _Nullable own
     };
     h->api.base.has_one_ref = [](cef_base_ref_counted_t *p) -> int { return reinterpret_cast<DownloadHandler *>(p)->refs == 1; };
     h->api.base.has_at_least_one_ref = [](cef_base_ref_counted_t *p) -> int { return reinterpret_cast<DownloadHandler *>(p)->refs > 0; };
-    h->api.can_download = [](cef_download_handler_t *, cef_browser_t *, const cef_string_t *, const cef_string_t *) { return 1; };
+    h->api.can_download = [](cef_download_handler_t *, cef_browser_t *browser, const cef_string_t *, const cef_string_t *) {
+        if (browser != nullptr) browser->base.release(&browser->base);
+        return 1;
+    };
     h->api.on_before_download = Begin;
     h->api.on_download_updated = Updated;
     return &h->api;

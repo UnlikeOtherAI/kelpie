@@ -17,23 +17,25 @@ private struct FullPageGeometry {
 struct FullPageCapture {
     let image: UIImage
     let contentHeightCss: Int
+    let truncated: Bool
 }
 
-/// Rewrites a viewport-based screenshot payload so its `imageScaleY` and
-/// `contentHeight` describe the full captured document instead of one viewport.
-/// Shared by the regular and annotated full-page paths so both emit identical
-/// full-page metadata. `truncated` is always false on iOS, which stitches the
-/// whole page (no height cap); the key is emitted for response-shape parity
-/// with Android.
-func applyFullPageMetadata(to payload: inout [String: Any], contentHeightCss: Int) {
+/// Rewrites a viewport-based screenshot payload so its `imageScaleY`,
+/// `contentHeight`, and `truncated` describe the full captured document.
+func applyFullPageMetadata(to payload: inout [String: Any], contentHeightCss: Int, truncated: Bool = false) {
     guard contentHeightCss > 0, let imageHeight = payload["height"] as? Int else { return }
     payload["contentHeight"] = contentHeightCss
     payload["imageScaleY"] = Double(imageHeight) / Double(contentHeightCss)
-    payload["truncated"] = false
+    payload["truncated"] = truncated
 }
 
 /// Handles screenshot (viewport and full-page).
 struct ScreenshotHandler {
+    static let maxFullPageCssHeight: Double = 16_384
+    /// Cap full-page backing canvas to 24 MP (~96 MB RGBA) so tall Retina pages
+    /// never trigger iOS Jetsam termination.
+    static let maxFullPagePixels: Double = 24_000_000
+
     let context: HandlerContext
 
     func register(on router: Router) {
@@ -54,27 +56,29 @@ struct ScreenshotHandler {
 
         do {
             let image: UIImage
-            var fullPageContentHeight: Int?
+            var fullPageCapture: FullPageCapture?
+            let directViewportScale = resolution == .viewport && webView.bounds.width > 0
             if fullPage {
-                let capture = try await captureFullPage(webView: webView)
+                let capture = try await captureFullPage(webView: webView, resolution: resolution)
                 image = capture.image
-                fullPageContentHeight = capture.contentHeightCss
+                fullPageCapture = capture
             } else {
-                image = try await captureViewport(webView: webView)
+                image = try await captureViewport(webView: webView, resolution: resolution)
             }
             let quality = ((body["quality"] as? NSNumber)?.doubleValue ?? 80) / 100.0
             var payload = try await context.screenshotPayload(
                 from: image,
                 format: format,
                 quality: quality,
-                resolution: resolution
+                resolution: resolution,
+                alreadyAtTargetResolution: directViewportScale
             )
             // For a full-page capture the image spans the whole document, so the
             // shared viewport-based `imageScaleY`/`contentHeight` are meaningless.
             // Rewrite them against the full captured CSS content height so a
             // consumer can map full-page image pixels back to CSS coordinates.
-            if let contentHeight = fullPageContentHeight {
-                applyFullPageMetadata(to: &payload, contentHeightCss: contentHeight)
+            if let capture = fullPageCapture {
+                applyFullPageMetadata(to: &payload, contentHeightCss: capture.contentHeightCss, truncated: capture.truncated)
             }
             return successResponse(payload)
         } catch {
@@ -83,45 +87,62 @@ struct ScreenshotHandler {
     }
 
     /// Captures the visible viewport via WebKit's clip-to-bounds snapshot.
+    /// When `resolution == .viewport`, requests 1x CSS pixel dimensions directly
+    /// from WebKit to avoid 4x-9x Retina allocation before downscaling.
     @MainActor
-    private func captureViewport(webView: WKWebView) async throws -> UIImage {
+    func captureViewport(webView: WKWebView, resolution: ScreenshotResolution = .native) async throws -> UIImage {
         let config = WKSnapshotConfiguration()
         config.rect = webView.bounds
+        if resolution == .viewport, webView.bounds.width > 0 {
+            let displayScale = max(webView.window?.screen.scale ?? UIScreen.main.scale, 1.0)
+            config.snapshotWidth = NSNumber(value: Double(webView.bounds.width) / Double(displayScale))
+        }
         return try await webView.takeSnapshot(configuration: config)
     }
 
     // MARK: - Full-page capture
 
     /// Captures the entire scrollable page by scrolling viewport-by-viewport and
-    /// stitching each snapshot into one image.
-    ///
-    /// `WKWebView.takeSnapshot` clips to the visible bounds and does not render
-    /// off-screen content, so a single snapshot only ever covers one viewport.
-    /// Driving the renderer over the shared `evaluateJS`/`takeSnapshot` surface
-    /// captures the full document the same way macOS does, keeping the two
-    /// platforms in parity.
+    /// stitching each snapshot into one bounded image.
     @MainActor
-    func captureFullPage(webView: WKWebView) async throws -> FullPageCapture {
-        let geometry = try await measureGeometry()
+    func captureFullPage(webView: WKWebView, resolution: ScreenshotResolution = .native) async throws -> FullPageCapture {
+        let rawGeometry = try await measureGeometry()
         defer {
             Task { @MainActor in
                 _ = try? await context.evaluateJS(
-                    "window.scrollTo(\(geometry.originalScrollX), \(geometry.originalScrollY))"
+                    "window.scrollTo(\(rawGeometry.originalScrollX), \(rawGeometry.originalScrollY))"
                 )
             }
         }
 
-        // A single viewport already covers the page — no stitching needed. The
-        // image spans exactly one viewport, so that is its CSS content height.
-        if geometry.pageHeight <= geometry.viewportHeight + 1,
-           geometry.pageWidth <= geometry.viewportWidth + 1 {
-            let image = try await captureViewport(webView: webView)
-            return FullPageCapture(image: image, contentHeightCss: Int(geometry.viewportHeight.rounded()))
+        // A single viewport already covers the page — no stitching needed.
+        if rawGeometry.pageHeight <= rawGeometry.viewportHeight + 1,
+           rawGeometry.pageWidth <= rawGeometry.viewportWidth + 1 {
+            let image = try await captureViewport(webView: webView, resolution: resolution)
+            return FullPageCapture(
+                image: image,
+                contentHeightCss: Int(rawGeometry.viewportHeight.rounded()),
+                truncated: false
+            )
         }
 
+        let displayScale = resolution == .viewport ? 1.0 : max(Double(webView.window?.screen.scale ?? UIScreen.main.scale), 1.0)
+        let pixelWidth = max(rawGeometry.pageWidth * displayScale, 1.0)
+        let pixelCappedCssHeight = max(rawGeometry.viewportHeight, floor(Self.maxFullPagePixels / (pixelWidth * displayScale)))
+        let maxHeight = min(Self.maxFullPageCssHeight, pixelCappedCssHeight)
+        let truncated = rawGeometry.pageHeight > maxHeight + 1
+        let geometry = FullPageGeometry(
+            pageWidth: rawGeometry.pageWidth,
+            pageHeight: min(rawGeometry.pageHeight, maxHeight),
+            viewportWidth: rawGeometry.viewportWidth,
+            viewportHeight: rawGeometry.viewportHeight,
+            originalScrollX: rawGeometry.originalScrollX,
+            originalScrollY: rawGeometry.originalScrollY
+        )
+
         let tiles = planTiles(for: geometry)
-        let image = try await stitch(tiles: tiles, geometry: geometry, webView: webView)
-        return FullPageCapture(image: image, contentHeightCss: Int(geometry.pageHeight.rounded()))
+        let image = try await stitch(tiles: tiles, geometry: geometry, webView: webView, resolution: resolution)
+        return FullPageCapture(image: image, contentHeightCss: Int(geometry.pageHeight.rounded()), truncated: truncated)
     }
 
     @MainActor
@@ -181,12 +202,13 @@ struct ScreenshotHandler {
     private func stitch(
         tiles: [CGPoint],
         geometry: FullPageGeometry,
-        webView: WKWebView
+        webView: WKWebView,
+        resolution: ScreenshotResolution
     ) async throws -> UIImage {
         // Determine the device-pixel scale from the first capture so the stitched
-        // canvas matches the renderer's backing resolution (Retina-aware).
+        // canvas matches the renderer's backing resolution.
         try await scroll(to: tiles[0])
-        let firstSnapshot = try await captureViewport(webView: webView)
+        let firstSnapshot = try await captureViewport(webView: webView, resolution: resolution)
         let repWidth = Double(firstSnapshot.cgImage?.width ?? 0)
         let repHeight = Double(firstSnapshot.cgImage?.height ?? 0)
         let scaleX = repWidth > 0 && geometry.viewportWidth > 0 ? repWidth / geometry.viewportWidth : 1
@@ -194,10 +216,6 @@ struct ScreenshotHandler {
         let canvasWidth = max(Int((geometry.pageWidth * scaleX).rounded()), 1)
         let canvasHeight = max(Int((geometry.pageHeight * scaleY).rounded()), 1)
 
-        // Composite in a pixel-sized CGContext so every coordinate — canvas
-        // dimensions, tile origins, and per-tile CGImage extents — is in backing
-        // pixels. Drawing each snapshot's CGImage (rather than UIImage.draw, whose
-        // rect is in point space) keeps Retina (scale 2/3) sampling exact.
         guard let ctx = CGContext(
             data: nil,
             width: canvasWidth,
@@ -216,9 +234,11 @@ struct ScreenshotHandler {
                 snapshot = firstSnapshot
             } else {
                 try await scroll(to: origin)
-                snapshot = try await captureViewport(webView: webView)
+                snapshot = try await captureViewport(webView: webView, resolution: resolution)
             }
-            draw(snapshot, at: origin, scaleX: scaleX, scaleY: scaleY, canvasHeight: canvasHeight, into: ctx)
+            autoreleasepool {
+                draw(snapshot, at: origin, scaleX: scaleX, scaleY: scaleY, canvasHeight: canvasHeight, into: ctx)
+            }
         }
 
         guard let composited = ctx.makeImage() else {

@@ -9,13 +9,18 @@ import com.kelpie.browser.network.errorResponse
 import com.kelpie.browser.network.successResponse
 import com.kelpie.browser.ui.TABLET_VIEWPORT_PRESETS
 import com.kelpie.browser.ui.TabletViewportPresetStore
+import java.lang.ref.WeakReference
 
 class DeviceHandler(
     private val ctx: HandlerContext,
     private val deviceInfo: DeviceInfo,
     private val router: Router,
-    private val activity: Activity? = null,
+    activity: Activity? = null,
 ) {
+    private val activityRef = WeakReference(activity)
+    private val activity: Activity?
+        get() = activityRef.get()
+
     fun register() {
         router.register("get-viewport") { getViewport() }
         router.register("get-viewport-presets") { getViewportPresets() }

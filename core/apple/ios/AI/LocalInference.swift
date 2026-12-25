@@ -1,14 +1,28 @@
 @_implementationOnly import KelpieNative
 import Foundation
 
-/// The same bounded, cancellable GGUF runtime used by Android and Windows.
+/// The same bounded, cancellable GGUF runtime used by Android and Windows,
+/// with automatic idle, background, and OS memory-pressure unloading for iOS.
 final class LocalInference: @unchecked Sendable {
     private static let instance = KelpieProfileValue<LocalInference>()
     static var shared: LocalInference { instance.get { LocalInference() } }
+    static let idleUnloadSeconds: TimeInterval = 5 * 60
+
     private let engine = kelpie_local_create()
     private let queue = DispatchQueue(label: "kelpie.local-inference", qos: .userInitiated, attributes: .concurrent)
+    private let stateLock = NSLock()
+    private var loadedState = false
+    private var activeInferences = 0
+    private var idleUnloadWorkItem: DispatchWorkItem?
 
-    deinit { kelpie_local_destroy(engine) }
+    var isLoaded: Bool {
+        stateLock.withLock { loadedState }
+    }
+
+    deinit {
+        cancelIdleUnloadTimer()
+        kelpie_local_destroy(engine)
+    }
 
     func cancel() { kelpie_local_cancel(engine) }
 
@@ -17,17 +31,44 @@ final class LocalInference: @unchecked Sendable {
               let input = String(data: data, encoding: .utf8) else {
             return errorResponse(code: "INVALID_PARAM", message: "Invalid inference parameters")
         }
-        return await withCheckedContinuation { continuation in
+        if operation == "infer" {
+            stateLock.withLock {
+                activeInferences += 1
+                idleUnloadWorkItem?.cancel()
+                idleUnloadWorkItem = nil
+            }
+        } else if operation == "load" || operation == "unload" {
+            cancelIdleUnloadTimer()
+        }
+
+        let result: [String: Any] = await withCheckedContinuation { continuation in
             queue.async { [self] in
                 guard let raw = kelpie_local_execute_owned(engine, operation, input, request?.handle) else {
                     continuation.resume(returning: errorResponse(code: "AI_UNAVAILABLE", message: "Local inference is unavailable"))
                     return
                 }
                 defer { kelpie_ai_free_string(raw) }
-                let result = (try? JSONSerialization.jsonObject(with: Data(String(cString: raw).utf8))) as? [String: Any]
-                continuation.resume(returning: result ?? errorResponse(code: "AI_INFERENCE_FAILED", message: "Invalid inference result"))
+                let parsed = (try? JSONSerialization.jsonObject(with: Data(String(cString: raw).utf8))) as? [String: Any]
+                continuation.resume(returning: parsed ?? errorResponse(code: "AI_INFERENCE_FAILED", message: "Invalid inference result"))
             }
         }
+
+        var shouldScheduleIdleUnload = false
+        stateLock.withLock {
+            if operation == "infer" {
+                activeInferences = max(0, activeInferences - 1)
+                shouldScheduleIdleUnload = loadedState && activeInferences == 0
+            } else if operation == "load" {
+                loadedState = result["loaded"] as? Bool ?? (result["success"] as? Bool == true)
+                shouldScheduleIdleUnload = loadedState && activeInferences == 0
+            } else if operation == "unload" {
+                loadedState = false
+            } else if operation == "status", let loaded = result["loaded"] as? Bool {
+                loadedState = loaded
+            }
+        }
+        if shouldScheduleIdleUnload { scheduleIdleUnloadTimer() }
+        return result
     }
 
     func load(_ body: [String: Any]) async -> [String: Any] {
@@ -55,6 +96,61 @@ final class LocalInference: @unchecked Sendable {
             await MainActor.run { AIState.shared.activateNative(model: path) }
         }
         return result
+    }
+
+    /// Unload the native GGUF model when idle (backgrounding or idle timer).
+    func unloadIfIdle() async {
+        let shouldUnload = stateLock.withLock { loadedState && activeInferences == 0 }
+        guard shouldUnload else { return }
+        _ = await execute("unload")
+        await MainActor.run {
+            if AIState.shared.backend == "native" {
+                AIState.shared.activatePlatform()
+            }
+        }
+    }
+
+    /// Respond to iOS memory warnings and Jetsam pressure notifications.
+    func handleMemoryPressure(critical: Bool) async {
+        let loaded = stateLock.withLock { loadedState }
+        guard loaded else { return }
+        if critical {
+            await unloadImmediately()
+        } else {
+            await unloadIfIdle()
+        }
+    }
+
+    /// Cancel any in-flight local inference and release model memory immediately.
+    func unloadImmediately() async {
+        cancelIdleUnloadTimer()
+        let loaded = stateLock.withLock { loadedState || activeInferences > 0 }
+        guard loaded else { return }
+        cancel()
+        _ = await execute("unload")
+        await MainActor.run {
+            if AIState.shared.backend == "native" {
+                AIState.shared.activatePlatform()
+            }
+        }
+    }
+
+    private func scheduleIdleUnloadTimer() {
+        let work = DispatchWorkItem { [weak self] in
+            Task { await self?.unloadIfIdle() }
+        }
+        stateLock.withLock {
+            idleUnloadWorkItem?.cancel()
+            idleUnloadWorkItem = work
+        }
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + Self.idleUnloadSeconds, execute: work)
+    }
+
+    private func cancelIdleUnloadTimer() {
+        stateLock.withLock {
+            idleUnloadWorkItem?.cancel()
+            idleUnloadWorkItem = nil
+        }
     }
 
     func importModel(_ url: URL) async throws -> String {

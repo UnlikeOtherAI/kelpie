@@ -1,6 +1,7 @@
 #import "CEFBridge_Internal.h"
 
 #import <Foundation/Foundation.h>
+#include <atomic>
 
 static NSString *const kCEFBridgeErrorDomain = @"com.kelpie.browser.cef";
 static NSString *const kEvalConsolePrefix = @"__kelpie_eval__:";
@@ -91,8 +92,10 @@ static const NSTimeInterval kEvalTimeoutSeconds = 30.0;
     // CEF interprets a null request context as the ordinary browser session.
     if (partition.length > 0 && requestContext == nullptr) { return nil; }
     cef_string_t initialURL = CEFBridgeStringCreate(_currentURL);
+    // CEF's C API adopts one owned reference to the cef_client_t* argument.
+    // Retain a separate ref for CEF so `_client` stays valid until `-dealloc`.
     cef_browser_t *createdBrowser =
-        cef_browser_host_create_browser_sync(&windowInfo, CEFBridgeClientHandle(_client), &initialURL, &settings, nullptr, requestContext);
+        cef_browser_host_create_browser_sync(&windowInfo, CEFBridgeCopyClientHandle(_client), &initialURL, &settings, nullptr, requestContext);
     CEFBridgeStringClear(&initialURL);
 
     if (initiallyHidden && hostWindow != nil && hostWindow.firstResponder != previousResponder) {
@@ -138,11 +141,7 @@ static const NSTimeInterval kEvalTimeoutSeconds = 30.0;
 
 - (nullable cef_client_t *)cefBridgeCopyRetainedClientHandle {
     @synchronized (self) {
-        cef_client_t *handle = CEFBridgeClientHandle(_client);
-        if (handle != nullptr) {
-            handle->base.add_ref(&handle->base);
-        }
-        return handle;
+        return CEFBridgeCopyClientHandle(_client);
     }
 }
 
@@ -159,7 +158,6 @@ static const NSTimeInterval kEvalTimeoutSeconds = 30.0;
     }
     NSView *parent = _parentView;
     NSView *child = host->get_window_handle ? (__bridge NSView *)host->get_window_handle(host) : nil;
-    host->base.release(&host->base);
     // The native CefBrowserHostView destructor calls WindowDestroyed. A force
     // close would instead schedule performClose: on the containing NSWindow.
     // Retain both the bridge and parent until on_before_close, even if the tab
@@ -169,7 +167,18 @@ static const NSTimeInterval kEvalTimeoutSeconds = 30.0;
         (void)parent;
         completion();
     };
-    [child removeFromSuperview];
+    if (child != nil && child.superview != nil) {
+        host->base.release(&host->base);
+        [child removeFromSuperview];
+        return;
+    }
+    if (host->close_browser != nullptr) {
+        host->close_browser(host, 1);
+    } else {
+        _retirementCompletion = nil;
+        completion();
+    }
+    host->base.release(&host->base);
 }
 
 - (void)setHidden:(BOOL)hidden {
@@ -178,6 +187,24 @@ static const NSTimeInterval kEvalTimeoutSeconds = 30.0;
     if (host == nullptr) { return; }
     if (host->was_hidden != nullptr) {
         host->was_hidden(host, hidden ? 1 : 0);
+    }
+    host->base.release(&host->base);
+}
+
+- (void)purgeMemory {
+    cef_browser_host_t *host = CEFBridgeCopyBrowserHost([self activeBrowser]);
+    if (host == nullptr) { return; }
+    if (host->send_dev_tools_message != nullptr) {
+        // Use a disjoint high message ID so GC replies never collide with cookie/screenshot
+        // observers (which count from 1), and use HeapProfiler.collectGarbage rather than
+        // Memory.forciblyPurgeJavaScriptMemory (which detaches Blink's WindowProxy).
+        static std::atomic<int> sGCMessageID{0x40000000};
+        const int msgID = sGCMessageID.fetch_add(1, std::memory_order_relaxed);
+        NSString *payload = [NSString stringWithFormat:@"{\"id\":%d,\"method\":\"HeapProfiler.collectGarbage\"}", msgID];
+        NSData *data = [payload dataUsingEncoding:NSUTF8StringEncoding];
+        if (data != nil) {
+            host->send_dev_tools_message(host, data.bytes, data.length);
+        }
     }
     host->base.release(&host->base);
 }
@@ -402,6 +429,7 @@ static const NSTimeInterval kEvalTimeoutSeconds = 30.0;
         return;
     }
     @synchronized (self) {
+        _mediaAccessActive = NO;
         if (_callbackBrowser != nullptr) {
             _callbackBrowser->base.release(&_callbackBrowser->base);
         }
@@ -432,6 +460,7 @@ static const NSTimeInterval kEvalTimeoutSeconds = 30.0;
                    code:5
                userInfo:@{NSLocalizedDescriptionKey: @"CEF browser closed before evaluation completed"}]];
     @synchronized (self) {
+        _mediaAccessActive = NO;
         if (_callbackBrowser != nullptr) {
             CEFBridgeInvalidateScreenshotCapture(_callbackBrowser);
             CEFBridgeInvalidateCookieObserver(_callbackBrowser);

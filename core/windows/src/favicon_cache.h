@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <list>
 #include <string>
 #include <string_view>
@@ -83,9 +84,10 @@ class FaviconCache {
  private:
   struct Entry {
     std::string host;
-    // The base64 payload this bitmap was decoded from, so a repeat Update with
-    // unchanged bytes skips the decode.
-    std::string source;
+    // Content fingerprint of the base64 payload this bitmap was decoded from,
+    // avoiding retaining full base64 strings alongside decoded HBITMAPs.
+    std::uint64_t source_hash = 0;
+    std::size_t source_size = 0;
     HBITMAP bitmap = nullptr;
     int width = 0;
     int height = 0;

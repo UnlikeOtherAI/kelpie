@@ -260,6 +260,26 @@ int32_t kelpie_network_traffic_store_select(KelpieNetworkTrafficStoreRef store, 
   }
 }
 
+void kelpie_network_traffic_store_clear_selection(KelpieNetworkTrafficStoreRef store) {
+  if (store == nullptr) {
+    return;
+  }
+  try {
+    store->store.ClearSelection();
+  } catch (...) {
+  }
+}
+
+void kelpie_network_traffic_store_trim_old_bodies(KelpieNetworkTrafficStoreRef store, int32_t keep_recent) {
+  if (store == nullptr) {
+    return;
+  }
+  try {
+    store->store.TrimOldBodies(keep_recent > 0 ? static_cast<std::size_t>(keep_recent) : 0);
+  } catch (...) {
+  }
+}
+
 int32_t kelpie_network_traffic_store_selected_index(KelpieNetworkTrafficStoreRef store) {
   if (store == nullptr) {
     return -1;

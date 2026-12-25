@@ -54,6 +54,8 @@ void kelpie_network_traffic_store_append_document_navigation(
     int32_t duration);
 void kelpie_network_traffic_store_clear(KelpieNetworkTrafficStoreRef store);
 int32_t kelpie_network_traffic_store_select(KelpieNetworkTrafficStoreRef store, int32_t index);
+void kelpie_network_traffic_store_clear_selection(KelpieNetworkTrafficStoreRef store);
+void kelpie_network_traffic_store_trim_old_bodies(KelpieNetworkTrafficStoreRef store, int32_t keep_recent);
 int32_t kelpie_network_traffic_store_selected_index(KelpieNetworkTrafficStoreRef store);
 char* kelpie_network_traffic_store_get_selected_json(KelpieNetworkTrafficStoreRef store);
 char* kelpie_network_traffic_store_to_json(KelpieNetworkTrafficStoreRef store);

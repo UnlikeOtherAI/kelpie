@@ -14,6 +14,7 @@ enum HandlerError: Error {
     case tabNotFound(String)
     case tabRequired(String)
     case windowNotFound(String)
+    case navigationFailed(String)
 }
 
 func tabErrorResponse(from error: Error) -> [String: Any]? {
@@ -36,6 +37,8 @@ func tabErrorResponse(from error: Error) -> [String: Any]? {
             code: "RENDERER_HIDDEN",
             message: "The target renderer is hidden. Use tab.snapshot with the same tabId for page content. A screenshot requires a visible renderer."
         )
+    case .navigationFailed(let message):
+        return errorResponse(code: "NAVIGATION_ERROR", message: message)
     default:
         return nil
     }

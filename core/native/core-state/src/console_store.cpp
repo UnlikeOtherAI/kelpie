@@ -44,22 +44,26 @@ void ConsoleStore::Append(const ConsoleEntry& entry) {
   }
   normalized.line = std::max<std::int32_t>(0, normalized.line);
   normalized.column = std::max<std::int32_t>(0, normalized.column);
+  store_support::TruncateUtf8(normalized.text, kMaxFieldBytes);
+  if (normalized.stack_trace) {
+    store_support::TruncateUtf8(*normalized.stack_trace, kMaxFieldBytes);
+  }
 
   entries_.push_back(std::move(normalized));
-  if (entries_.size() > kMaxEntries) {
-    entries_.erase(entries_.begin(), entries_.begin() + static_cast<long>(entries_.size() - kMaxEntries));
+  while (entries_.size() > kMaxEntries) {
+    entries_.pop_front();
   }
 }
 
 void ConsoleStore::Clear() {
   std::lock_guard<std::mutex> lock(mutex_);
-  entries_.clear();
+  std::deque<ConsoleEntry>().swap(entries_);
 }
 
 void ConsoleStore::LoadJson(const std::string& json_text) {
   const json parsed = store_support::ParseJson(json_text);
 
-  std::vector<ConsoleEntry> loaded;
+  std::deque<ConsoleEntry> loaded;
   if (parsed.is_array()) {
     for (const auto& item : parsed) {
       if (!item.is_object()) {
@@ -70,23 +74,26 @@ void ConsoleStore::LoadJson(const std::string& json_text) {
       if (!level.has_value()) {
         continue;
       }
+      std::string text = store_support::StringOrDefault(item, {"text"});
+      store_support::TruncateUtf8(text, kMaxFieldBytes);
+      std::optional<std::string> stack = store_support::OptionalValue<std::string>(item, "stack_trace");
+      if (stack) store_support::TruncateUtf8(*stack, kMaxFieldBytes);
       loaded.push_back(ConsoleEntry{
           store_support::StringOrDefault(item, {"id"}, store_support::GenerateUuidV4()),
           *level,
-          store_support::StringOrDefault(item, {"text"}),
+          std::move(text),
           store_support::StringOrDefault(item, {"source"}),
           std::max<std::int32_t>(0, store_support::IntOrDefault(item, {"line"})),
           std::max<std::int32_t>(0, store_support::IntOrDefault(item, {"column"})),
           store_support::StringOrDefault(item, {"timestamp"},
                                          store_support::CurrentIso8601Utc()),
-          store_support::OptionalValue<std::string>(item, "stack_trace"),
+          std::move(stack),
           store_support::StringOrDefault(item, {"tabId"}),
       });
+      if (loaded.size() > kMaxEntries) {
+        loaded.pop_front();
+      }
     }
-  }
-
-  if (loaded.size() > kMaxEntries) {
-    loaded.erase(loaded.begin(), loaded.begin() + static_cast<long>(loaded.size() - kMaxEntries));
   }
 
   std::lock_guard<std::mutex> lock(mutex_);

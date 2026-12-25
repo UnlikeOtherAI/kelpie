@@ -48,6 +48,8 @@ void CEFBridgeUseCookieManagerForTesting(cef_cookie_manager_t *_Nullable manager
 
 BridgeClient *CEFBridgeCreateClient(CEFBridge * _Nullable owner);
 cef_client_t *CEFBridgeClientHandle(BridgeClient *client);
+/// Returns an add_ref'd cef_client_t* for CEF C API calls that adopt a reference.
+cef_client_t *_Nullable CEFBridgeCopyClientHandle(BridgeClient *_Nullable client);
 void CEFBridgeNullifyClientOwner(BridgeClient *client);
 void CEFBridgeReleaseClient(BridgeClient *client);
 cef_jsdialog_handler_t *CEFBridgeCreateJSDialogHandler(CEFBridge *owner);
@@ -95,6 +97,7 @@ void CEFBridgeInvalidateCookieObserver(cef_browser_t *browser);
 - (void)cefBridgeUpdateMainFrameHTTPStatusCode:(NSInteger)statusCode;
 - (void)cefBridgeUpdateCurrentTitle:(NSString *)title;
 - (void)cefBridgeUpdateLoadingProgress:(double)progress;
+- (void)cefBridgeUpdateMediaAccessActive:(BOOL)active;
 - (void)cefBridgeDidFailLoadWithErrorCode:(NSInteger)errorCode
                                 errorText:(NSString *)errorText
                                 failedURL:(NSString *)failedURL;

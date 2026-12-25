@@ -20,7 +20,7 @@ class BrowserDiagnostics {
     @Synchronized
     fun recordConsole(message: Map<String, Any?>) {
         console.addLast(message)
-        if (console.size > 5000) console.removeFirst()
+        if (console.size > MAX_CONSOLE_ENTRIES) console.removeFirst()
     }
 
     @Synchronized
@@ -29,9 +29,8 @@ class BrowserDiagnostics {
     @Synchronized
     fun clearConsole(): Int = console.size.also { console.clear() }
 
-    @Synchronized
     fun recordNetwork(event: JSONObject) {
-        network.addLast(
+        recordNetworkEntry(
             mapOf(
                 "type" to event.optString("type"),
                 "url" to event.optString("url"),
@@ -44,9 +43,35 @@ class BrowserDiagnostics {
                 "failure" to if (event.isNull("failure")) null else event.optString("failure"),
             ),
         )
-        if (network.size > 2000) network.removeFirst()
+    }
+
+    @Synchronized
+    internal fun recordNetworkEntry(entry: Map<String, Any?>) {
+        network.addLast(entry)
+        if (network.size > MAX_NETWORK_ENTRIES) network.removeFirst()
     }
 
     @Synchronized
     fun snapshotNetwork(): List<Map<String, Any?>> = network.toList()
+
+    @Synchronized
+    fun trimMemory() {
+        while (console.size > TRIM_CONSOLE_ENTRIES) console.removeFirst()
+        while (network.size > TRIM_NETWORK_ENTRIES) network.removeFirst()
+    }
+
+    @Synchronized
+    fun clearAll() {
+        console.clear()
+        network.clear()
+        documentResponse = null
+        navigationError = null
+    }
+
+    companion object {
+        private const val MAX_CONSOLE_ENTRIES = 1000
+        private const val MAX_NETWORK_ENTRIES = 500
+        private const val TRIM_CONSOLE_ENTRIES = 200
+        private const val TRIM_NETWORK_ENTRIES = 100
+    }
 }

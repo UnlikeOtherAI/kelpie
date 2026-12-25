@@ -73,6 +73,16 @@ int main() {
     }
     assert(color && GetBValue(*color)>GetRValue(*color));
     assert(browser.calls==1);
+    // Once a settled page is sampled, later polls must not recapture until invalidated.
+    assert(!sampler.Poll(browser,tab,10000).has_value());
+    assert(browser.calls==1);
+    sampler.Invalidate();
+    assert(!sampler.Poll(browser,tab,10500).has_value());
+    for (int i=0; i<2000 && browser.calls < 2; ++i) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+      sampler.Poll(browser,tab,10501 + i);
+    }
+    assert(browser.calls==2);
     assert(sampler.Drain());
   }
   {

@@ -5,6 +5,7 @@ import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import com.kelpie.browser.network.KelpieHttpClient
 import com.unlikeotherai.kelpie.app.BuildConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -12,7 +13,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import java.lang.ref.WeakReference
@@ -27,7 +27,12 @@ class AppUpdates(
     private val preferences = context.getSharedPreferences("app-updates", Context.MODE_PRIVATE)
     private val dismissed = mutableSetOf<String>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val client = OkHttpClient.Builder().callTimeout(15, TimeUnit.SECONDS).build()
+    private val client =
+        KelpieHttpClient.shared
+            .newBuilder()
+            .callTimeout(15, TimeUnit.SECONDS)
+            .build()
+    private var lastEtag: String? = null
     private var activity = WeakReference<Activity>(null)
     private var started = false
     private var candidate: AppRelease? = null
@@ -65,9 +70,12 @@ class AppUpdates(
                             .url(feedURL)
                             .header("Accept", "application/vnd.github+json")
                             .header("User-Agent", "Kelpie-update-check")
+                            .apply { lastEtag?.let { header("If-None-Match", it) } }
                             .build()
                     client.newCall(request).execute().use { response ->
+                        if (response.code == 304) return@runCatching candidate
                         check(response.code == 200)
+                        response.header("ETag")?.let { lastEtag = it }
                         val source = checkNotNull(response.body).source()
                         source.request(8 * 1024 * 1024L + 1)
                         check(source.buffer.size <= 8 * 1024 * 1024L)

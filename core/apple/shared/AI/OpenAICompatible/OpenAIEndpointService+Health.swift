@@ -214,6 +214,12 @@ extension OpenAIEndpointService {
         restartPolling()
     }
 
+    /// Pause periodic health checks while the app is backgrounded.
+    func pausePolling() {
+        pollTask?.cancel()
+        pollTask = nil
+    }
+
     func restartPolling() {
         pollTask?.cancel()
         guard !retired, let endpointId = active?.endpointId else {

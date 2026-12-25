@@ -58,7 +58,7 @@ DesktopEngine::Impl::Tab* DesktopEngine::Impl::ActiveTab() {
 
 TabSnapshot DesktopEngine::Impl::Snapshot(const Tab& tab) const {
   TabSnapshot snapshot{tab.id, tab.generation, tab.url, tab.title,
-                       !tab.is_popup && browser && browser->IsSame(tab.browser), tab.loading,
+                       IsTabActive(tab), tab.loading,
                        tab.can_go_back, tab.can_go_forward,
                        !tab.is_popup && IsStartPageUrl(tab.url),
                        // Shared, not copied: see the field comment on TabSnapshot.
@@ -73,7 +73,7 @@ TabSnapshot DesktopEngine::Impl::Snapshot(const Tab& tab) const {
   // reports neither field rather than a misleading default.
   if (tab.partition) {
     const auto* entry = partitions.Find(*tab.partition);
-    snapshot.persistent = entry == nullptr ? true : entry->persistent;
+    snapshot.persistent = entry == nullptr ? tab.persistent : entry->persistent;
   }
   return snapshot;
 }
@@ -168,11 +168,11 @@ BrowserControlResult DesktopEngine::Impl::CreateTabOnUi(const NewTabRequest& req
   tab.url = url;
   tab.pending_navigation_url = url;
   tab.name = request.name;
+  tab.persistent = request.persistent;
+  tab.last_active_at = std::chrono::steady_clock::now();
   if (partition != nullptr) tab.partition = partition->id;
   tabs.push_back(std::move(tab));
-#if defined(_WIN32)
-  if (const auto window = created->GetHost()->GetWindowHandle()) ShowWindow(window, SW_HIDE);
-#endif
+  SetTabVisible(created, false);
   RecountPartitions();
   Tab& created_tab = tabs.back();
   const TabSnapshot state = Snapshot(created_tab);
@@ -204,13 +204,12 @@ BrowserControlResult DesktopEngine::GetSessionState(SessionState* output, Timeou
     collected->tabs.clear();
     for (const auto& tab : impl->tabs) {
       if (tab.closing || tab.is_popup) continue;
-      DesktopEngine::RestoredTab entry{tab.id, tab.url,
-                                       impl->browser && impl->browser->IsSame(tab.browser)};
+      DesktopEngine::RestoredTab entry{tab.id, tab.url, impl->IsTabActive(tab)};
       entry.name = tab.name;
       entry.partition = tab.partition;
       if (tab.partition) {
         const auto* found = impl->partitions.Find(*tab.partition);
-        entry.persistent = found == nullptr ? true : found->persistent;
+        entry.persistent = found == nullptr ? tab.persistent : found->persistent;
       }
       collected->tabs.push_back(std::move(entry));
     }
@@ -270,6 +269,7 @@ BrowserControlResult DesktopEngine::ResolveTab(const std::optional<std::string>&
       tab = impl->ActiveTab();
     }
     if (!tab) return BrowserControlResult::Failure("TAB_NOT_FOUND", "No active tab exists");
+    impl->MarkAgentActivity(*tab);
     *resolved = {tab->id, tab->generation};
     return BrowserControlResult::Success(impl->Snapshot(*tab));
   }, timeout);
@@ -331,77 +331,49 @@ BrowserControlResult DesktopEngine::CreateTab(const NewTabRequest& request, TabS
 
 BrowserControlResult DesktopEngine::ActivateTab(TabLease lease, Timeout timeout) {
   const auto impl = impl_;
+  const auto started = std::chrono::steady_clock::now();
+  const auto materialized = impl->EnsureTabMaterialized(lease, true, timeout);
+  if (!materialized.ok) return materialized;
   return impl->RunOnUi([impl, lease] {
     auto* tab = impl->FindTab(lease);
-    if (!tab) return BrowserControlResult::Failure("TAB_NOT_FOUND", "The tab does not exist or is stale");
+    if (!tab || !tab->browser) {
+      return BrowserControlResult::Failure("TAB_NOT_FOUND", "The tab does not exist or is stale");
+    }
     if (tab->is_popup) {
       ActivatePopupWindow(tab->browser);
+      impl->MarkAgentActivity(*tab);
       return BrowserControlResult::Success(impl->Snapshot(*tab));
     }
-#if defined(_WIN32)
-    if (impl->browser && impl->browser->GetHost()) ShowWindow(impl->browser->GetHost()->GetWindowHandle(), SW_HIDE);
-    if (tab->browser && tab->browser->GetHost()) ShowWindow(tab->browser->GetHost()->GetWindowHandle(), SW_SHOW);
-#endif
-    if (impl->viewport.offscreen && impl->browser) impl->browser->GetHost()->SetFocus(false);
-    impl->browser = tab->browser;
-    impl->UpdateActiveState();
-    return BrowserControlResult::Success(impl->Snapshot(*tab));
-  }, timeout);
-}
-
-BrowserControlResult DesktopEngine::CloseTab(TabLease lease, Timeout timeout) {
-  const auto impl = impl_;
-  return impl->RunOnUi([impl, lease] {
-    auto* tab = impl->FindTab(lease);
-    if (!tab) return BrowserControlResult::Failure("TAB_NOT_FOUND", "The tab does not exist or is stale");
-    if (tab->is_popup) {
-      CefRefPtr<CefBrowser> closing = tab->browser;
-      tab->closing = true;
-      tab->chat_session->Close();
-      if (closing && closing->GetHost()) closing->GetHost()->CloseBrowser(true);
-      impl->RecountPartitions();
-      return BrowserControlResult::Success(
-          impl->ActiveTab() ? std::optional(impl->Snapshot(*impl->ActiveTab())) : std::nullopt);
-    }
-    const auto closing_index = static_cast<std::size_t>(tab - impl->tabs.data());
-    CefRefPtr<CefBrowser> closing = tab->browser;
-    const bool was_active = impl->browser && impl->browser->IsSame(closing);
-    std::size_t live_tabs = 0;
-    for (const auto& candidate : impl->tabs) if (!candidate.closing && !candidate.is_popup) ++live_tabs;
-    if (live_tabs == 1) {
-      TabSnapshot replacement;
-      // Closing the last tab leaves the start page behind, matching macOS.
-      const auto created = impl->CreateTabOnUi(std::string(), &replacement);
-      if (!created.ok) return created;
-      impl->browser = impl->tabs.back().browser;
-    } else if (was_active) {
-      for (const auto& candidate : impl->tabs) {
-        if (!candidate.closing && !candidate.is_popup && !candidate.browser->IsSame(closing)) {
-          impl->browser = candidate.browser;
-          break;
-        }
+    const auto now = std::chrono::steady_clock::now();
+    if (impl->browser && !impl->browser->IsSame(tab->browser)) {
+      if (auto* previous = impl->FindTab(impl->browser)) {
+        previous->last_active_at = now;
+        previous->memory_purged = false;
+      }
+      impl->SetTabVisible(impl->browser, false);
+      if (impl->viewport.offscreen && impl->browser->GetHost()) {
+        impl->browser->GetHost()->SetFocus(false);
       }
     }
-#if defined(_WIN32)
-    if (was_active && impl->browser && impl->browser->GetHost()) {
-      ShowWindow(impl->browser->GetHost()->GetWindowHandle(), SW_SHOW);
-    }
-#endif
-    // Explicit agent/UI tab closes are force-closes. This avoids a hidden,
-    // permanently closing tab when a beforeunload prompt rejects CloseBrowser(false).
-    // The CEF lifetime callback remains the sole owner-removal point.
-    impl->tabs[closing_index].closing = true;
-    impl->tabs[closing_index].chat_session->Close();
-    closing->GetHost()->CloseBrowser(true);
-    impl->RecountPartitions();
+    tab->last_active_at = now;
+    tab->memory_purged = false;
+    impl->browser = tab->browser;
+    impl->SetTabVisible(tab->browser, true);
     impl->UpdateActiveState();
-    return BrowserControlResult::Success(impl->ActiveTab() ? std::optional(impl->Snapshot(*impl->ActiveTab())) : std::nullopt);
-  }, timeout);
+    return BrowserControlResult::Success(impl->Snapshot(*tab));
+  }, RemainingTimeout(started, timeout));
 }
 
 BrowserControlResult DesktopEngine::Navigate(std::optional<TabLease> lease, std::string url,
                                              TabSnapshot* tab, Timeout timeout) {
   const auto impl = impl_;
+  const auto started = std::chrono::steady_clock::now();
+  if (lease) {
+    const auto mat = impl->EnsureTabMaterialized(*lease, false, timeout,
+                                                 /*wait_for_restore=*/false,
+                                                 /*restore_url=*/false);
+    if (!mat.ok) return mat;
+  }
   auto navigated = std::make_shared<TabSnapshot>();
   const auto result = impl->RunOnUi([impl, lease, url = std::move(url), navigated] {
     if (!IsNavigableUrl(url)) return BrowserControlResult::Failure("INVALID_URL", "url must be an absolute URL");
@@ -415,47 +387,61 @@ BrowserControlResult DesktopEngine::Navigate(std::optional<TabLease> lease, std:
       }
       if (live_count == 1) target = impl->ActiveTab();
     }
-    if (!target) return BrowserControlResult::Failure(lease ? "TAB_NOT_FOUND" : "TAB_REQUIRED", "A current tab lease is required");
+    if (!target || !target->browser) {
+      return BrowserControlResult::Failure(lease ? "TAB_NOT_FOUND" : "TAB_REQUIRED", "A current tab lease is required");
+    }
     if (target->navigation_requested == std::numeric_limits<std::uint64_t>::max()) {
       return BrowserControlResult::Failure("NAVIGATION_EXHAUSTED", "No more navigation requests are available");
     }
     impl->ClearTabCertificateWarning(*target);
     ++target->navigation_requested;
     target->navigation_error.clear();
+    target->restoring_from_dormancy = false;
     target->loading = true;
     target->load_progress = 0;
+    target->last_active_at = std::chrono::steady_clock::now();
+    target->memory_purged = false;
     target->pending_navigation_url = url;
     target->browser->GetMainFrame()->LoadURL(url);
     target->url = url;
     *navigated = impl->Snapshot(*target);
     return BrowserControlResult::Success(*navigated);
-  }, timeout);
+  }, RemainingTimeout(started, timeout));
   if (result.ok && tab) *tab = *navigated;
   return result;
 }
 
 BrowserControlResult DesktopEngine::Back(TabLease lease, TabSnapshot* tab, Timeout timeout) {
   const auto impl = impl_;
+  const auto started = std::chrono::steady_clock::now();
+  const auto mat = impl->EnsureTabMaterialized(lease, false, timeout);
+  if (!mat.ok) return mat;
   auto state = std::make_shared<TabSnapshot>();
-  const auto result = impl->RunOnUi([impl, lease, state] { auto* target=impl->FindTab(lease); if(!target) return BrowserControlResult::Failure("TAB_NOT_FOUND","The tab does not exist or is stale"); ++target->navigation_requested; target->navigation_error.clear(); target->loading=true; target->browser->GoBack(); *state=impl->Snapshot(*target); return BrowserControlResult::Success(*state); }, timeout);
+  const auto result = impl->RunOnUi([impl, lease, state] { auto* target=impl->FindTab(lease); if(!target || !target->browser) return BrowserControlResult::Failure("TAB_NOT_FOUND","The tab does not exist or is stale"); ++target->navigation_requested; target->navigation_error.clear(); target->loading=true; target->last_active_at=std::chrono::steady_clock::now(); target->browser->GoBack(); *state=impl->Snapshot(*target); return BrowserControlResult::Success(*state); }, RemainingTimeout(started, timeout));
   if (result.ok && tab) *tab=*state; return result;
 }
 BrowserControlResult DesktopEngine::Forward(TabLease lease, TabSnapshot* tab, Timeout timeout) {
   const auto impl = impl_;
+  const auto started = std::chrono::steady_clock::now();
+  const auto mat = impl->EnsureTabMaterialized(lease, false, timeout);
+  if (!mat.ok) return mat;
   auto state = std::make_shared<TabSnapshot>();
-  const auto result = impl->RunOnUi([impl, lease, state] { auto* target=impl->FindTab(lease); if(!target) return BrowserControlResult::Failure("TAB_NOT_FOUND","The tab does not exist or is stale"); ++target->navigation_requested; target->navigation_error.clear(); target->loading=true; target->browser->GoForward(); *state=impl->Snapshot(*target); return BrowserControlResult::Success(*state); }, timeout);
+  const auto result = impl->RunOnUi([impl, lease, state] { auto* target=impl->FindTab(lease); if(!target || !target->browser) return BrowserControlResult::Failure("TAB_NOT_FOUND","The tab does not exist or is stale"); ++target->navigation_requested; target->navigation_error.clear(); target->loading=true; target->last_active_at=std::chrono::steady_clock::now(); target->browser->GoForward(); *state=impl->Snapshot(*target); return BrowserControlResult::Success(*state); }, RemainingTimeout(started, timeout));
   if (result.ok && tab) *tab=*state; return result;
 }
 BrowserControlResult DesktopEngine::Reload(TabLease lease, TabSnapshot* tab, Timeout timeout) {
   const auto impl = impl_;
+  const auto started = std::chrono::steady_clock::now();
+  const auto mat = impl->EnsureTabMaterialized(lease, false, timeout);
+  if (!mat.ok) return mat;
   auto state = std::make_shared<TabSnapshot>();
-  const auto result = impl->RunOnUi([impl, lease, state] { auto* target=impl->FindTab(lease); if(!target) return BrowserControlResult::Failure("TAB_NOT_FOUND","The tab does not exist or is stale"); ++target->navigation_requested; target->navigation_error.clear(); target->loading=true; target->browser->Reload(); *state=impl->Snapshot(*target); return BrowserControlResult::Success(*state); }, timeout);
+  const auto result = impl->RunOnUi([impl, lease, state] { auto* target=impl->FindTab(lease); if(!target || !target->browser) return BrowserControlResult::Failure("TAB_NOT_FOUND","The tab does not exist or is stale"); ++target->navigation_requested; target->navigation_error.clear(); target->loading=true; target->last_active_at=std::chrono::steady_clock::now(); target->browser->Reload(); *state=impl->Snapshot(*target); return BrowserControlResult::Success(*state); }, RemainingTimeout(started, timeout));
   if (result.ok && tab) *tab=*state; return result;
 }
 BrowserControlResult DesktopEngine::StopLoading(TabLease lease, TabSnapshot* tab, Timeout timeout) {
   const auto impl = impl_;
   auto state = std::make_shared<TabSnapshot>();
-  const auto result = impl->RunOnUi([impl, lease, state] { auto* target=impl->FindTab(lease); if(!target) return BrowserControlResult::Failure("TAB_NOT_FOUND","The tab does not exist or is stale"); target->browser->StopLoad(); *state=impl->Snapshot(*target); return BrowserControlResult::Success(*state); }, timeout);
+  const auto result = impl->RunOnUi([impl, lease, state] { auto* target=impl->FindTab(lease); if(!target) return BrowserControlResult::Failure("TAB_NOT_FOUND","The tab does not exist or is stale"); if (target->browser) target->browser->StopLoad(); *state=impl->Snapshot(*target); return BrowserControlResult::Success(*state); }, timeout);
   if (result.ok && tab) *tab=*state; return result;
 }
 

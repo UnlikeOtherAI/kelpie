@@ -34,26 +34,70 @@ struct PumpApplication { cef_app_t api{}; std::atomic<int> references{1}; };
 struct PumpHandler { cef_browser_process_handler_t api{}; std::atomic<int> references{1}; };
 PumpApplication application;
 PumpHandler handler;
+static void (^gPumpWorkScheduler)(int64_t) = nil;
+static id gPumpWorkLock = nil;
+
+void AppendSwitch(cef_command_line_t* commandLine, NSString* name) {
+    cef_string_t option = CEFBridgeStringCreate(name);
+    commandLine->append_switch(commandLine, &option);
+    CEFBridgeStringClear(&option);
+}
+
+void AppendSwitchWithValue(cef_command_line_t* commandLine, NSString* name, NSString* value) {
+    cef_string_t option = CEFBridgeStringCreate(name);
+    cef_string_t val = CEFBridgeStringCreate(value);
+    commandLine->append_switch_with_value(commandLine, &option, &val);
+    CEFBridgeStringClear(&val);
+    CEFBridgeStringClear(&option);
+}
 
 void ConfigureBrowserCommandLine(cef_app_t*, const cef_string_t* processType, cef_command_line_t* commandLine) {
     if (commandLine == nullptr) { return; }
 
     if (processType == nullptr || processType->length == 0) {
         // CEF #4373: an embedded Alloy tab has no BrowserWindowInterface for
-        // Chromium's FedCM account chooser. Remove once the bundled CEF has the fix.
+        // Chromium's FedCM account chooser. Also disable memory-heavy Chromium
+        // background/caching features that Kelpie does not use.
         cef_string_t option = CEFBridgeStringCreate(@"disable-features");
         NSString *existing = CEFBridgeStringFromUserFree(commandLine->get_switch_value(commandLine, &option));
+        NSString *extra = @"FedCm,BackForwardCache,SpareRendererForSitePerProcess,Translate,"
+                          @"OptimizationHints,MediaRouter,DialMediaRouteProvider,InterestFeedContentSuggestions,"
+                          @"AutofillServerCommunication,SafeBrowsingEnhancedProtection,ClientSideDetection,"
+                          @"OptimizationTargetPrediction,PreloadMediaEngagementData,NetworkPrediction,"
+                          @"PaintHolding,Prerender2,HeavyAdMitigation";
         cef_string_t features = CEFBridgeStringCreate(
-            existing.length > 0 ? [existing stringByAppendingString:@",FedCm"] : @"FedCm");
+            existing.length > 0 ? [NSString stringWithFormat:@"%@,%@", existing, extra] : extra);
         commandLine->append_switch_with_value(commandLine, &option, &features);
         CEFBridgeStringClear(&features);
         CEFBridgeStringClear(&option);
+
+        AppendSwitchWithValue(commandLine, @"renderer-process-limit", @"4");
+        AppendSwitchWithValue(commandLine, @"num-raster-threads", @"1");
+        AppendSwitchWithValue(commandLine, @"disk-cache-size", @"33554432");
+        AppendSwitchWithValue(commandLine, @"media-cache-size", @"16777216");
+        AppendSwitchWithValue(commandLine, @"js-flags", @"--optimize-for-size");
+        AppendSwitch(commandLine, @"enable-low-end-device-mode");
+        AppendSwitch(commandLine, @"disable-component-extensions-with-background-pages");
+        AppendSwitch(commandLine, @"disable-background-networking");
+        AppendSwitch(commandLine, @"disable-component-update");
+        AppendSwitch(commandLine, @"disable-domain-reliability");
+        AppendSwitch(commandLine, @"disable-default-apps");
+        AppendSwitch(commandLine, @"disable-extensions");
+        AppendSwitch(commandLine, @"disable-client-side-phishing-detection");
+        AppendSwitch(commandLine, @"disable-hang-monitor");
+        AppendSwitch(commandLine, @"no-first-run");
+        AppendSwitch(commandLine, @"disable-sync");
+        AppendSwitch(commandLine, @"disable-breakpad");
+        AppendSwitch(commandLine, @"disable-spell-checking");
+        AppendSwitch(commandLine, @"disable-speech-api");
+        AppendSwitch(commandLine, @"disable-print-preview");
     }
     commandLine->base.release(&commandLine->base);
 }
 
 cef_app_t* MessagePumpApplication() {
     static const bool configured = [] {
+        gPumpWorkLock = [NSObject new];
         ConfigureReferences(application);
         ConfigureReferences(handler);
         application.api.on_before_command_line_processing = ConfigureBrowserCommandLine;
@@ -61,9 +105,15 @@ cef_app_t* MessagePumpApplication() {
             AddReference<PumpHandler>(&handler.api.base);
             return &handler.api;
         };
-        // CEF requires a handler to choose MessagePumpExternal. The existing
-        // owner-thread 60Hz timer supplies bounded polling, including delayed work.
-        handler.api.on_schedule_message_pump_work = [](cef_browser_process_handler_t*, int64_t) {};
+        handler.api.on_schedule_message_pump_work = [](cef_browser_process_handler_t*, int64_t delayMs) {
+            void (^scheduler)(int64_t) = nil;
+            @synchronized (gPumpWorkLock) {
+                scheduler = gPumpWorkScheduler;
+            }
+            if (scheduler != nil) {
+                scheduler(delayMs);
+            }
+        };
         return true;
     }();
     (void)configured;
@@ -192,6 +242,16 @@ static const void *kCEFHandlingSendEventKey = &kCEFHandlingSendEventKey;
 + (void)doMessageLoopWork {
     if (gCEFInitialized) {
         cef_do_message_loop_work();
+    }
+}
+
++ (void)setMessagePumpWorkScheduler:(nullable void (^)(int64_t delayMs))scheduler {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        if (gPumpWorkLock == nil) gPumpWorkLock = [NSObject new];
+    });
+    @synchronized (gPumpWorkLock) {
+        gPumpWorkScheduler = [scheduler copy];
     }
 }
 

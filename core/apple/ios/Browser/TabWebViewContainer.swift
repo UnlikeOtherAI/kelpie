@@ -30,14 +30,19 @@ struct TabWebViewContainer: UIViewRepresentable {
     func makeUIView(context: Context) -> UIView {
         let container = UIView()
         container.clipsToBounds = true
-        if let webView = tabStore.activeBrowserTab?.webView {
-            context.coordinator.install(webView: webView, in: container)
+        if let tab = tabStore.activeBrowserTab, !tab.isStartPage || tab.hasLiveWebView {
+            context.coordinator.install(webView: tab.webView, in: container)
         }
         return container
     }
 
     func updateUIView(_ container: UIView, context: Context) {
-        guard let webView = tabStore.activeBrowserTab?.webView else { return }
+        guard let tab = tabStore.activeBrowserTab else { return }
+        if tab.isStartPage && !tab.hasLiveWebView {
+            context.coordinator.detachCurrentWebView(from: container)
+            return
+        }
+        let webView = tab.webView
         context.coordinator.install(webView: webView, in: container)
         if webView.scrollView.contentInset.bottom != bottomClearance {
             webView.scrollView.contentInset.bottom = bottomClearance
@@ -112,6 +117,18 @@ struct TabWebViewContainer: UIViewRepresentable {
             // Defer removal to after the current event cycle so any in-flight
             // UIGestureRecognizer state on the retiring view is fully drained
             // before UIKit releases the view from the hierarchy.
+            DispatchQueue.main.async { [weak self, weak retiring, weak container] in
+                guard let retiring, retiring !== self?.currentWebView, retiring.superview === container else { return }
+                retiring.removeFromSuperview()
+            }
+        }
+
+        func detachCurrentWebView(from container: UIView) {
+            guard let retiring = currentWebView else { return }
+            clearObservations()
+            retiring.navigationDelegate = nil
+            retiring.uiDelegate = nil
+            currentWebView = nil
             DispatchQueue.main.async { [weak self, weak retiring, weak container] in
                 guard let retiring, retiring !== self?.currentWebView, retiring.superview === container else { return }
                 retiring.removeFromSuperview()
@@ -224,6 +241,7 @@ struct TabWebViewContainer: UIViewRepresentable {
         }
 
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+            tab(for: webView)?.isRestoringFromDormancy = false
             guard webView === currentWebView else { return }
             recordNavigationError(error, in: webView)
             syncBrowserState(from: webView)
@@ -234,6 +252,7 @@ struct TabWebViewContainer: UIViewRepresentable {
             didFailProvisionalNavigation navigation: WKNavigation!,
             withError error: Error
         ) {
+            tab(for: webView)?.isRestoringFromDormancy = false
             guard webView === currentWebView else { return }
             recordNavigationError(error, in: webView)
             syncBrowserState(from: webView)
@@ -258,6 +277,7 @@ struct TabWebViewContainer: UIViewRepresentable {
                 if warning.matchesNavigation(pendingURL: owningTab?.pendingNavigationURL, currentURL: webView.url) {
                     owningTab?.certificateWarning = warning
                     owningTab?.isLoading = false
+                    owningTab?.isRestoringFromDormancy = false
                     BrowserDiagnostics.forTarget(webView).navigationError = nil
                     if webView === currentWebView {
                         browserState.currentURL = warning.url
@@ -306,18 +326,25 @@ struct TabWebViewContainer: UIViewRepresentable {
             decidePolicyFor navigationAction: WKNavigationAction,
             decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
         ) {
+            let owningTab = tab(for: webView)
             if navigationAction.targetFrame?.isMainFrame == true, let url = navigationAction.request.url {
-                tab(for: webView)?.pendingNavigationURL = url
+                owningTab?.pendingNavigationURL = url
             }
-            ExternalAppPrompt.decide(navigationAction, in: webView, decisionHandler: decisionHandler)
+            let keepHTTP = owningTab.map { tabStore?.hasActiveAgentLease($0) == true } ?? false
+            ExternalAppPrompt.decide(
+                navigationAction,
+                in: webView,
+                keepHTTPInBrowser: keepHTTP,
+                decisionHandler: decisionHandler
+            )
         }
 
         func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
-            DownloadStore.shared.track(download, tabId: nil, origin: .page)
+            DownloadStore.shared.track(download, tabId: tab(for: webView)?.id.uuidString, origin: .page)
         }
 
         func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
-            DownloadStore.shared.track(download, tabId: nil, origin: .page)
+            DownloadStore.shared.track(download, tabId: tab(for: webView)?.id.uuidString, origin: .page)
         }
 
         // MARK: - WKUIDelegate

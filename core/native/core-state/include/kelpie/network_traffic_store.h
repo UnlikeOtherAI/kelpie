@@ -1,10 +1,10 @@
 #pragma once
 
 #include <cstdint>
+#include <deque>
 #include <mutex>
 #include <optional>
 #include <string>
-#include <vector>
 
 #include "kelpie/types.h"
 
@@ -33,6 +33,8 @@ struct TrafficEntry {
 
 class NetworkTrafficStore {
  public:
+  static constexpr std::size_t kMaxBodyBytes = 16 * 1024;
+
   void Append(const TrafficEntry& entry);
   void AppendDocumentNavigation(const std::string& url,
                                 std::int32_t status_code,
@@ -43,6 +45,8 @@ class NetworkTrafficStore {
                                 std::int32_t duration = 0);
   void Clear();
   bool Select(std::size_t index);
+  void ClearSelection();
+  void TrimOldBodies(std::size_t keep_recent);
   std::optional<TrafficEntry> GetSelected() const;
   std::optional<std::size_t> SelectedIndex() const;
   void LoadJson(const std::string& json);
@@ -63,7 +67,7 @@ class NetworkTrafficStore {
   static std::string NormalizeMethod(const std::string& method);
   void ClampAfterTrimLocked(std::size_t removed_count);
 
-  std::vector<TrafficEntry> entries_;
+  std::deque<TrafficEntry> entries_;
   std::optional<std::size_t> selected_index_;
   mutable std::mutex mutex_;
 };

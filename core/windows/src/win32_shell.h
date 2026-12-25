@@ -51,6 +51,7 @@ class ShellDelegate : public UrlBarDelegate {
   // A favourite was dragged off the favourites bar.
   virtual void OnRemoveFavoriteRequested(const std::string& id) { (void)id; }
   virtual void OnWindowCloseRequested() = 0;
+  virtual void OnWindowMinimizedChanged(bool minimized) { (void)minimized; }
   // Empties the request log, as the HTTP `clear-network-log` method does.
   virtual void OnClearNetworkRequested() {}
 };
@@ -155,6 +156,7 @@ class Win32Shell {
   BrowserState browser_state_;
   bool has_browser_state_ = false;
   bool hosted_ = false;
+  bool minimized_ = false;
 
 };
 

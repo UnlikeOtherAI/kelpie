@@ -1,10 +1,10 @@
 #pragma once
 
 #include <cstdint>
+#include <deque>
 #include <mutex>
 #include <optional>
 #include <string>
-#include <vector>
 
 namespace kelpie {
 
@@ -30,6 +30,8 @@ struct ConsoleEntry {
 
 class ConsoleStore {
  public:
+  static constexpr std::size_t kMaxFieldBytes = 16 * 1024;
+
   void Append(const ConsoleEntry& entry);
   void Clear();
   void LoadJson(const std::string& json);
@@ -43,7 +45,7 @@ class ConsoleStore {
  private:
   static constexpr std::size_t kMaxEntries = 1000;
 
-  std::vector<ConsoleEntry> entries_;
+  std::deque<ConsoleEntry> entries_;
   mutable std::mutex mutex_;
 };
 

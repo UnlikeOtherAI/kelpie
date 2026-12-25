@@ -5,6 +5,63 @@ import XCTest
 
 @MainActor
 final class RealWebKitScrollTests: XCTestCase {
+    func testBounceBackgroundUsesHeaderColourWhileThePageIsPulledDown() async throws {
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 400, height: 600), configuration: configuration)
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let previousKeyWindow = scene.keyWindow
+        let window = UIWindow(windowScene: scene)
+        let controller = UIViewController()
+        controller.view.addSubview(webView)
+        window.rootViewController = controller
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            previousKeyWindow?.makeKey()
+        }
+
+        webView.loadHTMLString("""
+            <!doctype html><meta name='viewport' content='width=device-width'>
+            <body style='margin:0;background:white;min-height:2000px'>
+                <header style='background:#10183c;height:80px'></header>
+            </body>
+            """, baseURL: nil)
+        let sampler = BrowserChromeSampler()
+        let initial = expectation(description: "Sampled dark header and applied the same colour behind the page")
+        let navy = ChromeRGB(red: 16 / 255, green: 24 / 255, blue: 60 / 255)
+        sampler.update(webView: webView) { sample in
+            guard let sample, sample.distance(to: navy) < 0.02 else { return }
+            initial.fulfill()
+        }
+        await fulfillment(of: [initial], timeout: 5)
+        assertBounceBackground(webView, matches: navy)
+
+        _ = try await webView.evaluateJavaScript("window.scrollTo(0, 200)")
+        let scrolled = expectation(description: "Sampled the white body while scrolled past the header")
+        sampler.update(webView: webView) { sample in
+            guard let sample, sample.distance(to: .white) < 0.02 else { return }
+            scrolled.fulfill()
+        }
+        sampler.requestSample()
+        await fulfillment(of: [scrolled], timeout: 5)
+        assertBounceBackground(webView, matches: .white)
+
+        // Returning to the top must restore the header colour without a manual sample.
+        let refreshed = expectation(description: "Restored the header colour beyond the exposed gap")
+        sampler.update(webView: webView) { sample in
+            guard let sample, sample.distance(to: navy) < 0.02 else { return }
+            refreshed.fulfill()
+        }
+        webView.scrollView.contentInset.top = 80
+        webView.scrollView.contentOffset.y = -80
+        await fulfillment(of: [refreshed], timeout: 5)
+        assertBounceBackground(webView, matches: navy)
+
+        sampler.update(webView: nil) { _ in }
+        assertBounceBackground(webView, matches: .white)
+    }
+
     func testCanonicalDeltaAndNativePageEdgesMoveTheRenderer() async throws {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
@@ -59,5 +116,18 @@ final class RealWebKitScrollTests: XCTestCase {
         XCTAssertEqual(response["ok"] as? Bool, true)
         let offset = try await webView.evaluateJavaScript("window.scrollY")
         XCTAssertEqual(try XCTUnwrap(offset as? Double), expected, accuracy: 1)
+    }
+
+    private func assertBounceBackground(
+        _ webView: WKWebView, matches expected: ChromeRGB, file: StaticString = #filePath, line: UInt = #line
+    ) {
+        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+        XCTAssertTrue(
+            webView.underPageBackgroundColor.getRed(&red, green: &green, blue: &blue, alpha: &alpha),
+            file: file, line: line
+        )
+        let actual = ChromeRGB(red: red, green: green, blue: blue)
+        XCTAssertLessThan(actual.distance(to: expected), 0.01, "Got \(actual), expected \(expected)", file: file, line: line)
+        XCTAssertEqual(alpha, 1, accuracy: 0.01, file: file, line: line)
     }
 }

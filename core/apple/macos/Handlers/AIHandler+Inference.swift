@@ -184,8 +184,7 @@ extension AIHandler {
     @MainActor
     func screenshotData(tabId: String?) async throws -> Data {
         let image = try await context.takeSnapshot(tabId: tabId)
-        guard let tiff = image.tiffRepresentation,
-              let bitmap = NSBitmapImageRep(data: tiff),
+        guard let bitmap = bitmapRepresentation(of: image),
               let png = bitmap.representation(using: .png, properties: [:]) else {
             throw NSError(domain: "AIHandler", code: 1, userInfo: [NSLocalizedDescriptionKey: "Failed to encode screenshot"])
         }

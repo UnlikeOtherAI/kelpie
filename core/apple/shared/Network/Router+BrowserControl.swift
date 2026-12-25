@@ -79,7 +79,7 @@ extension Router {
         let owned: @MainActor () -> Bool = {
             if let store = context.tabStore {
                 guard let uuid = UUID(uuidString: target) else { return false }
-                return store.controllableTab(id: uuid)?.webView === view
+                return store.controllableTab(id: uuid)?.liveWebView === view
             }
             return context.webView === view
         }
@@ -93,7 +93,11 @@ extension Router {
         let owned: @MainActor () -> Bool = { [weak self] in
             guard let self, self.browserProfile == profile else { return false }
             if external && (self.selectedBrowserTabId != nil || context.tabStore(windowId: nil, tabId: nil) != nil) { return false }
-            guard let current = try? context.resolveRenderer(tabId: external ? nil : target) else { return false }
+            guard let current = try? context.resolveRenderer(
+                tabId: external ? nil : target,
+                restoreIfDormant: false,
+                markAgentActivity: false
+            ) else { return false }
             return current === renderer
         }
         #endif
@@ -248,16 +252,21 @@ extension Router {
                 guard let webView = context.targetView(tabId: params["tabId"] as? String) else {
                     return errorResponse(code: "TAB_NOT_FOUND", message: "The target tab is unavailable")
                 }
+                try await context.waitForRestoredDocumentIfNeeded(webView)
                 let result = try await BrowserControlWebKit.evaluate(expression, in: webView)
                 guard context.targetView(tabId: params["tabId"] as? String) === webView else {
                     return errorResponse(code: "TAB_CHANGED", message: "The target renderer changed")
                 }
                 #else
                 let targetTabId = params["tabId"] as? String
-                let renderer = try context.resolveRenderer(tabId: targetTabId)
+                let renderer = try await context.resolveReadyRenderer(tabId: targetTabId)
                 let result = try await renderer.evaluateBrowserControlJS(expression)
                 if context.targetsRegisteredTabs {
-                    guard (try? context.resolveRenderer(tabId: targetTabId)) === renderer else {
+                    guard (try? context.resolveRenderer(
+                        tabId: targetTabId,
+                        restoreIfDormant: false,
+                        markAgentActivity: false
+                    )) === renderer else {
                         return errorResponse(code: "TAB_CHANGED", message: "The target renderer changed")
                     }
                 }

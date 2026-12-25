@@ -85,6 +85,9 @@ typedef void (^CEFBridgeMicrophoneHandler)(
 /// Whether the browser can go forward.
 - (BOOL)canGoForward;
 
+/// Whether the page currently holds active camera or microphone media access.
+- (BOOL)hasActiveMediaAccess;
+
 /// Evaluate JavaScript and return the result via callback.
 /// The callback receives the result as a JSON string, or nil on error.
 /// Internal fixed browser control only; executes in a private Chromium world.
@@ -104,6 +107,9 @@ typedef void (^CEFBridgeMicrophoneHandler)(
 /// NO when it is added back. This pauses CEF's rendering
 /// pipeline while the view is detached and resumes it on reattach.
 - (void)setHidden:(BOOL)hidden;
+
+/// Ask the renderer's V8/Blink heap to shed cached memory while backgrounded.
+- (void)purgeMemory;
 
 // Cookie operations live in CEFBridge+Cookies.h.
 // Screenshot/resize operations live in CEFBridge+Screenshot.h.
@@ -159,6 +165,10 @@ typedef void (^CEFBridgeMicrophoneHandler)(
 
 /// Pump the CEF message loop. Call periodically from a timer.
 + (void)doMessageLoopWork;
+
+/// Register a callback invoked when CEF schedules delayed message-pump work.
+/// Replacing a fixed 60 Hz timer with demand-driven scheduling eliminates idle wakeups.
++ (void)setMessagePumpWorkScheduler:(nullable void (^)(int64_t delayMs))scheduler;
 
 @end
 

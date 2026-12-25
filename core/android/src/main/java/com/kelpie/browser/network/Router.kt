@@ -33,6 +33,14 @@ class Router {
         routes[method] = handler
     }
 
+    fun clear() {
+        routes.clear()
+        webView = null
+        handlerContext = null
+        scriptPlaybackState = null
+        browserGateway = null
+    }
+
     suspend fun handle(
         method: String,
         body: Map<String, Any?>,
