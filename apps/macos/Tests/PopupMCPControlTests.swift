@@ -363,11 +363,19 @@ final class PopupMCPControlTests: XCTestCase {
                 $0.isPopupWindow && $0.tabStore.activeTab?.openerTabID == openerID
             }
         }
-        return try XCTUnwrap(
+        let entry = try XCTUnwrap(
             WindowRegistry.shared.allEntries().first {
                 $0.isPopupWindow && $0.tabStore.activeTab?.openerTabID == openerID
             }
         )
+        if let popupWindow = entry.window {
+            // Keep the background xctest popup window uncovered on shared GUI hosts,
+            // matching RendererVisibilityTests.
+            popupWindow.level = .floating
+            popupWindow.orderFrontRegardless()
+            try await waitFor { entry.tabStore.isActiveSurfaceVisible }
+        }
+        return entry
     }
 
     private func waitFor(_ condition: () async -> Bool) async throws {
