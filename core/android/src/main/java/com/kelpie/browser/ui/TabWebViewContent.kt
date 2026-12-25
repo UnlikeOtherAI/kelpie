@@ -39,12 +39,26 @@ fun TabWebViewContent(
         factory = { ctx -> FrameLayout(ctx) },
         update = { container ->
             val tab = tabs.firstOrNull { it.id == activeTabId } ?: return@AndroidView
+            if (tab.isStartPage && !tab.hasLiveWebView) {
+                if (installedWebViewRef.value != null) {
+                    container.removeAllViews()
+                    installedWebViewRef.value = null
+                }
+                return@AndroidView
+            }
             val wv = tab.webView
 
             if (wv === installedWebViewRef.value) return@AndroidView
 
+            installedWebViewRef.value?.let { retiring ->
+                if (retiring !== wv) {
+                    retiring.setOnTouchListener(null)
+                    retiring.setOnScrollChangeListener(null)
+                }
+            }
             container.removeAllViews()
             (wv.parent as? ViewGroup)?.removeView(wv)
+            tab.resumeForForeground()
 
             container.addView(
                 wv,

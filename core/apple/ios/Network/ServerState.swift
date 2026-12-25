@@ -250,7 +250,11 @@ final class ServerState: ObservableObject {
 
     func stop() {
         httpServer?.stop()
+        httpServer = nil
         stopMDNS()
+        mdnsAdvertiser = nil
+        tabStore = nil
+        handlerContext.tabStore = nil
         DispatchQueue.main.async {
             self.isServerRunning = false
             self.isMDNSAdvertising = false

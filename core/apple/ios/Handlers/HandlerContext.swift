@@ -108,10 +108,37 @@ final class HandlerContext: NSObject, WKScriptMessageHandler {
     var tabStore: TabStore?
     func targetView(tabId: String?) -> WKWebView? {
         if let tabStore {
-            guard let tabId else { return tabStore.activeBrowserTab?.webView }
-            return tabStore.tabs.first { $0.id == UUID(uuidString: tabId) }?.webView
+            let tab: BrowserTab?
+            if let tabId {
+                tab = tabStore.tabs.first { $0.id == UUID(uuidString: tabId) }
+            } else {
+                tab = tabStore.activeBrowserTab
+            }
+            guard let tab else { return nil }
+            tabStore.markAgentActivity(for: tab)
+            return tab.webView
         }
         return tabId == nil || tabId == "external" || tabId == "0" ? webView : nil
+    }
+
+    func waitForRestoredDocumentIfNeeded(_ view: WKWebView, timeout: TimeInterval = 10.0) async throws {
+        guard let tab = tabStore?.tabs.first(where: { $0.liveWebView === view }),
+              tab.isRestoringFromDormancy else { return }
+        let deadline = Date().addingTimeInterval(timeout)
+        while tab.isRestoringFromDormancy && Date() < deadline {
+            try Task.checkCancellation()
+            if let remoteDocumentGuard, !remoteDocumentGuard() { throw CancellationError() }
+            if tab.certificateWarning != nil || BrowserDiagnostics.forTarget(view).navigationError != nil {
+                tab.isRestoringFromDormancy = false
+                return
+            }
+            if !view.isLoading, let live = view.url?.absoluteString, BrowserTab.endsStartPage(live) {
+                tab.isRestoringFromDormancy = false
+                return
+            }
+            try await Task.sleep(nanoseconds: 25_000_000)
+        }
+        tab.isRestoringFromDormancy = false
     }
     var isIn3DInspector = false
     var scriptPlaybackState: ScriptPlaybackState?
@@ -173,6 +200,7 @@ final class HandlerContext: NSObject, WKScriptMessageHandler {
         try Task.checkCancellation()
         if let remoteDocumentGuard, !remoteDocumentGuard() { throw CancellationError() }
         guard let webView else { throw HandlerError.noWebView }
+        try await waitForRestoredDocumentIfNeeded(webView)
         if awaitPromise {
             let result = try await PageJavaScript.evaluate(script, in: webView)
             try Task.checkCancellation()
@@ -283,31 +311,34 @@ final class HandlerContext: NSObject, WKScriptMessageHandler {
         from image: UIImage,
         format: String,
         quality: Double,
-        resolution: ScreenshotResolution
+        resolution: ScreenshotResolution,
+        alreadyAtTargetResolution: Bool = false
     ) async throws -> [String: Any] {
         let viewport = try await screenshotViewportMetrics()
         let normalizedFormat = format == "jpeg" ? "jpeg" : "png"
-        let rendered = scaledImage(from: image, to: resolution, using: viewport)
-        let imageData: Data?
-        if normalizedFormat == "jpeg" {
-            imageData = rendered.jpegData(compressionQuality: quality)
-        } else {
-            imageData = rendered.pngData()
+        return try autoreleasepool {
+            let rendered = alreadyAtTargetResolution ? image : scaledImage(from: image, to: resolution, using: viewport)
+            let imageData: Data?
+            if normalizedFormat == "jpeg" {
+                imageData = rendered.jpegData(compressionQuality: quality)
+            } else {
+                imageData = rendered.pngData()
+            }
+            guard let encoded = imageData else {
+                throw HandlerError.screenshotFailed
+            }
+            let pixelSize = imagePixelSize(rendered)
+            return [
+                "image": encoded.base64EncodedString()
+            ].merging(
+                viewport.metadata(
+                    imageWidth: pixelSize.width,
+                    imageHeight: pixelSize.height,
+                    format: normalizedFormat,
+                    resolution: resolution
+                )
+            ) { _, new in new }
         }
-        guard let encoded = imageData else {
-            throw HandlerError.screenshotFailed
-        }
-        let pixelSize = imagePixelSize(rendered)
-        return [
-            "image": encoded.base64EncodedString()
-        ].merging(
-            viewport.metadata(
-                imageWidth: pixelSize.width,
-                imageHeight: pixelSize.height,
-                format: normalizedFormat,
-                resolution: resolution
-            )
-        ) { _, new in new }
     }
 
     func mark3DInspectorInactive(notify: Bool) {

@@ -23,6 +23,14 @@ struct MutationHandler {
         let js = """
         (function(){
             if (!window.__kelpieMutations) window.__kelpieMutations = {};
+            var existingIds = Object.keys(window.__kelpieMutations);
+            while (existingIds.length >= 16) {
+                var oldestId = existingIds.shift();
+                try { window.__kelpieMutations[oldestId].observer.disconnect(); } catch(e) {}
+                delete window.__kelpieMutations[oldestId];
+            }
+            var MAX_VALUE = 1024;
+            function clip(v) { return typeof v === 'string' && v.length > MAX_VALUE ? v.substring(0, MAX_VALUE) : v; }
             var id = 'mut_' + (crypto.randomUUID ? crypto.randomUUID() : Date.now() + '_' + Math.random().toString(36).slice(2));
             var buffer = [];
             var target = document.querySelector('\(safeSelector)');
@@ -31,26 +39,26 @@ struct MutationHandler {
                 mutations.forEach(function(m) {
                     var entry = {
                         type: m.type,
-                        target: m.target.tagName ? m.target.tagName.toLowerCase() + (m.target.className ? '.' + m.target.className.split(' ')[0] : '') : 'text',
+                        target: m.target.tagName ? m.target.tagName.toLowerCase() + (m.target.className ? '.' + String(m.target.className).split(' ')[0] : '') : 'text',
                         timestamp: new Date().toISOString()
                     };
                     if (m.type === 'childList') {
-                        entry.added = Array.from(m.addedNodes).filter(function(n){return n.nodeType===1;}).map(function(n){
-                            return {tag: n.tagName.toLowerCase(), class: n.className || '', text: (n.textContent||'').trim().substring(0,50)};
+                        entry.added = Array.from(m.addedNodes).filter(function(n){return n.nodeType===1;}).slice(0, 20).map(function(n){
+                            return {tag: n.tagName.toLowerCase(), class: clip(String(n.className || '')), text: (n.textContent||'').trim().substring(0,50)};
                         });
-                        entry.removed = Array.from(m.removedNodes).filter(function(n){return n.nodeType===1;}).map(function(n){
-                            return {tag: n.tagName.toLowerCase(), class: n.className || '', text: (n.textContent||'').trim().substring(0,50)};
+                        entry.removed = Array.from(m.removedNodes).filter(function(n){return n.nodeType===1;}).slice(0, 20).map(function(n){
+                            return {tag: n.tagName.toLowerCase(), class: clip(String(n.className || '')), text: (n.textContent||'').trim().substring(0,50)};
                         });
                     } else if (m.type === 'attributes') {
                         entry.attribute = m.attributeName;
-                        entry.oldValue = m.oldValue;
-                        entry.newValue = m.target.getAttribute(m.attributeName);
+                        entry.oldValue = clip(m.oldValue);
+                        entry.newValue = clip(m.target.getAttribute(m.attributeName));
                     } else if (m.type === 'characterData') {
-                        entry.oldValue = m.oldValue;
-                        entry.newValue = m.target.textContent;
+                        entry.oldValue = clip(m.oldValue);
+                        entry.newValue = clip(m.target.textContent);
                     }
                     buffer.push(entry);
-                    if (buffer.length > 1000) buffer.shift();
+                    if (buffer.length > 500) buffer.shift();
                 });
             });
             observer.observe(target, {

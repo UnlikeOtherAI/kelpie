@@ -90,7 +90,9 @@ class DesktopEngine::Impl : public std::enable_shared_from_this<DesktopEngine::I
     bool discarding = false;
     bool media_access_active = false;
     bool media_probe_in_flight = false;
+    bool restoring_from_dormancy = false;
     std::chrono::steady_clock::time_point last_active_at = std::chrono::steady_clock::now();
+    std::optional<std::chrono::steady_clock::time_point> last_agent_activity_at;
     bool memory_purged = false;
     std::shared_ptr<TabChatSession> chat_session = std::make_shared<TabChatSession>();
   };
@@ -142,9 +144,12 @@ class DesktopEngine::Impl : public std::enable_shared_from_this<DesktopEngine::I
   Tab* FindTab(const TabLease& lease);
   Tab* FindTab(CefRefPtr<CefBrowser> browser);
   bool IsTabActive(const Tab& tab) const;
+  bool HasActiveAgentLease(const Tab& tab, std::chrono::steady_clock::time_point now) const;
+  void MarkAgentActivity(Tab& tab);
   void SetTabVisible(CefRefPtr<CefBrowser> target, bool visible);
-  BrowserControlResult MaterializeTabOnUi(Tab& tab, bool visible);
-  BrowserControlResult EnsureTabMaterialized(TabLease lease, bool visible, Timeout timeout);
+  BrowserControlResult MaterializeTabOnUi(Tab& tab, bool visible, bool restore_url = true);
+  BrowserControlResult EnsureTabMaterialized(TabLease lease, bool visible, Timeout timeout,
+                                             bool wait_for_restore = true, bool restore_url = true);
   bool CanDiscardTab(const Tab& tab) const;
   void RunTabMemoryMaintenanceOnUi();
   // A tab's DevTools session, attached so its Network events reach network_sink.

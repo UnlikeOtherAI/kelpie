@@ -320,6 +320,9 @@ static cef_request_handler_t *GetRequestHandler(cef_client_t *self) {
 
 static cef_permission_handler_t *GetPermissionHandler(cef_client_t *self) {
     auto *client = StructFromBase<BridgeClient>(&self->base, offsetof(BridgeClient, client));
+    if (client->permission == nullptr) {
+        return nullptr;
+    }
     auto *handler = &client->permission->handler;
     handler->base.add_ref(&handler->base);
     return handler;
@@ -375,7 +378,10 @@ static int ClientRelease(cef_base_ref_counted_t *base) {
             client->request->base.release(&client->request->base);
             client->request = nullptr;
         }
-        if (client->permission != nullptr) client->permission->handler.base.release(&client->permission->handler.base);
+        if (client->permission != nullptr) {
+            client->permission->handler.base.release(&client->permission->handler.base);
+            client->permission = nullptr;
+        }
         delete client;
         return 1;
     }
@@ -709,17 +715,23 @@ cef_client_t *CEFBridgeClientHandle(BridgeClient *client) {
     return client != nullptr ? &client->client : nullptr;
 }
 
+cef_client_t *CEFBridgeCopyClientHandle(BridgeClient *client) {
+    if (client == nullptr) { return nullptr; }
+    client->client.base.add_ref(&client->client.base);
+    return &client->client;
+}
+
 void CEFBridgeNullifyClientOwner(BridgeClient *client) {
     if (client == nullptr) { return; }
     client->owner = nil;
-    if (client->lifeSpan != nullptr) { client->lifeSpan->owner = nil; }
-    if (client->load     != nullptr) { client->load->owner     = nil; }
-    if (client->display  != nullptr) { client->display->owner  = nil; }
-    if (client->frame    != nullptr) { client->frame->owner    = nil; }
-    if (client->jsDialog != nullptr) { CEFBridgeNullifyJSDialogHandler(client->jsDialog); }
-    if (client->download != nullptr) { CEFBridgeNullifyDownloadHandler(client->download); }
-    if (client->request  != nullptr) { CEFBridgeNullifyRequestHandler(client->request); }
-    client->permission->owner = nil;
+    if (client->lifeSpan   != nullptr) { client->lifeSpan->owner   = nil; }
+    if (client->load       != nullptr) { client->load->owner       = nil; }
+    if (client->display    != nullptr) { client->display->owner    = nil; }
+    if (client->frame      != nullptr) { client->frame->owner      = nil; }
+    if (client->jsDialog   != nullptr) { CEFBridgeNullifyJSDialogHandler(client->jsDialog); }
+    if (client->download   != nullptr) { CEFBridgeNullifyDownloadHandler(client->download); }
+    if (client->request    != nullptr) { CEFBridgeNullifyRequestHandler(client->request); }
+    if (client->permission != nullptr) { client->permission->owner = nil; }
 }
 
 void CEFBridgeReleaseClient(BridgeClient *client) {

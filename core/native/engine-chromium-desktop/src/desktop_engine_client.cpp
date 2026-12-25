@@ -153,6 +153,7 @@ void DesktopCefClient::OnBeforeClose(CefRefPtr<CefBrowser> browser) {
         tab.browser = nullptr;
         tab.devtools = nullptr;
         tab.discarding = false;
+        tab.restoring_from_dormancy = false;
         tab.media_access_active = false;
         tab.media_probe_in_flight = false;
         tab.loading = false;
@@ -225,6 +226,7 @@ void DesktopCefClient::OnLoadEnd(CefRefPtr<CefBrowser> browser,
     }
     tab->url = loaded_url;
     tab->last_committed_url = loaded_url;
+    tab->restoring_from_dormancy = false;
     if (owner_->navigation_sink) owner_->navigation_sink(tab->url, tab->title);
     // Partitioned tabs never contribute to cookie sync.
     if (!tab->partition) owner_->NotifyDefaultStoreLoad();
@@ -259,6 +261,7 @@ void DesktopCefClient::OnLoadError(CefRefPtr<CefBrowser> browser,
   if (error_code == ERR_ABORTED) return;
   if (auto* tab = owner_->FindTab(browser)) {
     tab->loading = false;
+    tab->restoring_from_dormancy = false;
     // A certificate warning already replaced this load with Kelpie's interstitial.
     if (tab->certificate_warning && error_code <= ERR_CERT_COMMON_NAME_INVALID &&
         error_code >= ERR_CERT_END) {

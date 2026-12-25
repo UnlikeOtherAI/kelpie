@@ -39,6 +39,7 @@ final class TabStore: ObservableObject {
     var memoryPressureSource: DispatchSourceMemoryPressure?
     var appHideObserver: NSObjectProtocol?
     var windowMiniaturizeObserver: NSObjectProtocol?
+    var agentActivityAssertion: NSObjectProtocol?
     var mediaProbeTabIDs: Set<UUID> = []
     private let partitionsRegistry = PartitionRegistry.shared
     /// The browser store that receives tabs this store's pages open. A pop-up's
@@ -175,6 +176,7 @@ final class TabStore: ObservableObject {
             }
         }
         if let partition = closing.partition { partitionsRegistry.releaseIfUnused(id: partition) }
+        syncAgentBackgroundHosting()
         persistSessionNow()
     }
 
@@ -189,6 +191,7 @@ final class TabStore: ObservableObject {
         target.lastActiveAt = Date()
         target.backgroundMemoryPurged = false
         activeTabID = id
+        syncAgentBackgroundHosting()
         persistSessionNow()
     }
 
@@ -199,14 +202,24 @@ final class TabStore: ObservableObject {
         if tab.engine == .chromium, tab.isStartPage { return }
         let rawTitle = renderer.currentTitle
         let warning = renderer.certificateWarning
-        let nextURL = warning?.url ?? renderer.currentURL?.absoluteString ?? ""
+        let liveURL = warning?.url ?? renderer.currentURL?.absoluteString ?? ""
+        let loadError = (renderer as? WKWebViewRenderer)?.lastNavigationError
+            ?? chromiumNavigationError(for: renderer)
+        if tab.isRestoringFromDormancy {
+            let restored = warning != nil || loadError != nil ||
+                (!renderer.isLoading && !liveURL.isEmpty && liveURL != "about:blank")
+            if restored { tab.isRestoringFromDormancy = false }
+        }
+        let preservingRestored = tab.isRestoringFromDormancy && (liveURL.isEmpty || liveURL == "about:blank")
         tab.certificateWarning = warning
-        tab.title = warning != nil ? "Not Secure" : (rawTitle.isEmpty ? "Start Page" : rawTitle)
-        tab.currentURL = nextURL
-        tab.isLoading = renderer.isLoading
-        if sessionPersistence, warning == nil {
-            tab.recordHistoryIfNeeded(url: nextURL, title: rawTitle)
-            tab.updateHistoryTitleIfNeeded(url: nextURL, title: rawTitle)
+        if !preservingRestored {
+            tab.title = warning != nil ? "Not Secure" : (rawTitle.isEmpty ? "Start Page" : rawTitle)
+            tab.currentURL = liveURL
+        }
+        tab.isLoading = renderer.isLoading || preservingRestored
+        if sessionPersistence, warning == nil, !preservingRestored {
+            tab.recordHistoryIfNeeded(url: liveURL, title: rawTitle)
+            tab.updateHistoryTitleIfNeeded(url: liveURL, title: rawTitle)
         }
         capturePreviewIfSettled(tab)
     }
@@ -271,6 +284,9 @@ final class TabStore: ObservableObject {
         )
         let callbacks = WindowRegistry.shared.entry(hosting: self)?.callbacks
         let tab = callbacks?.onNewTab(spec) ?? addTab(spec: spec)
+        if hasActiveAgentLease(opener) {
+            markAgentActivity(for: tab)
+        }
         let tabID = tab.id
         renderer.onClose = { [weak self] in
             guard let self else { return }
@@ -373,16 +389,20 @@ final class TabStore: ObservableObject {
     }
     #endif
 
-    func renderer(for tab: Tab) -> (any RendererEngine)? {
+    func renderer(for tab: Tab, restoreIfDormant: Bool = true) -> (any RendererEngine)? {
         if tab.engine == .webkit {
-            // Blank Start Page tabs do not need a live WKWebView until navigated.
-            if tab.isStartPage, tab.webkitRenderer == nil {
-                return tab.renderer
-            }
             let wasDormant = tab.webkitRenderer == nil
             let wkRenderer = tab.renderer
-            if wasDormant, !tab.isStartPage, !tab.currentURL.isEmpty, let url = URL(string: tab.currentURL),
+            let activeLease = hasActiveAgentLease(tab)
+            wkRenderer.keepHTTPNavigationsInBrowser = activeLease
+            wkRenderer.applyAgentActivityPolicy(
+                backgroundHosted: wkRenderer.isBackgroundHosted,
+                agentLeased: activeLease
+            )
+            if wasDormant, restoreIfDormant, !tab.isStartPage, !tab.currentURL.isEmpty,
+               let url = URL(string: tab.currentURL),
                wkRenderer.currentURL == nil, wkRenderer.pendingNavigationURL == nil {
+                tab.isRestoringFromDormancy = true
                 wkRenderer.load(url: url)
             }
             return wkRenderer
@@ -407,7 +427,8 @@ final class TabStore: ObservableObject {
             guard let self, let tab else { return }
             self.openChromiumTab(url, from: tab)
         }
-        if !tab.isStartPage, let url = URL(string: tab.currentURL), !tab.currentURL.isEmpty {
+        if restoreIfDormant, !tab.isStartPage, let url = URL(string: tab.currentURL), !tab.currentURL.isEmpty {
+            tab.isRestoringFromDormancy = true
             chromium.load(url: url)
         }
         return chromium
@@ -434,6 +455,7 @@ final class TabStore: ObservableObject {
         }
         tab.engine = targetEngine
         syncTabURLAfterEngineChange(tab)
+        syncAgentBackgroundHosting()
         persistSessionNow()
     }
 
@@ -457,6 +479,7 @@ final class TabStore: ObservableObject {
                 syncTabURLAfterEngineChange(tab)
             }
         }
+        syncAgentBackgroundHosting()
         persistSessionNow()
     }
 

@@ -39,8 +39,7 @@ BrowserControlResult DesktopEngine::Evaluate(TabLease lease, std::string script,
     if (!tab || !tab->browser || !tab->devtools) {
       return BrowserControlResult::Failure("TAB_NOT_FOUND", "The tab does not exist or is stale");
     }
-    tab->last_active_at = std::chrono::steady_clock::now();
-    tab->memory_purged = false;
+    impl->MarkAgentActivity(*tab);
     pending->session = tab->devtools;
     pending->operation = pending->session->Begin(tab->browser, "Runtime.evaluate",
                                                   DesktopDevToolsSession::EvaluateParams(script));
@@ -98,8 +97,7 @@ BrowserControlResult DesktopEngine::Screenshot(TabLease lease, BrowserScreenshot
     if (!tab || !tab->browser || !tab->devtools) {
       return BrowserControlResult::Failure("TAB_NOT_FOUND", "The tab does not exist or is stale");
     }
-    tab->last_active_at = std::chrono::steady_clock::now();
-    tab->memory_purged = false;
+    impl->MarkAgentActivity(*tab);
     pending->session = tab->devtools;
     pending->operation = pending->session->Begin(tab->browser, "Page.captureScreenshot",
                                                   *screenshot_params);

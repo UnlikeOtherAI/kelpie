@@ -142,9 +142,57 @@ class JsBridge(
                 return origSetHeader.apply(this, arguments);
             };
 
+            var _maxBodyCaptureBytes = 10000;
+            var _maxCloneContentLength = 262144;
+
+            function shouldCaptureBody(contentType, contentLength) {
+                var lower = (contentType || '').toLowerCase();
+                if (lower.indexOf('text/event-stream') !== -1) return false;
+                if (contentLength > _maxCloneContentLength) return false;
+                if (lower.indexOf('image/') === 0 || lower.indexOf('video/') === 0 ||
+                    lower.indexOf('audio/') === 0 || lower.indexOf('font/') === 0 ||
+                    lower.indexOf('application/octet-stream') !== -1 ||
+                    lower.indexOf('application/wasm') !== -1 ||
+                    lower.indexOf('application/pdf') !== -1 ||
+                    lower.indexOf('application/zip') !== -1) {
+                    return false;
+                }
+                return true;
+            }
+
+            function readBoundedText(clone) {
+                if (clone.body && typeof clone.body.getReader === 'function' && typeof TextDecoder === 'function') {
+                    var reader = clone.body.getReader();
+                    var decoder = new TextDecoder();
+                    var text = '';
+                    var totalBytes = 0;
+                    function pump() {
+                        return reader.read().then(function(chunk) {
+                            if (chunk.done) {
+                                text += decoder.decode();
+                                return { text: text.substring(0, _maxBodyCaptureBytes), bytes: totalBytes };
+                            }
+                            if (chunk.value) {
+                                totalBytes += chunk.value.byteLength;
+                                text += decoder.decode(chunk.value, { stream: true });
+                            }
+                            if (text.length >= _maxBodyCaptureBytes) {
+                                try { reader.cancel(); } catch(e) {}
+                                return { text: text.substring(0, _maxBodyCaptureBytes), bytes: totalBytes };
+                            }
+                            return pump();
+                        });
+                    }
+                    return pump();
+                }
+                return clone.text().then(function(text) {
+                    return { text: text.substring(0, _maxBodyCaptureBytes), bytes: text.length };
+                });
+            }
+
             XMLHttpRequest.prototype.send = function(body) {
                 if (this._mltv) {
-                    this._mltv.body = typeof body === 'string' ? body.substring(0, 10000) : null;
+                    this._mltv.body = typeof body === 'string' ? body.substring(0, _maxBodyCaptureBytes) : null;
                     this._mltv.startTime = performance.timeOrigin + performance.now();
                 }
                 var self = this;
@@ -157,6 +205,10 @@ class JsBridge(
                         var i = l.indexOf(': ');
                         if (i > 0) rh[l.substring(0, i).toLowerCase()] = l.substring(i + 2);
                     });
+                    var ct = self.getResponseHeader('Content-Type') || '';
+                    var cl = parseInt(self.getResponseHeader('Content-Length') || '0', 10) || 0;
+                    var respText = ((self.responseType === '' || self.responseType === 'text') && shouldCaptureBody(ct, cl))
+                        ? (self.responseText || '') : null;
                     try {
                         _post({
                             method: m.method,
@@ -166,18 +218,16 @@ class JsBridge(
                             statusCode: self.status,
                             statusText: self.statusText,
                             failure: self.status === 0 ? 'XHR failed or was aborted' : null,
-                            contentType: self.getResponseHeader('Content-Type') || '',
+                            contentType: ct,
                             requestHeaders: m.headers,
                             responseHeaders: rh,
                             requestBody: m.body,
-                            responseBody: (self.responseType === '' || self.responseType === 'text')
-                                ? (self.responseText || '').substring(0, 10000) : null,
+                            responseBody: respText !== null ? respText.substring(0, _maxBodyCaptureBytes) : null,
                             duration: duration,
-                            size: parseInt(self.getResponseHeader('Content-Length') || '0', 10)
-                                || ((self.responseType === '' || self.responseType === 'text')
-                                    ? (self.responseText || '').length : 0)
+                            size: cl || (respText !== null ? respText.length : 0)
                         });
                     } catch(e) {}
+                    self._mltv = null;
                 }, {once: true});
                 return origSend.apply(this, arguments);
             };
@@ -201,7 +251,7 @@ class JsBridge(
                     }
                 }
                 var reqBody = (init && typeof init.body === 'string')
-                    ? init.body.substring(0, 10000) : null;
+                    ? init.body.substring(0, _maxBodyCaptureBytes) : null;
 
                 return origFetch.apply(this, arguments).then(function(response) {
                     _pendingFetches--;
@@ -209,18 +259,30 @@ class JsBridge(
                     var respHeaders = {};
                     response.headers.forEach(function(v, k) { respHeaders[k] = v; });
                     var ct = response.headers.get('content-type') || '';
-                    var clone = response.clone();
-                    clone.text().then(function(text) {
+                    var cl = parseInt(response.headers.get('content-length') || '0', 10) || 0;
+                    if (!shouldCaptureBody(ct, cl)) {
                         try {
                             _post({
                                 method: method, url: url, statusCode: response.status,
                                 type: 'fetch', started: startTime, statusText: response.statusText,
                                 contentType: ct, requestHeaders: reqHeaders,
                                 responseHeaders: respHeaders, requestBody: reqBody,
-                                responseBody: text.substring(0, 10000),
+                                responseBody: null, duration: duration, size: cl
+                            });
+                        } catch(e) {}
+                        return response;
+                    }
+                    var clone = response.clone();
+                    readBoundedText(clone).then(function(result) {
+                        try {
+                            _post({
+                                method: method, url: url, statusCode: response.status,
+                                type: 'fetch', started: startTime, statusText: response.statusText,
+                                contentType: ct, requestHeaders: reqHeaders,
+                                responseHeaders: respHeaders, requestBody: reqBody,
+                                responseBody: result.text,
                                 duration: duration,
-                                size: parseInt(response.headers.get('content-length') || '0', 10)
-                                    || text.length
+                                size: cl || result.bytes
                             });
                         } catch(e) {}
                     }).catch(function() {
@@ -230,8 +292,7 @@ class JsBridge(
                                 type: 'fetch', started: startTime, statusText: response.statusText,
                                 contentType: ct, requestHeaders: reqHeaders,
                                 responseHeaders: respHeaders, requestBody: reqBody,
-                                responseBody: null, duration: duration,
-                                size: parseInt(response.headers.get('content-length') || '0', 10) || 0
+                                responseBody: null, duration: duration, size: cl
                             });
                         } catch(e) {}
                     });

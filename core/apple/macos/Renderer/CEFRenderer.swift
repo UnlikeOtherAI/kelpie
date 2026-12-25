@@ -21,8 +21,9 @@ final class CEFRenderer: RendererEngine {
     var bridge: CEFBridge?
     let containerView: CEFHostView
     private var pendingURL: URL?
-    private var isActive = false
-    private var isRetired = false
+    var isActive = false
+    var isRetired = false
+    var isBackgroundAgentActive = false
     private var lastSyncedWindowRect: NSRect = .zero
     private var documentNavigationStart = Date()
     private var capturedDocumentResponseURL: String?
@@ -71,7 +72,10 @@ final class CEFRenderer: RendererEngine {
                 self.scheduleSurfaceRefresh()
             }
         }
-        containerView.onBecomeHidden = { [weak self] in self?.bridge?.setHidden(true) }
+        containerView.onBecomeHidden = { [weak self] in
+            guard let self, !self.isBackgroundAgentActive else { return }
+            self.bridge?.setHidden(true)
+        }
     }
 
     private var surfaceReady: Bool {
@@ -92,12 +96,12 @@ final class CEFRenderer: RendererEngine {
         guard Self.cefInitialized, !isRetired, containerView.window != nil, !containerView.bounds.isEmpty else { return }
         var createdBridge = false
         if bridge == nil {
-            let hidden = !surfaceReady
+            let viewHidden = !surfaceReady
             guard let bridge = CEFBridge(
                 parentView: containerView,
                 url: "about:blank",
                 identifier: connectionTabID,
-                initiallyHidden: hidden,
+                initiallyHidden: viewHidden,
                 partition: partition
             ) else { return }
             configureBridge(bridge)
@@ -105,13 +109,16 @@ final class CEFRenderer: RendererEngine {
             createdBridge = true
             Self.liveRendererCount += 1
             Self.scheduleMessagePumpWork(delayMs: 0)
-            bridge.setHidden(hidden)
-            if !hidden { scheduleSurfaceRefresh() }
+            bridge.setHidden(viewHidden && !isBackgroundAgentActive)
+            if !viewHidden { scheduleSurfaceRefresh() }
         }
         syncSurfaceGeometry(force: createdBridge)
         guard let url = pendingURL else { return }
         pendingURL = nil
-        bridge?.loadURL(url.absoluteString)
+        if let bridge {
+            documentLoading = true
+            bridge.loadURL(url.absoluteString)
+        }
     }
 
     private func syncSurfaceGeometry(force: Bool) {
@@ -143,14 +150,11 @@ final class CEFRenderer: RendererEngine {
             return
         }
         self.bridge = nil
-        Self.liveRendererCount = max(0, Self.liveRendererCount - 1)
         Self.scheduleMessagePumpWork(delayMs: 0)
-        bridge.retireEmbeddedBrowser { view.removeFromSuperview() }
-    }
-
-    func purgeBackgroundMemory() {
-        guard !isActive, !isRetired else { return }
-        bridge?.purgeMemory()
+        bridge.retireEmbeddedBrowser {
+            Self.liveRendererCount = max(0, Self.liveRendererCount - 1)
+            view.removeFromSuperview()
+        }
     }
 
     private func configureBridge(_ bridge: CEFBridge) {
@@ -365,7 +369,7 @@ final class CEFRenderer: RendererEngine {
     func willDeactivate() {
         isActive = false
         surfaceRefreshTask?.cancel()
-        bridge?.setHidden(true)
+        if !isBackgroundAgentActive { bridge?.setHidden(true) }
     }
 
     func didActivate() {

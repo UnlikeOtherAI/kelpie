@@ -9,6 +9,7 @@ import android.view.Window
 import android.webkit.WebView
 
 private const val PREVIEW_WIDTH_DP = 260
+private const val MAX_PREVIEW_WIDTH_PX = 420
 
 /** Width over height of the tallest preview, and of the tallest card that shows one. */
 internal const val TALLEST_PREVIEW = 0.7f
@@ -34,7 +35,8 @@ class ChromeSampler(
         val task =
             Runnable {
                 pending = null
-                capture(tab.webView, topOnly = true) { bitmap ->
+                val wv = tab.liveWebView ?: return@Runnable
+                capture(wv, topOnly = true) { bitmap ->
                     if (bitmap != null) {
                         if (request == generation && tab.currentUrl == url) {
                             val pixels = IntArray(bitmap.width * bitmap.height)
@@ -65,10 +67,11 @@ class ChromeSampler(
         // no taller than the tallest card, which would crop the rest away.
         val limit = if (topOnly) 12 else (rect.width() / TALLEST_PREVIEW).toInt()
         rect.bottom = rect.top + minOf(limit, rect.height())
-        val card = (PREVIEW_WIDTH_DP * view.resources.displayMetrics.density).toInt()
+        val card = (PREVIEW_WIDTH_DP * view.resources.displayMetrics.density).toInt().coerceAtMost(MAX_PREVIEW_WIDTH_PX)
         val width = if (topOnly) 64 else minOf(card, rect.width())
         val height = if (topOnly) 4 else (width * rect.height() / rect.width()).coerceAtLeast(1)
-        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val config = if (topOnly) Bitmap.Config.ARGB_8888 else Bitmap.Config.RGB_565
+        val bitmap = Bitmap.createBitmap(width, height, config)
         try {
             PixelCopy.request(window, rect, bitmap, { status ->
                 if (status == PixelCopy.SUCCESS) {

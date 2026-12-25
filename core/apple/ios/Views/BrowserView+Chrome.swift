@@ -64,9 +64,10 @@ extension BrowserView {
     }
 
     func updateChromeSample() {
-        guard isPad else { return }
-        chromeSampler.update(webView: tabStore.activeBrowserTab?.isStartPage == true ? nil : browserState.webView) {
-            chromeAppearance.setSample($0)
+        let tab = tabStore.activeBrowserTab
+        let webView = tab?.isStartPage == true || tab?.certificateWarning != nil ? nil : browserState.webView
+        chromeSampler.update(webView: webView) { [appearance = isPad ? chromeAppearance : nil] in
+            appearance?.setSample($0)
         }
         chromeSampler.requestSample()
     }

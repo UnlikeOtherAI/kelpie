@@ -4,7 +4,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Dns
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.net.Inet6Address
@@ -19,8 +18,8 @@ import java.util.concurrent.TimeUnit
  */
 class SyncHttpTransport : SyncTransport {
     private val base =
-        OkHttpClient
-            .Builder()
+        com.kelpie.browser.network.KelpieHttpClient.shared
+            .newBuilder()
             .followRedirects(false)
             .followSslRedirects(false)
             .retryOnConnectionFailure(false)

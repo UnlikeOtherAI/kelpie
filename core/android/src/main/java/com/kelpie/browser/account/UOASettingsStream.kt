@@ -14,7 +14,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
@@ -171,8 +170,8 @@ class UOASettingsStream(
 
     companion object {
         private val client =
-            OkHttpClient
-                .Builder()
+            com.kelpie.browser.network.KelpieHttpClient.shared
+                .newBuilder()
                 .followRedirects(false)
                 .followSslRedirects(false)
                 .pingInterval(20, TimeUnit.SECONDS)

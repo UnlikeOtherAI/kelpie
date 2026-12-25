@@ -1,43 +1,6 @@
 import AppKit
 import WebKit
 
-private struct WKRendererTimeoutError: LocalizedError, Sendable {
-    let operation: String
-
-    var errorDescription: String? {
-        "\(operation) timed out"
-    }
-}
-
-private struct WKRendererNilResultError: LocalizedError, Sendable {
-    let operation: String
-
-    var errorDescription: String? {
-        "\(operation) returned no result"
-    }
-}
-
-private final class WKRendererCompletion<T>: @unchecked Sendable {
-    private let lock = NSLock()
-    private var didResume = false
-    private let continuation: CheckedContinuation<T, Error>
-
-    init(_ continuation: CheckedContinuation<T, Error>) {
-        self.continuation = continuation
-    }
-
-    func resume(with result: Result<T, Error>) {
-        lock.lock()
-        guard !didResume else {
-            lock.unlock()
-            return
-        }
-        didResume = true
-        lock.unlock()
-        continuation.resume(with: result)
-    }
-}
-
 /// WKWebView-based renderer conforming to RendererEngine (Safari/WebKit).
 @MainActor
 final class WKWebViewRenderer: NSObject, RendererEngine, WKScriptMessageHandler, WKNavigationDelegate {
@@ -46,7 +9,7 @@ final class WKWebViewRenderer: NSObject, RendererEngine, WKScriptMessageHandler,
 
     let webView: WKWebView
     private var observations: [NSKeyValueObservation] = []
-    private var documentNavigationStart: Date?
+    var documentNavigationStart: Date?
     private var capturedDocumentResponseURL: String?
 
     // MARK: - Navigation state (published via onStateChange)
@@ -59,6 +22,13 @@ final class WKWebViewRenderer: NSObject, RendererEngine, WKScriptMessageHandler,
     var certificateWarning: CertificateWarning?
     var partition: String?
     var pendingNavigationURL: URL?
+    private var activeLoadNavigation: WKNavigation?
+    /// True while hosted behind the active tab solely to keep an actively
+    /// agent-targeted background WebKit tab responsive without showing it.
+    var isBackgroundHosted = false
+    /// When true (agent-targeted automation tabs), keep HTTP(S) navigations
+    /// inside this WebView instead of handing off to macOS Universal Links.
+    var keepHTTPNavigationsInBrowser = false
 
     /// Most recent main-frame load failure, cleared at the start of each new
     /// provisional navigation. Read by `NavigationHandler` to surface
@@ -110,7 +80,7 @@ final class WKWebViewRenderer: NSObject, RendererEngine, WKScriptMessageHandler,
         ucc.addUserScript(Self.webSocketBridgeScript)
         ucc.addUserScript(Self.consoleBridgeScript)
 
-        webView = WKWebView(frame: NSRect(x: 0, y: 0, width: 1280, height: 800), configuration: configuration)
+        webView = KelpieWebView(frame: NSRect(x: 0, y: 0, width: 1280, height: 800), configuration: configuration)
 
         super.init()
 
@@ -130,6 +100,10 @@ final class WKWebViewRenderer: NSObject, RendererEngine, WKScriptMessageHandler,
     // MARK: - RendererEngine
 
     func makeView() -> NSView { webView }
+    var isSurfaceVisible: Bool {
+        !isBackgroundHosted && !webView.isHiddenOrHasHiddenAncestor && !webView.bounds.isEmpty &&
+            webView.window?.occlusionState.contains(.visible) == true
+    }
 
     /// Breaks the retain cycle between the renderer and WKUserContentController
     /// and releases KVO observers, delegates, and view-hierarchy ownership.
@@ -142,6 +116,10 @@ final class WKWebViewRenderer: NSObject, RendererEngine, WKScriptMessageHandler,
         // Stop receiving new panels before dismissing the one WebKit is waiting on.
         webView.uiDelegate = nil
         webView.navigationDelegate = nil
+        activeLoadNavigation = nil
+        pendingNavigationURL = nil
+        isBackgroundHosted = false
+        applyAgentActivityPolicy(backgroundHosted: false, agentLeased: false)
         webView.removeFromSuperview()
         certificateWarning = nil
         dialogState.cancelCurrent()
@@ -156,8 +134,11 @@ final class WKWebViewRenderer: NSObject, RendererEngine, WKScriptMessageHandler,
         lastNavigationError = nil
         certificateWarning = nil
         pendingNavigationURL = url
+        let navigation = webView.load(URLRequest(url: url))
+        activeLoadNavigation = navigation
+        isLoading = navigation != nil || webView.isLoading
         onStateChange?()
-        ConnectDocument.issued(self, navigation: webView.load(URLRequest(url: url)))
+        ConnectDocument.issued(self, navigation: navigation)
     }
 
     /// Clears any captured navigation error. Used by `NavigationHandler` to start
@@ -277,8 +258,9 @@ final class WKWebViewRenderer: NSObject, RendererEngine, WKScriptMessageHandler,
             },
             webView.observe(\.isLoading) { [weak self] wv, _ in
                 Task { @MainActor in
-                    self?.isLoading = wv.isLoading
-                    self?.onStateChange?()
+                    guard let self else { return }
+                    self.isLoading = wv.isLoading || self.activeLoadNavigation != nil
+                    self.onStateChange?()
                 }
             },
             webView.observe(\.canGoBack) { [weak self] wv, _ in
@@ -306,37 +288,14 @@ final class WKWebViewRenderer: NSObject, RendererEngine, WKScriptMessageHandler,
         onScriptMessage?(message.name, body)
     }
 
-    func webView(
-        _ webView: WKWebView,
-        requestMediaCapturePermissionFor origin: WKSecurityOrigin,
-        initiatedByFrame frame: WKFrameInfo,
-        type: WKMediaCaptureType,
-        decisionHandler: @escaping (WKPermissionDecision) -> Void
-    ) {
-        guard type == .microphone else {
-            decisionHandler(.prompt)
-            return
-        }
-        guard frame.isMainFrame, webView.window?.isKeyWindow == true,
-              let site = MacMicrophonePermission.origin(scheme: origin.protocol, host: origin.host, port: origin.port)
-        else { decisionHandler(.deny); return }
-
-        let navigationStart = documentNavigationStart
-        MacMicrophonePermission.request(
-            site,
-            stillCurrent: { [weak self, weak webView] in
-                guard let self, let webView, webView.window?.isVisible == true, !webView.isHiddenOrHasHiddenAncestor,
-                      self.documentNavigationStart == navigationStart else { return false }
-                return MacMicrophonePermission.origin(for: webView.url) == site
-            },
-            completion: { decisionHandler($0 ? .grant : .deny) }
-        )
-    }
-
     // MARK: - WKNavigationDelegate
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        self.isLoading = false
+        if activeLoadNavigation == nil || activeLoadNavigation === navigation {
+            activeLoadNavigation = nil
+            pendingNavigationURL = nil
+        }
+        self.isLoading = webView.isLoading
         self.onStateChange?()
     }
 
@@ -345,6 +304,7 @@ final class WKWebViewRenderer: NSObject, RendererEngine, WKScriptMessageHandler,
         // Each new provisional navigation starts clean — clear any error captured
         // by a superseded load so a cancelled-then-successful sequence is not fatal.
         NotificationCenter.default.post(name: .kelpieBrowserDocumentChanged, object: downloadTabId)
+        self.isLoading = true
         self.lastNavigationError = nil
         self.certificateWarning = nil
         self.documentNavigationStart = Date()
@@ -353,8 +313,12 @@ final class WKWebViewRenderer: NSObject, RendererEngine, WKScriptMessageHandler,
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        if activeLoadNavigation === navigation {
+            activeLoadNavigation = nil
+            pendingNavigationURL = nil
+        }
         self.recordNavigationFailure(error)
-        self.isLoading = false
+        self.isLoading = webView.isLoading || activeLoadNavigation != nil
         self.onStateChange?()
     }
 
@@ -363,8 +327,12 @@ final class WKWebViewRenderer: NSObject, RendererEngine, WKScriptMessageHandler,
         didFailProvisionalNavigation navigation: WKNavigation!,
         withError error: Error
     ) {
+        if activeLoadNavigation === navigation {
+            activeLoadNavigation = nil
+            pendingNavigationURL = nil
+        }
         self.recordNavigationFailure(error)
-        self.isLoading = false
+        self.isLoading = webView.isLoading || activeLoadNavigation != nil
         self.onStateChange?()
     }
 
@@ -394,7 +362,10 @@ final class WKWebViewRenderer: NSObject, RendererEngine, WKScriptMessageHandler,
                 pendingNavigationURL = url
             }
             // `<a download>` asks for a file before any response arrives.
-            decisionHandler(navigationAction.shouldPerformDownload ? .download : .allow)
+            decisionHandler(WebKitWindowPolicy.navigationPolicy(
+                for: navigationAction,
+                keepHTTPInBrowser: keepHTTPNavigationsInBrowser
+            ))
         case .drop:
             decisionHandler(.cancel)
         case .ask(let request):
@@ -430,6 +401,8 @@ final class WKWebViewRenderer: NSObject, RendererEngine, WKScriptMessageHandler,
     func markCertificateWarning(_ warning: CertificateWarning) {
         certificateWarning = warning
         lastNavigationError = nil
+        activeLoadNavigation = nil
+        pendingNavigationURL = nil
         isLoading = false
         onStateChange?()
     }

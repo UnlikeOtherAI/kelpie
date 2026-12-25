@@ -10,9 +10,13 @@ extension HandlerContext {
     func prepareForNavigation(windowId: String? = nil, tabId: String? = nil) {
         if let entry = resolveWindow(windowId: windowId, tabId: tabId) {
             if let tabId, let uuid = UUID(uuidString: tabId), uuid != entry.tabStore.activeTabID {
-                entry.tabStore.tabs.first { $0.id == uuid }?.isStartPage = false
+                if let tab = entry.tabStore.tabs.first(where: { $0.id == uuid }) {
+                    tab.isStartPage = false
+                    tab.isRestoringFromDormancy = false
+                }
                 return
             } else {
+                entry.tabStore.activeTab?.isRestoringFromDormancy = false
                 entry.callbacks?.onWillLoad()
             }
         }

@@ -36,6 +36,10 @@ public final class KelpieBrowserSession: ObservableObject {
     public func start() {
         guard !started, !closed else { return }
         started = true
+        if KelpieStorage.standalone {
+            URLCache.shared.memoryCapacity = 4 * 1024 * 1024
+            URLCache.shared.diskCapacity = 16 * 1024 * 1024
+        }
         serverState.startHTTPServer(listen: localControlEnabled)
         NessieConnection.shared.start(context: serverState.handlerContext)
         if localControlEnabled { serverState.ensureMDNSAdvertising() }
@@ -58,13 +62,19 @@ public final class KelpieBrowserSession: ObservableObject {
             BookmarkStore.shared.refreshAccountBookmarks()
             NessieConnection.shared.setForeground(true)
             MobileCookieSync.shared.enterForeground()
+            Task { await OpenAIEndpointService.shared.refreshActiveNow() }
             if localControlEnabled { serverState.ensureMDNSAdvertising() }
         case .background:
             NetworkTrafficStore.shared.flush()
             NessieConnection.shared.setForeground(false)
             MobileCookieSync.shared.enterBackground()
             serverState.stopMDNS()
-            SessionStore.save(tabs: tabStore.tabs, activeID: tabStore.activeBrowserTabID)
+            tabStore.persistSessionNow()
+            Task {
+                await OpenAIEndpointService.shared.pausePolling()
+                await tabStore.handleAppBackgrounded()
+                await LocalInference.shared.unloadIfIdle()
+            }
         case .inactive:
             NessieConnection.shared.setForeground(false)
         @unknown default: break
@@ -76,6 +86,11 @@ public final class KelpieBrowserSession: ObservableObject {
         guard !closed else { return }
         closed = true
         KelpieBrowserProfile.release(runtimeID)
+        OpenAIEndpointMonitor.shared.stop()
+        Task {
+            await OpenAIEndpointService.shared.pausePolling()
+            await LocalInference.shared.unloadImmediately()
+        }
         NessieConnection.shared.detach(context: serverState.handlerContext)
         MobileCookieSync.shared.stop()
         serverState.stop()
@@ -83,6 +98,7 @@ public final class KelpieBrowserSession: ObservableObject {
         serverState.router.retire()
         NetworkTrafficStore.shared.flush()
         tabStore.closeAll()
+        serverState.handlerContext.tabStore = nil
         if externalDisplaysEnabled { ExternalDisplayManager.shared.detach() }
     }
 

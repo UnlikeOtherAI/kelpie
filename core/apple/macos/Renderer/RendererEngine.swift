@@ -40,6 +40,8 @@ protocol RendererEngine: AnyObject {
     // MARK: - View
     /// Returns the NSView to embed in SwiftUI via NSViewRepresentable.
     func makeView() -> NSView
+    /// True only when this renderer is actually visible to the person on screen.
+    var isSurfaceVisible: Bool { get }
 
     // MARK: - Renderer switch lifecycle
     /// Called on the outgoing renderer at the start of a switch, before any async work.

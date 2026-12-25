@@ -122,21 +122,14 @@ class ScreenshotHandler(
         val wv = ctx.webView ?: return null
         val normalizedFormat = if (format == "jpeg") "jpeg" else "png"
         val viewport = ctx.viewportMetrics()
-        val capture = drawFullContent(wv) ?: return null
-        val bitmap = capture.bitmap
-
-        val rendered =
+        val drawScale =
             if (resolution == ScreenshotResolution.VIEWPORT) {
-                val targetWidth = max((bitmap.width / max(viewport.devicePixelRatio, 1.0)).roundToInt(), 1)
-                val targetHeight = max((bitmap.height / max(viewport.devicePixelRatio, 1.0)).roundToInt(), 1)
-                if (targetWidth == bitmap.width && targetHeight == bitmap.height) {
-                    bitmap
-                } else {
-                    Bitmap.createScaledBitmap(bitmap, targetWidth, targetHeight, true)
-                }
+                (1.0 / max(viewport.devicePixelRatio, 1.0)).toFloat()
             } else {
-                bitmap
+                1f
             }
+        val capture = drawFullContent(wv, drawScale = drawScale, opaque = normalizedFormat == "jpeg") ?: return null
+        val rendered = capture.bitmap
 
         return try {
             val stream = ByteArrayOutputStream()
@@ -147,20 +140,19 @@ class ScreenshotHandler(
                     Bitmap.CompressFormat.PNG
                 }
             rendered.compress(compressFormat, quality, stream)
+            val width = rendered.width
+            val height = rendered.height
+            rendered.recycle()
             val baseMetadata =
                 viewport.metadata(
-                    imageWidth = rendered.width,
-                    imageHeight = rendered.height,
+                    imageWidth = width,
+                    imageHeight = height,
                     format = normalizedFormat,
                     resolution = resolution,
                 )
-            // The full-page image spans the whole document, so the shared
-            // viewport-based `imageScaleY` is meaningless. Rewrite it against the
-            // full captured CSS content height so a consumer can map full-page
-            // image pixels back to CSS coordinates.
             val imageScaleY =
                 if (capture.contentHeightCss > 0) {
-                    rendered.height.toDouble() / capture.contentHeightCss.toDouble()
+                    height.toDouble() / capture.contentHeightCss.toDouble()
                 } else {
                     1.0
                 }
@@ -173,24 +165,17 @@ class ScreenshotHandler(
                     )
             mapOf("image" to Base64.getEncoder().encodeToString(stream.toByteArray())) + fullPageMetadata
         } finally {
-            if (rendered !== bitmap) {
+            if (!rendered.isRecycled) {
                 rendered.recycle()
             }
-            bitmap.recycle()
         }
     }
 
-    /**
-     * Scrolls the WebView through the document one viewport at a time, drawing
-     * each tile into a single target bitmap sized to the full content height
-     * (capped at [MAX_FULL_PAGE_PX]). The original scroll position is restored.
-     *
-     * The bitmap allocation and per-tile draws are guarded against
-     * [OutOfMemoryError]: an oversized page that slips past the cap (or a device
-     * under heap pressure) frees any partial bitmap and resumes with `null`, so
-     * the handler returns a clean `SCREENSHOT_FAILED` instead of crashing the app.
-     */
-    private suspend fun drawFullContent(wv: WebView): FullContentCapture? =
+    private suspend fun drawFullContent(
+        wv: WebView,
+        drawScale: Float,
+        opaque: Boolean,
+    ): FullContentCapture? =
         suspendCoroutine { cont ->
             screenshotMainHandler.post {
                 var bmp: Bitmap? = null
@@ -202,19 +187,25 @@ class ScreenshotHandler(
                     val viewportHeight = max(wv.height, 1)
                     val contentHeightPx = (wv.contentHeight * density).roundToInt()
                     val desiredHeight = max(contentHeightPx, viewportHeight).coerceAtLeast(1)
-                    val cap = max(min(desiredHeight, heapBoundedCap(width)), viewportHeight)
-                    val fullHeight = min(desiredHeight, cap)
+                    val targetWidth = max((width * drawScale).roundToInt(), 1)
+                    val bytesPerPixel = if (opaque) 2L else 4L
+                    val maxTargetHeight = heapBoundedCap(targetWidth, bytesPerPixel)
+                    val maxSourceHeight = max((maxTargetHeight / drawScale).roundToInt(), viewportHeight)
+                    val fullHeight = min(desiredHeight, min(maxSourceHeight, MAX_FULL_PAGE_PX))
                     val truncated = fullHeight < desiredHeight
+                    val targetHeight = max((fullHeight * drawScale).roundToInt(), 1)
 
-                    bmp = Bitmap.createBitmap(width, fullHeight, Bitmap.Config.ARGB_8888)
+                    val config = if (opaque) Bitmap.Config.RGB_565 else Bitmap.Config.ARGB_8888
+                    bmp = Bitmap.createBitmap(targetWidth, targetHeight, config)
                     val canvas = Canvas(bmp)
+                    if (drawScale != 1f) {
+                        canvas.scale(drawScale, drawScale)
+                    }
                     stitchViewportTiles(wv, canvas, fullHeight, viewportHeight)
 
                     val contentHeightCss = max((fullHeight / density).roundToInt(), 1)
                     cont.resume(FullContentCapture(bmp, contentHeightCss, truncated))
                 } catch (_: Throwable) {
-                    // Catches OutOfMemoryError (an Error, not Exception) from the
-                    // bitmap allocation or any per-tile draw, plus any runtime fault.
                     bmp?.recycle()
                     cont.resume(null)
                 } finally {
@@ -223,14 +214,6 @@ class ScreenshotHandler(
             }
         }
 
-    /**
-     * Draws the document into [canvas] one viewport-tall band at a time, scrolling
-     * the WebView so each band paints its real (possibly off-screen) content.
-     *
-     * The final band is clamped to `maxScrollY` so it ends flush with the page
-     * edge (`maxScrollY + viewportHeight == fullHeight`); its overlap with the
-     * previous band repaints identical document content, so no clipping is needed.
-     */
     private fun stitchViewportTiles(
         wv: WebView,
         canvas: Canvas,
@@ -243,7 +226,6 @@ class ScreenshotHandler(
             val scrollY = min(top, maxScrollY)
             wv.scrollTo(wv.scrollX, scrollY)
             val save = canvas.save()
-            // Place this band so the WebView's painted viewport lands at `scrollY`.
             canvas.translate(0f, scrollY.toFloat())
             wv.draw(canvas)
             canvas.restoreToCount(save)
@@ -252,16 +234,13 @@ class ScreenshotHandler(
         }
     }
 
-    /**
-     * Upper bound on full-page height derived from available heap, so we never
-     * attempt a target allocation that obviously will not fit. Reserves the
-     * bitmap to at most a quarter of max heap (leaving room for the encode buffer
-     * and a viewport draw), never exceeding [MAX_FULL_PAGE_PX].
-     */
-    private fun heapBoundedCap(width: Int): Int {
+    private fun heapBoundedCap(
+        width: Int,
+        bytesPerPixel: Long = 4L,
+    ): Int {
         val maxHeapBytes = Runtime.getRuntime().maxMemory()
         val budgetBytes = maxHeapBytes / 4
-        val bytesPerRow = max(width, 1).toLong() * 4L
+        val bytesPerRow = max(width, 1).toLong() * bytesPerPixel
         val heapCap = (budgetBytes / bytesPerRow).toInt().coerceAtLeast(1)
         return min(heapCap, MAX_FULL_PAGE_PX)
     }

@@ -7,14 +7,15 @@ struct NetworkInspectorView: View {
     @State private var filter = NetworkRequestFilter()
 
     var body: some View {
+        let filtered = filteredEntries
         NavigationStack {
             VStack(spacing: 0) {
-                filterBar
+                filterBar(filtered: filtered)
                 Divider()
-                if filteredEntries.isEmpty {
+                if filtered.isEmpty {
                     NetworkRequestEmptyState(hasRequests: !store.entries.isEmpty)
                 } else {
-                    List(filteredEntries, id: \.element.id) { item in
+                    List(filtered, id: \.element.id) { item in
                         NavigationLink {
                             NetworkRequestDetailView(entry: item.element)
                                 .navigationTitle(NetworkRequestFormat.name(item.element.url))
@@ -54,13 +55,13 @@ struct NetworkInspectorView: View {
         store.entries.enumerated().filter { filter.matches($0.element) }
     }
 
-    private var filterBar: some View {
+    private func filterBar(filtered: [EnumeratedSequence<[NetworkTrafficStore.TrafficEntry]>.Element]) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             ScrollView(.horizontal, showsIndicators: false) {
                 NetworkRequestFilterMenus(filter: $filter)
                     .padding(.horizontal, 16)
             }
-            Text(NetworkRequestFilter.summary(shown: filteredEntries.map(\.element), total: store.entries.count))
+            Text(NetworkRequestFilter.summary(shown: filtered.map(\.element), total: store.entries.count))
                 .font(.caption)
                 .foregroundColor(.secondary)
                 .padding(.horizontal, 20)

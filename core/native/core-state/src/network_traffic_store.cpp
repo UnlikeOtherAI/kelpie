@@ -121,6 +121,26 @@ bool NetworkTrafficStore::Select(std::size_t index) {
   return true;
 }
 
+void NetworkTrafficStore::ClearSelection() {
+  std::lock_guard<std::mutex> lock(mutex_);
+  selected_index_.reset();
+}
+
+void NetworkTrafficStore::TrimOldBodies(std::size_t keep_recent) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  if (entries_.size() <= keep_recent) {
+    return;
+  }
+  const std::size_t limit = entries_.size() - keep_recent;
+  for (std::size_t i = 0; i < limit; ++i) {
+    if (selected_index_.has_value() && *selected_index_ == i) {
+      continue;
+    }
+    std::string().swap(entries_[i].request_body);
+    std::string().swap(entries_[i].response_body);
+  }
+}
+
 std::optional<TrafficEntry> NetworkTrafficStore::GetSelected() const {
   std::lock_guard<std::mutex> lock(mutex_);
   if (!selected_index_.has_value() || *selected_index_ >= entries_.size()) {

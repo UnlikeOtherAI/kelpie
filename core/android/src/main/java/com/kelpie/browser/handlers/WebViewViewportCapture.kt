@@ -92,7 +92,7 @@ private fun drawHardwareViewport(webView: WebView): Bitmap? {
             node.endRecording()
         }
 
-        return ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2, HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE).use { reader ->
+        return ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 1, HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE).use { reader ->
             val renderer = HardwareRenderer()
             try {
                 renderer.setSurface(reader.surface)

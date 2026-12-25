@@ -71,6 +71,14 @@ final class MobilePartitionRegistry {
         return store
     }
 
+    /// Release cached `WKWebsiteDataStore` handles when no live tab uses that partition.
+    func releaseIfUnused(partition id: String?, remainingTabs: [BrowserTab]) {
+        guard let id, !deleting.contains(id) else { return }
+        if !remainingTabs.contains(where: { $0.partition == id && $0.hasLiveWebView }) {
+            stores.removeValue(forKey: id)
+        }
+    }
+
     /// A partition that already has a website store; never creates one.
     func existing(_ id: String) throws -> WKWebsiteDataStore {
         if let failure = PartitionValidator.validate(id) {
