@@ -89,6 +89,9 @@ struct RendererContainerView: NSViewRepresentable {
                 else { return event }
                 self?.hoverTracker.clear()
                 self?.chromeSampler.sampleAfterScroll()
+                // Ignore inertial momentum/rubber-band events so elastic bounce at page
+                // boundaries cannot snap the toolbar in and out.
+                guard event.momentumPhase.isEmpty else { return event }
                 self?.onChromeScroll(collapsed)
                 return event
             }
@@ -209,8 +212,12 @@ struct RendererContainerView: NSViewRepresentable {
                 )
             }
         }
-        activeView.frame = container.bounds
-        activeView.autoresizingMask = [.width, .height]
+        if activeView.frame != container.bounds {
+            activeView.frame = container.bounds
+        }
+        if activeView.autoresizingMask != [.width, .height] {
+            activeView.autoresizingMask = [.width, .height]
+        }
 
         // Add the view if it isn't already a subview.
         // Keep dormant CEF views in their original container. Tab retirement

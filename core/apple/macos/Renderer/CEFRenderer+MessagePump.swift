@@ -27,17 +27,17 @@ extension CEFRenderer {
 
     static func scheduleMessagePumpWork(delayMs: Int64) {
         guard cefInitialized else { return }
-        if isPumpingWork {
-            pendingPumpAfterWork = true
-            return
-        }
         // Cap delayed work to keep interactive Chromium tabs responsive while
         // letting idle periods (and zero-Chromium-tab sessions) stay quiet.
         let maxDelayMs: Int64 = liveRendererCount > 0 ? 50 : 1000
         let clampedMs = max(Int64(0), min(delayMs, maxDelayMs))
+        if isPumpingWork {
+            pendingPumpDelayMs = min(pendingPumpDelayMs ?? clampedMs, clampedMs)
+            return
+        }
         let delay = TimeInterval(clampedMs) / 1000.0
         let deadline = ProcessInfo.processInfo.systemUptime + delay
-        if messageLoopTimer != nil, deadline >= scheduledPumpDeadline - 0.002 {
+        if messageLoopTimer != nil, clampedMs > 0, deadline >= scheduledPumpDeadline - 0.002 {
             return
         }
         messageLoopTimer?.invalidate()
@@ -47,7 +47,7 @@ extension CEFRenderer {
                 Self.runMessagePumpWork()
             }
         }
-        timer.tolerance = clampedMs > 16 ? 0.005 : 0.0
+        timer.tolerance = clampedMs > 16 ? 0.004 : 0.0
         RunLoop.main.add(timer, forMode: .common)
         messageLoopTimer = timer
     }
@@ -58,16 +58,16 @@ extension CEFRenderer {
         scheduledPumpDeadline = .greatestFiniteMagnitude
         guard cefInitialized, !isPumpingWork else { return }
         isPumpingWork = true
-        pendingPumpAfterWork = false
+        pendingPumpDelayMs = nil
         autoreleasepool {
             CEFBridge.doMessageLoopWork()
         }
         isPumpingWork = false
-        if pendingPumpAfterWork {
-            pendingPumpAfterWork = false
-            Self.scheduleMessagePumpWork(delayMs: 0)
+        if let pendingDelay = pendingPumpDelayMs {
+            pendingPumpDelayMs = nil
+            Self.scheduleMessagePumpWork(delayMs: pendingDelay)
         } else if liveRendererCount > 0 {
-            Self.scheduleMessagePumpWork(delayMs: 33)
+            Self.scheduleMessagePumpWork(delayMs: 16)
         }
     }
 
