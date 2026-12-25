@@ -194,19 +194,40 @@ static void CaptureWithExpandedWindowIfNeeded(NSView *view,
         return;
     }
 
-    dispatch_async(dispatch_get_main_queue(), ^{
-        view.frame = NSMakeRect(view.frame.origin.x, view.frame.origin.y, size.width, size.height);
-        for (NSView *subview in view.subviews) {
-            subview.frame = view.bounds;
-            subview.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    void (^applyResize)(void) = ^{
+        // Keep `view.frame` owned by its host container (`superview.bounds`) so
+        // an earlier size can never overwrite a newer layout pass and leave the
+        // embedded Chromium surface shifted relative to mouse hit-testing.
+        NSRect targetFrame = view.superview != nil
+            ? view.superview.bounds
+            : NSMakeRect(view.frame.origin.x, view.frame.origin.y, size.width, size.height);
+        if (!NSIsEmptyRect(targetFrame) && !NSEqualRects(view.frame, targetFrame)) {
+            view.frame = targetFrame;
         }
-        [view layoutSubtreeIfNeeded];
+        NSRect targetBounds = view.bounds;
+        if (NSIsEmptyRect(targetBounds)) {
+            return;
+        }
+        for (NSView *subview in view.subviews) {
+            if (subview.autoresizingMask != (NSViewWidthSizable | NSViewHeightSizable)) {
+                subview.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+            }
+            if (!NSEqualRects(subview.frame, targetBounds)) {
+                subview.frame = targetBounds;
+            }
+            NSRect subBounds = subview.bounds;
+            for (NSView *grandchild in subview.subviews) {
+                if (grandchild.autoresizingMask != (NSViewWidthSizable | NSViewHeightSizable)) {
+                    grandchild.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+                }
+                if (!NSEqualRects(grandchild.frame, subBounds)) {
+                    grandchild.frame = subBounds;
+                }
+            }
+        }
 
         cef_browser_host_t *host = CEFBridgeCopyBrowserHost([self activeBrowser]);
         if (host != nullptr) {
-            if (host->notify_move_or_resize_started != nullptr) {
-                host->notify_move_or_resize_started(host);
-            }
             if (host->notify_screen_info_changed != nullptr) {
                 host->notify_screen_info_changed(host);
             }
@@ -215,7 +236,13 @@ static void CaptureWithExpandedWindowIfNeeded(NSView *view,
             }
             host->base.release(&host->base);
         }
-    });
+    };
+
+    if ([NSThread isMainThread]) {
+        applyResize();
+    } else {
+        dispatch_async(dispatch_get_main_queue(), applyResize);
+    }
 }
 
 @end

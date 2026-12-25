@@ -297,16 +297,20 @@ struct BrowserView: View {
         }
         .onChange(of: rendererState.activeEngine) { _, _ in
             hoveredLinkURL = ""
+            if chromeUnderlap == 0 { isChromeCollapsed = false }
             if let tab = tabStore.activeTab { connectNewTab(tab) }
         }
         .onChange(of: tabStore.activeTab?.engine) { _, _ in
             hoveredLinkURL = ""
+            if chromeUnderlap == 0 { isChromeCollapsed = false }
             if let tab = tabStore.activeTab { connectNewTab(tab) }
         }
         .onChange(of: viewportState.resolutionLabel) { _, _ in
+            if chromeUnderlap == 0 { isChromeCollapsed = false }
             notifyRendererViewportChangeIfNeeded()
         }
         .onChange(of: viewportState.showsViewportStageChrome) { _, _ in
+            if chromeUnderlap == 0 { isChromeCollapsed = false }
             notifyRendererViewportChangeIfNeeded()
         }
         .onExitCommand {

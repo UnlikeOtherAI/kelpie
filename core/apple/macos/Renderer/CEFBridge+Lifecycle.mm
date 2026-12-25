@@ -64,7 +64,7 @@ void ConfigureBrowserCommandLine(cef_app_t*, const cef_string_t* processType, ce
                           @"OptimizationHints,MediaRouter,DialMediaRouteProvider,InterestFeedContentSuggestions,"
                           @"AutofillServerCommunication,SafeBrowsingEnhancedProtection,ClientSideDetection,"
                           @"OptimizationTargetPrediction,PreloadMediaEngagementData,NetworkPrediction,"
-                          @"PaintHolding,Prerender2,HeavyAdMitigation";
+                          @"Prerender2,HeavyAdMitigation";
         cef_string_t features = CEFBridgeStringCreate(
             existing.length > 0 ? [NSString stringWithFormat:@"%@,%@", existing, extra] : extra);
         commandLine->append_switch_with_value(commandLine, &option, &features);
@@ -72,11 +72,10 @@ void ConfigureBrowserCommandLine(cef_app_t*, const cef_string_t* processType, ce
         CEFBridgeStringClear(&option);
 
         AppendSwitchWithValue(commandLine, @"renderer-process-limit", @"4");
-        AppendSwitchWithValue(commandLine, @"num-raster-threads", @"1");
+        AppendSwitchWithValue(commandLine, @"num-raster-threads", @"2");
         AppendSwitchWithValue(commandLine, @"disk-cache-size", @"33554432");
         AppendSwitchWithValue(commandLine, @"media-cache-size", @"16777216");
         AppendSwitchWithValue(commandLine, @"js-flags", @"--optimize-for-size");
-        AppendSwitch(commandLine, @"enable-low-end-device-mode");
         AppendSwitch(commandLine, @"disable-component-extensions-with-background-pages");
         AppendSwitch(commandLine, @"disable-background-networking");
         AppendSwitch(commandLine, @"disable-component-update");

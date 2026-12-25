@@ -40,16 +40,15 @@ class DesktopCefApp final : public CefApp, public CefBrowserProcessHandler {
           "OptimizationHints,MediaRouter,DialMediaRouteProvider,InterestFeedContentSuggestions,"
           "AutofillServerCommunication,SafeBrowsingEnhancedProtection,ClientSideDetection,"
           "OptimizationTargetPrediction,PreloadMediaEngagementData,NetworkPrediction,"
-          "PaintHolding,Prerender2,HeavyAdMitigation";
+          "Prerender2,HeavyAdMitigation";
       command_line->AppendSwitchWithValue(
           "disable-features",
           existing.empty() ? memory_features : existing + "," + memory_features);
       command_line->AppendSwitchWithValue("renderer-process-limit", "4");
-      command_line->AppendSwitchWithValue("num-raster-threads", "1");
+      command_line->AppendSwitchWithValue("num-raster-threads", "2");
       command_line->AppendSwitchWithValue("disk-cache-size", "33554432");
       command_line->AppendSwitchWithValue("media-cache-size", "16777216");
       command_line->AppendSwitchWithValue("js-flags", "--optimize-for-size");
-      command_line->AppendSwitch("enable-low-end-device-mode");
       command_line->AppendSwitch("disable-component-extensions-with-background-pages");
       command_line->AppendSwitch("disable-background-networking");
       command_line->AppendSwitch("disable-component-update");
