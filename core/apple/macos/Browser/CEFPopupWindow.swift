@@ -29,7 +29,7 @@ final class CEFPopupWindow: NSObject, NSWindowDelegate, BrowserPopupWindow {
         let height = min(max(requestedHeight, 360), available.height - 36)
         let contentRect = NSRect(x: 0, y: 0, width: width, height: height)
 
-        let containerView = CEFRenderer.CEFHostView(frame: contentRect)
+        let containerView = CEFHostView(frame: contentRect)
         let spec = TabSpec(
             engine: .chromium,
             partition: opener.partition,

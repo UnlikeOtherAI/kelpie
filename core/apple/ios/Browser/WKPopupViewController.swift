@@ -6,7 +6,7 @@ import WebKit
 @MainActor
 final class WKPopupViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, UIAdaptivePresentationControllerDelegate {
     let webView: WKWebView
-    let tab: BrowserTab?
+    let browserTab: BrowserTab?
     private weak var opener: WKWebView?
     private weak var tabStore: TabStore?
     private weak var handlerContext: HandlerContext?
@@ -102,7 +102,7 @@ final class WKPopupViewController: UIViewController, WKNavigationDelegate, WKUID
         openTab: @escaping (WKWebViewConfiguration) -> WKWebView?
     ) {
         self.opener = opener
-        self.tab = tab
+        self.browserTab = tab
         self.tabStore = tabStore
         self.handlerContext = handlerContext
         self.partition = partition
@@ -155,12 +155,12 @@ final class WKPopupViewController: UIViewController, WKNavigationDelegate, WKUID
         guard !didFinalizeDismissal else { return }
         didFinalizeDismissal = true
         teardownWebView()
-        if let tab {
-            tabStore?.unregisterPopup(id: tab.id)
-            tabStore?.closePopups(openedBy: tab.id, skippingUIDismissUnder: ancestor)
+        if let browserTab {
+            tabStore?.unregisterPopup(id: browserTab.id)
+            tabStore?.closePopups(openedBy: browserTab.id, skippingUIDismissUnder: ancestor)
             handlerContext?.dialogState.dismissPending(for: webView)
-            tab.invalidate()
-            NotificationCenter.default.post(name: .kelpieBrowserDocumentChanged, object: tab.id.uuidString)
+            browserTab.invalidate()
+            NotificationCenter.default.post(name: .kelpieBrowserDocumentChanged, object: browserTab.id.uuidString)
         } else {
             handlerContext?.dialogState.dismissPending(for: webView)
             NotificationCenter.default.post(name: .kelpieBrowserDocumentChanged, object: nil)
@@ -180,18 +180,18 @@ final class WKPopupViewController: UIViewController, WKNavigationDelegate, WKUID
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         ConnectDocument.navigated(webView, navigation: navigation)
-        tab?.certificateWarning = nil
+        browserTab?.certificateWarning = nil
         let diagnostics = BrowserDiagnostics.forTarget(webView)
         diagnostics.navigationError = nil
         diagnostics.documentResponse = nil
         documentNavigationStart = Date()
         capturedDocumentResponseURL = nil
-        NotificationCenter.default.post(name: .kelpieBrowserDocumentChanged, object: tab?.id.uuidString)
+        NotificationCenter.default.post(name: .kelpieBrowserDocumentChanged, object: browserTab?.id.uuidString)
     }
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         ExternalAppAllowance.of(webView).documentCommitted()
-        NotificationCenter.default.post(name: .kelpieBrowserDocumentChanged, object: tab?.id.uuidString)
+        NotificationCenter.default.post(name: .kelpieBrowserDocumentChanged, object: browserTab?.id.uuidString)
         guard let url = webView.url, let host = url.host, let scheme = url.scheme,
               scheme == "https" || scheme == "http" else { title = "Pop-up"; return }
         title = "\(scheme)://\(host)\(url.port.map { ":\($0)" } ?? "")"
@@ -228,12 +228,12 @@ final class WKPopupViewController: UIViewController, WKNavigationDelegate, WKUID
         decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
     ) {
         if navigationAction.targetFrame?.isMainFrame == true, let url = navigationAction.request.url {
-            tab?.pendingNavigationURL = url
+            browserTab?.pendingNavigationURL = url
         }
         let openerLeased = opener
             .flatMap { tabStore?.controllableTab(hosting: $0) }
             .map { tabStore?.hasActiveAgentLease($0) == true } ?? false
-        let keepHTTP = (tab.map { tabStore?.hasActiveAgentLease($0) == true } ?? false) || openerLeased
+        let keepHTTP = (browserTab.map { tabStore?.hasActiveAgentLease($0) == true } ?? false) || openerLeased
         ExternalAppPrompt.decide(
             navigationAction,
             in: webView,
@@ -243,11 +243,11 @@ final class WKPopupViewController: UIViewController, WKNavigationDelegate, WKUID
     }
 
     func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
-        DownloadStore.shared.track(download, tabId: tab?.id.uuidString, origin: .page)
+        DownloadStore.shared.track(download, tabId: browserTab?.id.uuidString, origin: .page)
     }
 
     func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
-        DownloadStore.shared.track(download, tabId: tab?.id.uuidString, origin: .page)
+        DownloadStore.shared.track(download, tabId: browserTab?.id.uuidString, origin: .page)
     }
 
     func webView(
@@ -258,16 +258,16 @@ final class WKPopupViewController: UIViewController, WKNavigationDelegate, WKUID
         switch CertificateTrustEvaluator.evaluate(
             challenge: challenge,
             partition: partition,
-            requestedURL: tab?.pendingNavigationURL ?? webView.url
+            requestedURL: browserTab?.pendingNavigationURL ?? webView.url
         ) {
         case .notServerTrust, .trusted:
             completionHandler(.performDefaultHandling, nil)
         case .allowedOverride(let credential):
             completionHandler(.useCredential, credential)
         case .untrusted(let warning):
-            if warning.matchesNavigation(pendingURL: tab?.pendingNavigationURL, currentURL: webView.url) {
-                tab?.certificateWarning = warning
-                tab?.isLoading = false
+            if warning.matchesNavigation(pendingURL: browserTab?.pendingNavigationURL, currentURL: webView.url) {
+                browserTab?.certificateWarning = warning
+                browserTab?.isLoading = false
                 BrowserDiagnostics.forTarget(webView).navigationError = nil
             }
             completionHandler(.cancelAuthenticationChallenge, nil)
@@ -289,7 +289,7 @@ final class WKPopupViewController: UIViewController, WKNavigationDelegate, WKUID
                 configuration: configuration,
                 tabStore: tabStore,
                 handlerContext: handlerContext,
-                openerTabID: tab?.id,
+                openerTabID: browserTab?.id,
                 partition: partition,
                 openTab: openTab
             )
@@ -355,7 +355,7 @@ final class WKPopupViewController: UIViewController, WKNavigationDelegate, WKUID
     // MARK: - Private Helpers
 
     private func recordNavigationError(_ error: Error, in webView: WKWebView) {
-        if tab?.certificateWarning != nil { return }
+        if browserTab?.certificateWarning != nil { return }
         let nsError = error as NSError
         if nsError.code == NSURLErrorCancelled { return }
         BrowserDiagnostics.forTarget(webView).navigationError = NavigationFailure.message(for: nsError)

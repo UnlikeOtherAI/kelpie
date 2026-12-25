@@ -378,23 +378,13 @@ void DesktopEngine::SetWindowHidden(bool hidden) {
     if (impl->window_hidden == hidden) return BrowserControlResult::Success();
     impl->window_hidden = hidden;
     if (impl->browser && impl->browser->GetHost()) {
-      if (tab->is_popup) {
-      engine_control::ActivatePopupWindow(tab->browser);
-      impl->MarkAgentActivity(*tab);
-      return BrowserControlResult::Success(impl->Snapshot(*tab));
-    }
-    const auto now = std::chrono::steady_clock::now();
+      const auto now = std::chrono::steady_clock::now();
       const auto* active = impl->ActiveTab();
       const bool keep_active = active != nullptr && impl->HasActiveAgentLease(*active, now);
       impl->browser->GetHost()->WasHidden(hidden && !keep_active);
     }
     if (hidden && impl->unknown_operations->load() == 0) {
-      if (tab->is_popup) {
-      engine_control::ActivatePopupWindow(tab->browser);
-      impl->MarkAgentActivity(*tab);
-      return BrowserControlResult::Success(impl->Snapshot(*tab));
-    }
-    const auto now = std::chrono::steady_clock::now();
+      const auto now = std::chrono::steady_clock::now();
       for (auto& tab : impl->tabs) {
         if (!tab.browser || tab.closing || tab.discarding || tab.is_popup || tab.loading ||
             tab.inspector.active || tab.certificate_warning || impl->HasActiveAgentLease(tab, now)) {
