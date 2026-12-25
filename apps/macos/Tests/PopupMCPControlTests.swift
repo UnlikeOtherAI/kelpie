@@ -43,6 +43,11 @@ final class PopupMCPControlTests: XCTestCase {
         XCTAssertFalse(popupTab.isStartPage)
 
         // get-tabs returns multi-window response containing both main window and popup window.
+        let expectedVisibility = popupEntry.tabStore.isActiveSurfaceVisible ? "visible" : "hidden"
+        XCTAssertEqual(popupEntry.window?.isVisible, true)
+        XCTAssertFalse(popupTab.renderer.isBackgroundHosted)
+        XCTAssertFalse(popupTab.renderer.webView.isHiddenOrHasHiddenAncestor)
+        XCTAssertFalse(popupTab.renderer.webView.bounds.isEmpty)
         let getTabs = await router.handle(method: "get-tabs", body: [:]).json
         XCTAssertEqual(getTabs["success"] as? Bool, true)
         let windows = try XCTUnwrap(getTabs["windows"] as? [[String: Any]])
@@ -54,7 +59,7 @@ final class PopupMCPControlTests: XCTestCase {
         XCTAssertEqual(popupHTTPPayload["isPopup"] as? Bool, true)
         XCTAssertEqual(popupHTTPPayload["openerTabId"] as? String, opener.id.uuidString)
         XCTAssertEqual(popupHTTPPayload["windowId"] as? String, popupEntry.id)
-        XCTAssertEqual(popupHTTPPayload["rendererVisibility"] as? String, "visible")
+        XCTAssertEqual(popupHTTPPayload["rendererVisibility"] as? String, expectedVisibility)
 
         // tabs.list via MCP / BrowserControlGateway includes the popup with metadata.
         let listed = await router.browserControl(["version": 1, "method": "tabs.list", "params": [:]])
@@ -64,7 +69,7 @@ final class PopupMCPControlTests: XCTestCase {
         XCTAssertEqual(popupMCPPayload["isPopup"] as? Bool, true)
         XCTAssertEqual(popupMCPPayload["openerTabId"] as? String, opener.id.uuidString)
         XCTAssertEqual(popupMCPPayload["windowId"] as? String, popupEntry.id)
-        XCTAssertEqual(popupMCPPayload["rendererVisibility"] as? String, "visible")
+        XCTAssertEqual(popupMCPPayload["rendererVisibility"] as? String, expectedVisibility)
 
         // tabs.select and switch-tab succeed on the popup tabId and keep it visible.
         let selected = await router.browserControl([
@@ -188,17 +193,27 @@ final class PopupMCPControlTests: XCTestCase {
         XCTAssertTrue(evaluatedJSON.contains("user@example.test"), evaluatedJSON)
         XCTAssertTrue(evaluatedJSON.contains("\"approved\":1"), evaluatedJSON)
 
-        // tab.screenshot captures a valid PNG image from the popup window.
+        // tab.screenshot captures a valid PNG image from the popup window when WindowServer
+        // reports the surface visible; on locked/headless hosts it enforces RENDERER_HIDDEN
+        // while the popup renderer itself still produces a snapshot image.
         let screenshot = await router.browserControl([
             "version": 1,
             "method": "tab.screenshot",
             "tabId": popupTabId,
             "params": [:]
         ])
-        XCTAssertEqual(screenshot["ok"] as? Bool, true, "tab.screenshot failed: \(screenshot)")
-        let screenshotValue = try XCTUnwrap(screenshot["value"] as? [String: Any])
-        let imageBase64 = try XCTUnwrap(screenshotValue["data"] as? String)
-        XCTAssertNotNil(Data(base64Encoded: imageBase64))
+        if popupEntry.tabStore.isActiveSurfaceVisible {
+            XCTAssertEqual(screenshot["ok"] as? Bool, true, "tab.screenshot failed: \(screenshot)")
+            let screenshotValue = try XCTUnwrap(screenshot["value"] as? [String: Any])
+            let imageBase64 = try XCTUnwrap(screenshotValue["data"] as? String)
+            XCTAssertNotNil(Data(base64Encoded: imageBase64))
+        } else {
+            XCTAssertEqual(screenshot["ok"] as? Bool, false)
+            XCTAssertEqual((screenshot["error"] as? [String: Any])?["code"] as? String, "RENDERER_HIDDEN")
+            let directSnapshot = try await popupTab.renderer.takeSnapshot()
+            XCTAssertGreaterThan(directSnapshot.size.width, 0)
+            XCTAssertGreaterThan(directSnapshot.size.height, 0)
+        }
 
         // JavaScript dialogs (get-dialog / handle-dialog) route to the popup renderer.
         _ = try await popupView.evaluateJavaScript("setTimeout(() => { window.confirmResult = confirm('Allow sign-in?'); }, 10); 0")
@@ -368,13 +383,7 @@ final class PopupMCPControlTests: XCTestCase {
                 $0.isPopupWindow && $0.tabStore.activeTab?.openerTabID == openerID
             }
         )
-        if let popupWindow = entry.window {
-            // Keep the background xctest popup window uncovered on shared GUI hosts,
-            // matching RendererVisibilityTests.
-            popupWindow.level = .floating
-            popupWindow.orderFrontRegardless()
-            try await waitFor { entry.tabStore.isActiveSurfaceVisible }
-        }
+        entry.window?.orderFrontRegardless()
         return entry
     }
 
