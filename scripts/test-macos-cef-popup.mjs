@@ -2,7 +2,7 @@
 // Real macOS Chromium (CEF) pop-up end-to-end verification against KelpieEmbeddingHost.app.
 // Drives an isolated control port so any installed /Applications/Kelpie.app on 8420 is untouched.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
@@ -154,21 +154,8 @@ async function mcpCall(port, method, params = {}, tabId = undefined) {
   return JSON.parse(text);
 }
 
-function findHostPid(port) {
-  try {
-    const out = execFileSync('/bin/ps', ['-axww', '-o', 'pid=,command='], { encoding: 'utf8' });
-    const needle = port ? `--control-port ${port}` : path.basename(tempDir);
-    for (const line of out.split('\n')) {
-      if (!line.includes('KelpieEmbeddingHost') || !line.includes(needle)) continue;
-      const pid = Number(line.trim().split(/\s+/)[0]);
-      if (Number.isInteger(pid) && pid > 0) return pid;
-    }
-  } catch {}
-  try {
-    const m = fs.existsSync(logPath) && fs.readFileSync(logPath, 'utf8').match(/KelpieEmbeddingHost\[(\d+):/);
-    if (m) return Number(m[1]);
-  } catch {}
-  return null;
+function isPidAlive(pid) {
+  try { process.kill(pid, 0); return true; } catch { return false; }
 }
 
 async function waitFor(label, fn, timeoutMs = 15000, intervalMs = 150) {
@@ -261,7 +248,10 @@ async function evalInTab(port, tabId, expression) {
 async function main() {
   const controlPort = await freePort();
   const fixture = await startFixtureServer();
+  let hostProc = null;
   let hostPid = null;
+  let hostExit = null;
+  let hostLogs = '';
 
   const savedStateDir = path.join(
     os.homedir(), 'Library', 'Saved Application State', 'com.unlikeotherai.kelpie.embeddingverify.macos.savedState',
@@ -269,40 +259,42 @@ async function main() {
   fs.rmSync(savedStateDir, { recursive: true, force: true });
 
   try {
-    execFileSync('/usr/bin/open', [
-      '-n', '-g',
-      '--env', 'NSUnbufferedIO=YES',
-      '--stdout', logPath,
-      '--stderr', logPath,
-      appPath,
-      '--args',
+    hostProc = spawn(executable, [
       '--control-port', String(controlPort),
       '-ApplePersistenceIgnoreState', 'YES',
       '-NSQuitAlwaysKeepsWindows', 'NO',
       '-hideWelcomeCard', 'YES',
       '-sessionTabs', '',
       '-sessionTabURLs', '()',
-    ]);
+    ], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, NSUnbufferedIO: 'YES' } });
+    hostPid = hostProc.pid;
+    hostProc.stdout.on('data', (chunk) => { hostLogs += chunk.toString('utf8'); });
+    hostProc.stderr.on('data', (chunk) => { hostLogs += chunk.toString('utf8'); });
+    hostProc.on('exit', (code, signal) => { hostExit = { code, signal }; });
 
     await waitFor('KelpieEmbeddingHost /health', async () => {
+      if (hostExit) throw new Error(`Host exited early: ${JSON.stringify(hostExit)}`);
       const res = await fetch(`http://127.0.0.1:${controlPort}/health`);
       return res.ok;
     }, 30000);
-    hostPid = await waitFor('KelpieEmbeddingHost pid', () => findHostPid(controlPort), 5000);
 
-    // Initialize MCP session.
-    const initResp = await apiPost(
-      controlPort,
-      '/mcp',
-      {
-        jsonrpc: '2.0',
-        id: ++rpcId,
-        method: 'initialize',
-        params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'cef-popup-test', version: '1.0' } },
-      },
-      MCP_HEADERS,
-    );
-    assert.equal(initResp.status, 200);
+    // Initialize MCP session (retry briefly in case NWListener restarts after Bonjour refusal).
+    await waitFor('MCP initialize', async () => {
+      if (hostExit) throw new Error(`Host exited during MCP init: ${JSON.stringify(hostExit)}`);
+      const initResp = await apiPost(
+        controlPort,
+        '/mcp',
+        {
+          jsonrpc: '2.0',
+          id: ++rpcId,
+          method: 'initialize',
+          params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'cef-popup-test', version: '1.0' } },
+        },
+        MCP_HEADERS,
+      );
+      assert.equal(initResp.status, 200);
+      return true;
+    }, 15000);
     await apiPost(controlPort, '/mcp', { jsonrpc: '2.0', method: 'notifications/initialized' }, MCP_HEADERS);
 
     // Wait for initial browser window registration.
@@ -436,7 +428,8 @@ async function main() {
     console.log('[cef-popup] PASS: partitioned pop-up metadata, cookie isolation, and cascade close');
 
     // 8. Final check: process alive, zero popups registered, no leftover/empty popup windows.
-    assert.equal(findHostPid(controlPort), hostPid, 'Host process crashed during test');
+    assert.equal(hostExit, null, `Host process exited during test: ${JSON.stringify(hostExit)}`);
+    assert.equal(isPidAlive(hostPid), true, 'Host process crashed during test');
     const healthRes = await fetch(`http://127.0.0.1:${controlPort}/health`);
     assert.equal(healthRes.status, 200);
     const finalTabs = await listAllTabs(controlPort);
@@ -454,9 +447,8 @@ async function main() {
     if (windowCloseButtonError) throw windowCloseButtonError;
   } catch (err) {
     console.error('[cef-popup] FAILED:', err);
-    if (fs.existsSync(logPath)) {
-      console.error('--- Host logs ---\n' + (fs.readFileSync(logPath, 'utf8').slice(-4000) || '(empty)'));
-    }
+    console.error(`--- Host exit: ${JSON.stringify(hostExit)} (pid=${hostPid}, alive=${hostPid ? isPidAlive(hostPid) : false}) ---`);
+    console.error('--- Host logs ---\n' + (hostLogs.slice(-4000) || '(empty)'));
     await sleep(1000);
     const reportsDir = path.join(os.homedir(), 'Library', 'Logs', 'DiagnosticReports');
     try {
@@ -480,11 +472,10 @@ async function main() {
     process.exitCode = 1;
   } finally {
     fixture.server.close();
-    const pid = hostPid ?? findHostPid(controlPort);
-    if (pid) {
-      try { process.kill(pid, 'SIGTERM'); } catch {}
-      for (let i = 0; i < 15 && findHostPid(controlPort) === pid; i += 1) await sleep(200);
-      if (findHostPid(controlPort) === pid) { try { process.kill(pid, 'SIGKILL'); } catch {} }
+    if (hostPid && isPidAlive(hostPid)) {
+      try { process.kill(hostPid, 'SIGTERM'); } catch {}
+      for (let i = 0; i < 15 && isPidAlive(hostPid); i += 1) await sleep(200);
+      if (isPidAlive(hostPid)) { try { process.kill(hostPid, 'SIGKILL'); } catch {} }
     }
     fs.rmSync(savedStateDir, { recursive: true, force: true });
     fs.rmSync(tempDir, { recursive: true, force: true });
