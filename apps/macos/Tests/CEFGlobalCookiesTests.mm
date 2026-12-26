@@ -34,6 +34,8 @@ struct FakeManager {
     std::vector<StoredCookie> cookies;
     std::vector<std::string> setURLs;
     std::vector<size_t> setSizes;
+    std::vector<std::string> visitedURLs;
+    int flushes = 0;
     bool refuseVisits = false;
 
     FakeManager() {
@@ -43,6 +45,8 @@ struct FakeManager {
         api.base.has_one_ref = [](cef_base_ref_counted_t *base) -> int { return Self(base)->references == 1; };
         api.base.has_at_least_one_ref = [](cef_base_ref_counted_t *base) -> int { return Self(base)->references > 0; };
         api.visit_all_cookies = VisitAll;
+        api.visit_url_cookies = VisitURL;
+        api.flush_store = Flush;
         api.set_cookie = Set;
         api.delete_cookies = DeleteAll;
     }
@@ -84,6 +88,20 @@ struct FakeManager {
             }
             fake->cookies = kept;
             visitor->base.release(&visitor->base);
+        });
+        return 1;
+    }
+
+    static int VisitURL(cef_cookie_manager_t *self, const cef_string_t *url, int includeHttpOnly, cef_cookie_visitor_t *visitor) {
+        Self(self)->visitedURLs.push_back(Text(*url) + (includeHttpOnly ? "" : " without HttpOnly"));
+        return VisitAll(self, visitor);
+    }
+
+    static int Flush(cef_cookie_manager_t *self, cef_completion_callback_t *callback) {
+        Self(self)->flushes++;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            callback->on_complete(callback);
+            callback->base.release(&callback->base);
         });
         return 1;
     }
@@ -282,6 +300,26 @@ struct FakeManager {
     XCTAssertTrue(_manager->cookies.size() == 2);
 }
 
+- (void)testAnAddressVisitIncludesHttpOnlyCookies {
+    XCTestExpectation *done = [self expectationWithDescription:@"visit url"];
+    [CEFBridge visitCookiesForURL:@"https://example.test/a" partition:nil completion:^(BOOL complete, NSArray *) {
+        XCTAssertTrue(complete);
+        [done fulfill];
+    }];
+    [self waitForExpectations:@[done] timeout:5];
+    XCTAssertTrue(_manager->visitedURLs == std::vector<std::string>{"https://example.test/a"});
+}
+
+- (void)testFlushWaitsForTheEngine {
+    XCTestExpectation *done = [self expectationWithDescription:@"flush"];
+    [CEFBridge flushCookiesForPartition:nil completion:^(BOOL success) {
+        XCTAssertTrue(success);
+        [done fulfill];
+    }];
+    [self waitForExpectations:@[done] timeout:5];
+    XCTAssertEqual(_manager->flushes, 1);
+}
+
 - (void)testDeleteAllReportsTheCount {
     _manager->cookies.resize(3);
     XCTestExpectation *done = [self expectationWithDescription:@"delete all"];
@@ -291,6 +329,74 @@ struct FakeManager {
         [done fulfill];
     }];
     [self waitForExpectations:@[done] timeout:5];
+}
+
+// MARK: - Where the store lives
+
+- (NSString *)emptyFolder {
+    NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSUUID UUID].UUIDString];
+    [[NSFileManager defaultManager] createDirectoryAtPath:path withIntermediateDirectories:YES attributes:nil error:nil];
+    [self addTeardownBlock:^{ [[NSFileManager defaultManager] removeItemAtPath:path error:nil]; }];
+    return path;
+}
+
+- (void)testAProfileLeftInTheTemporaryFolderMovesOnce {
+    NSFileManager *files = [NSFileManager defaultManager];
+    NSString *folder = [self emptyFolder];
+    NSString *temporary = [folder stringByAppendingPathComponent:@"temporary"];
+    NSString *root = [folder stringByAppendingPathComponent:@"support/app/profile"];
+    NSString *marker = [root stringByAppendingPathComponent:@"Cookies"];
+    [files createDirectoryAtPath:temporary withIntermediateDirectories:YES attributes:nil error:nil];
+    [@"first" writeToFile:[temporary stringByAppendingPathComponent:@"Cookies"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
+    [files createSymbolicLinkAtPath:[temporary stringByAppendingPathComponent:@"SingletonLock"]
+                withDestinationPath:@"other-host.local-999999" error:nil];
+
+    CEFBridgeAdoptTemporaryProfile(temporary, root);
+    XCTAssertEqualObjects([NSString stringWithContentsOfFile:marker encoding:NSUTF8StringEncoding error:nil], @"first");
+    XCTAssertFalse([files fileExistsAtPath:temporary]);
+    XCTAssertNil([files destinationOfSymbolicLinkAtPath:[root stringByAppendingPathComponent:@"SingletonLock"] error:nil]);
+    NSNumber *mode = [files attributesOfItemAtPath:root error:nil][NSFilePosixPermissions];
+    XCTAssertEqual(mode.intValue & 0777, 0700);
+
+    [files createDirectoryAtPath:temporary withIntermediateDirectories:YES attributes:nil error:nil];
+    CEFBridgeAdoptTemporaryProfile(temporary, root);
+    XCTAssertTrue([files fileExistsAtPath:marker], @"A profile already in place is never replaced");
+}
+
+- (void)testALiveTemporaryProfileIsNotMovedOutFromUnderARunningApp {
+    NSFileManager *files = [NSFileManager defaultManager];
+    NSString *folder = [self emptyFolder];
+    NSString *temporary = [folder stringByAppendingPathComponent:@"temporary"];
+    NSString *root = [folder stringByAppendingPathComponent:@"support/app/profile"];
+    [files createDirectoryAtPath:temporary withIntermediateDirectories:YES attributes:nil error:nil];
+    NSString *own = [NSString stringWithFormat:@"this-host.local-%d", getpid()];
+    [files createSymbolicLinkAtPath:[temporary stringByAppendingPathComponent:@"SingletonLock"]
+                withDestinationPath:own error:nil];
+
+    CEFBridgeAdoptTemporaryProfile(temporary, root);
+    XCTAssertTrue([files fileExistsAtPath:temporary]);
+    XCTAssertFalse([files fileExistsAtPath:root]);
+}
+
+- (void)testCacheRootLivesUnderHomeAndNeverInTemporaryDirectory {
+    NSString *root = CEFBridgeCacheRootPath();
+    XCTAssertNotNil(root);
+    XCTAssertTrue([root hasPrefix:NSHomeDirectory()], @"Expected %@ under home %@", root, NSHomeDirectory());
+    XCTAssertFalse([root hasPrefix:NSTemporaryDirectory()], @"Must not live in temp %@", NSTemporaryDirectory());
+}
+
+- (void)testOnlyAnEndedRunsProfileLockIsCleared {
+    NSFileManager *files = [NSFileManager defaultManager];
+    NSString *root = [self emptyFolder];
+    NSString *lock = [root stringByAppendingPathComponent:@"SingletonLock"];
+    [files createSymbolicLinkAtPath:lock withDestinationPath:@"other-host.local-999999" error:nil];
+    CEFBridgeRemoveAbandonedProfileLock(root);
+    XCTAssertNil([files destinationOfSymbolicLinkAtPath:lock error:nil]);
+
+    NSString *own = [NSString stringWithFormat:@"this-host.local-%d", getpid()];
+    [files createSymbolicLinkAtPath:lock withDestinationPath:own error:nil];
+    CEFBridgeRemoveAbandonedProfileLock(root);
+    XCTAssertEqualObjects([files destinationOfSymbolicLinkAtPath:lock error:nil], own);
 }
 
 @end

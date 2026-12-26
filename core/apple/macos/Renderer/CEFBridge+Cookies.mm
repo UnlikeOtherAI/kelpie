@@ -243,6 +243,12 @@ void DeleteCookiesComplete(cef_delete_cookies_callback_t *self, int deleted) {
     [operation settle];
 }
 
+void FlushComplete(cef_completion_callback_t *self) {
+    CEFCookieOperation *operation = OperationOf(self);
+    operation.succeeded = YES;
+    [operation settle];
+}
+
 cef_cookie_manager_t *sTestingManager = nullptr;
 
 /// A new reference to the global manager or a partition's manager, or nullptr if unavailable.
@@ -258,11 +264,12 @@ BOOL VisitWasComplete(CEFCookieOperation *operation) {
     return operation.visited == operation.expectedTotal;
 }
 
-/// Runs a full visit; `operation.deleteKeys` turns it into an exact delete.
-void StartVisit(CEFCookieOperation *operation, NSString *_Nullable partition) {
+/// Visits every cookie, or with `address` those sent to that URL; `operation.deleteKeys`
+/// turns a visit into an exact delete.
+void StartVisit(CEFCookieOperation *operation, NSString *_Nullable partition, NSString *_Nullable address = nil) {
     operation.verdict = ^BOOL(CEFCookieOperation *op) { return VisitWasComplete(op); };
     cef_cookie_manager_t *manager = CopyCookieManager(partition);
-    if (manager == nullptr || manager->visit_all_cookies == nullptr) {
+    if (manager == nullptr || (address == nil ? manager->visit_all_cookies == nullptr : manager->visit_url_cookies == nullptr)) {
         if (manager != nullptr) { manager->base.release(&manager->base); }
         [operation settle];
         return;
@@ -270,7 +277,13 @@ void StartVisit(CEFCookieOperation *operation, NSString *_Nullable partition) {
     [operation scheduleTimeout];
     CookieHandle<cef_cookie_visitor_t> *visitor = MakeHandle<cef_cookie_visitor_t>(operation);
     visitor->api.visit = VisitCookie;
-    operation.accepted = manager->visit_all_cookies(manager, &visitor->api) != 0;
+    if (address == nil) {
+        operation.accepted = manager->visit_all_cookies(manager, &visitor->api) != 0;
+    } else {
+        cef_string_t url = CEFBridgeStringCreate(address);
+        operation.accepted = manager->visit_url_cookies(manager, &url, 1, &visitor->api) != 0;
+        CEFBridgeStringClear(&url);
+    }
     manager->base.release(&manager->base);
 }
 
@@ -339,6 +352,34 @@ void CEFBridgeUseCookieManagerForTesting(cef_cookie_manager_t *manager) {
     void (^reply)(BOOL, NSArray<NSDictionary<NSString *, id> *> *) = [completion copy];
     operation.completion = ^(CEFCookieOperation *op, BOOL complete) { reply(complete, [op.cookies copy]); };
     StartVisit(operation, partition);
+}
+
++ (void)visitCookiesForURL:(NSString *)url
+                 partition:(nullable NSString *)partition
+                completion:(void (^)(BOOL complete, NSArray<NSDictionary<NSString *, id> *> *cookies))completion {
+    CEFCookieOperation *operation = [CEFCookieOperation new];
+    void (^reply)(BOOL, NSArray<NSDictionary<NSString *, id> *> *) = [completion copy];
+    operation.completion = ^(CEFCookieOperation *op, BOOL complete) { reply(complete, [op.cookies copy]); };
+    StartVisit(operation, partition, url);
+}
+
++ (void)flushCookiesForPartition:(nullable NSString *)partition
+                      completion:(void (^)(BOOL success))completion {
+    CEFCookieOperation *operation = [CEFCookieOperation new];
+    void (^reply)(BOOL) = [completion copy];
+    operation.completion = ^(CEFCookieOperation *, BOOL complete) { reply(complete); };
+    operation.verdict = ^BOOL(CEFCookieOperation *op) { return op.succeeded; };
+    cef_cookie_manager_t *manager = CopyCookieManager(partition);
+    if (manager == nullptr || manager->flush_store == nullptr) {
+        if (manager != nullptr) { manager->base.release(&manager->base); }
+        [operation settle];
+        return;
+    }
+    [operation scheduleTimeout];
+    CookieHandle<cef_completion_callback_t> *callback = MakeHandle<cef_completion_callback_t>(operation);
+    callback->api.on_complete = FlushComplete;
+    operation.accepted = manager->flush_store(manager, &callback->api) != 0;
+    manager->base.release(&manager->base);
 }
 
 + (void)visitGlobalCookiesWithCompletion:(void (^)(BOOL complete, NSArray<NSDictionary<NSString *, id> *> *cookies))completion {
