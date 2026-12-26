@@ -43,7 +43,8 @@ struct MobileCookieHandler {
         let partition = body["partition"] as? String
         if tabId != nil, partition != nil { throw Refusal("INVALID_PARAMS", "Use tabId or partition, not both") }
         if let tabId {
-            guard let tab = context.tabStore?.tabs.first(where: { $0.id.uuidString == tabId }) else {
+            guard let uuid = UUID(uuidString: tabId),
+                  let tab = context.tabStore?.controllableTab(id: uuid) else {
                 throw Refusal("TAB_NOT_FOUND", "No tab with id \(tabId)")
             }
             let pageURL = tab.liveWebView?.url?.absoluteString ?? (tab.currentURL.isEmpty ? "http://localhost/" : tab.currentURL)

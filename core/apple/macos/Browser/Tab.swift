@@ -18,6 +18,10 @@ struct TabSpec {
     /// A browsing context WebKit already created for a page's new window. Its
     /// configuration carries the opener's data store, so `dataStore` is unused.
     var pageRenderer: WKWebViewRenderer?
+    var isPopup = false
+    var openerTabID: UUID?
+    /// Start as a live page (`isStartPage == false`) even when `pageRenderer` is nil.
+    var startAsPage = false
 }
 
 @MainActor
@@ -63,6 +67,10 @@ final class Tab: ObservableObject, Identifiable {
     /// `false` when the partition's storage is in-memory only. Always `true`
     /// for an unpartitioned tab, which uses the persistent default store.
     let persistent: Bool
+    /// `true` when this tab hosts a website-opened pop-up window.
+    let isPopup: Bool
+    /// The tab that opened this pop-up window, if any.
+    let openerTabID: UUID?
 
     /// Free-form display label. Published because the tab bar shows it in place
     /// of the page title.
@@ -112,10 +120,13 @@ final class Tab: ObservableObject, Identifiable {
         self.name = spec.name
         self.partition = spec.partition
         self.persistent = spec.persistent
+        self.isPopup = spec.isPopup
+        self.openerTabID = spec.openerTabID
         self.webkitDataStore = spec.dataStore
         self.webkitRenderer = spec.pageRenderer
-        // WebKit is about to load the page's request into a supplied context.
-        self.isStartPage = spec.pageRenderer == nil
+        // WebKit is about to load the page's request into a supplied context, or
+        // the caller created a pop-up page directly (such as a Chromium pop-up).
+        self.isStartPage = !spec.startAsPage && spec.pageRenderer == nil
         if let existing = webkitRenderer {
             existing.downloadTabId = id.uuidString
             existing.partition = spec.partition

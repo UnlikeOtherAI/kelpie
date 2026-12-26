@@ -335,8 +335,9 @@ bool DesktopApp::Start(const Config& config) {
   impl_->engine.SetNetworkSink([this](const nlohmann::json& event) {
     AppendNetwork(impl_->network_store, event);
   });
-  impl_->engine.SetNavigationSink([this](const std::string& url, const std::string& title) {
+  impl_->engine.SetNavigationSink([this](const std::string& url, const std::string& title, bool is_popup) {
     impl_->mcp_server.NotifyDocumentChanged();
+    if (is_popup) return;
     impl_->history_store.Record(url, title);
     impl_->history_store.UpdateLatestTitle(url, title);
     impl_->start_page.NotifyNavigation();

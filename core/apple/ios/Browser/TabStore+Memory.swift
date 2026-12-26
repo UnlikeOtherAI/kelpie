@@ -116,7 +116,9 @@ extension TabStore {
         guard !tab.isLoading, tab.certificateWarning == nil else { return false }
         guard !NessieConnection.shared.isTabPinned(tab.id.uuidString) else { return false }
         if handlerContext?.dialogState.current?.owner == ObjectIdentifier(wv) { return false }
-        if WKPopupViewController.hasActivePopup(openedBy: wv) { return false }
+        if popups.contains(where: { $0.openerTabID == tab.id }) || WKPopupViewController.hasActivePopup(openedBy: wv) {
+            return false
+        }
         if DownloadStore.shared.hasActiveDownload(tabId: tab.id.uuidString) { return false }
         if wv.cameraCaptureState != .none || wv.microphoneCaptureState != .none { return false }
 
@@ -134,7 +136,7 @@ extension TabStore {
     func hibernateTabIfSafe(_ tab: BrowserTab) async -> Bool {
         guard await canHibernateTab(tab) else { return false }
         tab.discardWebView(preserveState: true)
-        MobilePartitionRegistry.shared.releaseIfUnused(partition: tab.partition, remainingTabs: tabs)
+        MobilePartitionRegistry.shared.releaseIfUnused(partition: tab.partition, remainingTabs: allControllableTabs)
         return true
     }
 }

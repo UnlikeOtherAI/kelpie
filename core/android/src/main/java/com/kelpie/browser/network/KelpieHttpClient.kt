@@ -25,6 +25,9 @@ object KelpieHttpClient {
             .build()
 
     fun evictIdleConnections() {
-        pool.evictAll()
+        // Closing pooled TLS sockets sends close_notify and triggers StrictMode on the main thread.
+        dispatcher.executorService.execute {
+            pool.evictAll()
+        }
     }
 }

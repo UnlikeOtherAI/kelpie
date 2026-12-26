@@ -114,11 +114,15 @@ const capabilitiesResponse: HelpField[] = [
  */
 const tabInfoFields: HelpField[] = [
   { name: "id", type: "string" },
+  { name: "windowId", type: "string", description: "Owning window identifier ('main', a desktop window UUID, or 'popup-<id>' for a pop-up)." },
   { name: "url", type: "string" },
   { name: "title", type: "string" },
   { name: "active", type: "boolean" },
   { name: "isLoading", type: "boolean" },
   { name: "engine", type: "string", description: "Rendering engine owning this tab on macOS ('webkit' or 'chromium')." },
+  { name: "rendererVisibility", type: "enum", description: "Native renderer visibility ('visible' or 'hidden') when reported.", values: ["visible", "hidden"] },
+  { name: "isPopup", type: "boolean", description: "True when the entry is an open website pop-up window (omitted for regular tabs)." },
+  { name: "openerTabId", type: "string", description: "Tab ID of the opener that created this pop-up, when known." },
   { name: "name", type: "string", description: "Display label supplied at creation. Omitted when unset." },
   { name: "partition", type: "string", description: "Storage container the tab is bound to. Omitted for the default container." },
   { name: "persistent", type: "boolean", description: "False when the partition's storage is in-memory only." },
@@ -301,7 +305,7 @@ export const commandMetadata: Record<string, CommandHelp> = {
   "handle-certificate-warning": { purpose: "Proceed past or cancel a TLS certificate warning", when: "Allowing a self-signed, expired, or hostname-mismatched HTTPS certificate for this session, or dismissing the warning", explanation: "With action='proceed', trusts the warned leaf certificate for that host and port in the current session, dismisses the warning UI, and reloads the blocked URL. With action='cancel', dismisses the warning without connecting.", errors: ["NO_CERTIFICATE_WARNING", "NAVIGATION_ERROR", "TIMEOUT"], related: ["get-certificate-warning", "navigate"] },
 
   // --- Tabs ---
-  "get-tabs": { purpose: "Get all open tabs", when: "Listing browser tabs or finding a specific one", explanation: "Returns all open tabs with their IDs, URLs, titles, and which is active.", related: ["new-tab", "switch-tab", "close-tab"], response: tabsResponse },
+  "get-tabs": { purpose: "Get all open tabs", when: "Listing browser tabs or finding a specific one", explanation: "Returns all open tabs and open website pop-up windows (marked with isPopup: true and openerTabId) with their IDs, URLs, titles, and which tab is active.", related: ["new-tab", "switch-tab", "close-tab"], response: tabsResponse },
   "new-tab": { purpose: "Open a new tab", when: "Opening a URL in a new tab, choosing a per-tab engine on macOS, or giving a tab its own isolated storage", explanation: "Opens a new browser tab in the background, optionally navigating to a URL. Returns both tabId and tab.id for the created tab; they are the same identifier. Optional engine ('webkit' or 'chromium') chooses the tab's renderer on macOS without switching the user's active tab. Optional name sets a display label (max 200 chars). Optional partition binds the tab to an isolated cookie/localStorage container: tabs sharing a partition string share storage, different strings are fully isolated, and omitting it uses the shared default container. New macOS partitions last until their last tab closes. Use --persistent to save a new partition or --ephemeral to request memory-only storage. Existing saved names reopen their store. Windows and Linux default to persistent. Mobile supports persistent partitions only. Partition strings are 1-128 characters from [A-Za-z0-9._-], must contain a letter or digit, and must not be \".\", \"..\", \"default\" (case-insensitive) or start with \"ephemeral-\". Partitions are supported on macOS (WebKit and Chromium), Windows, Linux, iOS 17+, and Android WebViews with MULTI_PROFILE.", errors: ["INVALID_PARAM", "ENGINE_UNAVAILABLE", "INVALID_PARTITION", "PARTITION_UNSUPPORTED", "PARTITION_DELETING"], related: ["get-tabs", "switch-tab", "get-partitions", "delete-partition"], response: newTabResponse },
   "switch-tab": { purpose: "Switch to a tab", when: "Changing focus to a different tab", explanation: "Changes the tab shown to the person. For background work, pass the tab ID to each page command.", errors: ["TAB_NOT_FOUND"], related: ["get-tabs"], response: successOnlyResponse },
   "close-tab": { purpose: "Close a tab", when: "Cleaning up tabs you no longer need", explanation: "Closes the tab with the given ID.", errors: ["TAB_NOT_FOUND"], related: ["get-tabs"], response: successOnlyResponse },

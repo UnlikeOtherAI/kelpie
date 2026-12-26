@@ -301,8 +301,8 @@ field in any tab-related request body.
   `windowId`, the server locates the window that owns that tab.
 - Unknown `windowId` values respond with `WINDOW_NOT_FOUND`.
 
-iOS and Android always report `windowId: "main"` because they only support a
-single browser window.
+iOS and Android report `windowId: "main"` for regular browser tabs and
+`windowId: "popup-<id>"` for open website pop-ups.
 
 ### `getTabs`
 List all open tabs.
@@ -324,7 +324,13 @@ Response (single window or `windowId` supplied):
 }
 
 `name`, `partition`, and `persistent` are present only on tabs created with
-those fields; they are omitted otherwise.
+those fields; they are omitted otherwise. Open website pop-up windows (such as
+OAuth sign-in dialogs) appear alongside regular tabs across all platforms with
+`isPopup: true`, `openerTabId` (when known), and a pop-up `windowId`
+(`"popup-<id>"`), while regular tabs omit `isPopup` and `openerTabId` and keep
+the main window's `active` / `activeTab` selection. Passing a pop-up's `tabId`
+to `switch-tab` focuses or brings that pop-up forward, and `close-tab` dismisses
+the pop-up without disturbing regular tabs.
 
 On macOS, each listed tab has a `rendererVisibility` of `visible` or `hidden`
 from the native renderer view and window. An unselected tab or a Start Page has

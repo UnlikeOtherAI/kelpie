@@ -88,7 +88,7 @@ BrowserControlResult DesktopEngine::DeletePartition(const std::string& id,
     outcome->tabs_closed = closed_count;
     std::size_t live_tabs = 0;
     for (const Impl::Tab& tab : impl->tabs) {
-      if (!tab.closing) ++live_tabs;
+      if (!tab.closing && !tab.is_popup) ++live_tabs;
     }
     if (live_tabs == 0) {
       // The window must never be left with no tab, the same rule close-tab
@@ -101,11 +101,14 @@ BrowserControlResult DesktopEngine::DeletePartition(const std::string& id,
     }
     CefRefPtr<CefBrowser> next_active;
     for (Impl::Tab& tab : impl->tabs) {
-      if (!tab.closing && tab.browser) { next_active = tab.browser; break; }
+      if (!tab.closing && !tab.is_popup && tab.browser) { next_active = tab.browser; break; }
     }
     if (!next_active) {
       for (Impl::Tab& tab : impl->tabs) {
-        if (!tab.closing && impl->MaterializeTabOnUi(tab, true).ok) { next_active = tab.browser; break; }
+        if (!tab.closing && !tab.is_popup && impl->MaterializeTabOnUi(tab, true).ok) {
+          next_active = tab.browser;
+          break;
+        }
       }
     }
     impl->browser = next_active;

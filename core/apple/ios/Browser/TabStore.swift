@@ -1,13 +1,22 @@
 import Foundation
 import Combine
+import UIKit
 import WebKit
 
 /// Manages the set of open browser tabs. Lazily materializes WKWebViews for
 /// restored and start-page tabs and coordinates background hibernation.
 @MainActor
 final class TabStore: ObservableObject {
+    struct PopupEntry {
+        let tab: BrowserTab
+        let openerTabID: UUID?
+        let windowId: String
+        weak var controller: WKPopupViewController?
+    }
+
     @Published private(set) var tabs: [BrowserTab] = []
     @Published var activeBrowserTabID: UUID?
+    private(set) var popups: [PopupEntry] = []
 
     var activeBrowserTab: BrowserTab? { tabs.first { $0.id == activeBrowserTabID } }
 
@@ -109,7 +118,7 @@ final class TabStore: ObservableObject {
             tabs = [replacement]
             activeBrowserTabID = replacement.id
             bind(replacement)
-            MobilePartitionRegistry.shared.releaseIfUnused(partition: previous.partition, remainingTabs: tabs)
+            MobilePartitionRegistry.shared.releaseIfUnused(partition: previous.partition, remainingTabs: allControllableTabs)
             schedulePersistSession()
             return
         }
@@ -117,7 +126,7 @@ final class TabStore: ObservableObject {
         let tab = tabs.remove(at: index)
         unbind(tab)
         tab.invalidate()
-        MobilePartitionRegistry.shared.releaseIfUnused(partition: tab.partition, remainingTabs: tabs)
+        MobilePartitionRegistry.shared.releaseIfUnused(partition: tab.partition, remainingTabs: allControllableTabs)
         if activeBrowserTabID == id {
             let next = tabs[min(index, tabs.count - 1)]
             activeBrowserTabID = next.id
@@ -181,6 +190,117 @@ final class TabStore: ObservableObject {
         closeBrowserTab(id: tab.id)
     }
 
+    // MARK: - Pop-ups
+
+    var allControllableTabs: [BrowserTab] {
+        tabs + popups.map(\.tab)
+    }
+
+    func controllableTab(id: UUID) -> BrowserTab? {
+        tabs.first { $0.id == id } ?? popups.first { $0.tab.id == id }?.tab
+    }
+
+    func controllableTab(hosting webView: WKWebView) -> BrowserTab? {
+        tabs.first { $0.liveWebView === webView } ?? popups.first { $0.tab.liveWebView === webView }?.tab
+    }
+
+    func popupEntry(id: UUID) -> PopupEntry? {
+        popups.first { $0.tab.id == id }
+    }
+
+    func createPopupTab(
+        configuration: WKWebViewConfiguration,
+        partition: String?,
+        handlerContext overrideContext: HandlerContext? = nil
+    ) -> BrowserTab {
+        installBridges(on: configuration, handlerContext: overrideContext)
+        let webView = WKWebView(frame: .zero, configuration: configuration)
+        webView.customUserAgent = BrowserUserAgent.activeOverride
+        return BrowserTab(webView: webView, isStartPage: false, recordsHistory: false, partition: partition, name: nil)
+    }
+
+    func registerPopup(tab: BrowserTab, openerTabID: UUID?, controller: WKPopupViewController) {
+        guard !popups.contains(where: { $0.tab.id == tab.id }) else { return }
+        popups.append(PopupEntry(
+            tab: tab,
+            openerTabID: openerTabID,
+            windowId: "popup-\(tab.id.uuidString)",
+            controller: controller
+        ))
+    }
+
+    func unregisterPopup(id: UUID) {
+        popups.removeAll { $0.tab.id == id }
+    }
+
+    @discardableResult
+    func closePopup(id: UUID) -> Bool {
+        closePopup(id: id, skippingUIDismissUnder: nil)
+    }
+
+    @discardableResult
+    func closePopup(id: UUID, skippingUIDismissUnder ancestor: UIViewController?) -> Bool {
+        guard let entry = popupEntry(id: id) else { return false }
+        if let controller = entry.controller {
+            controller.dismissFromStore(skippingUIDismissUnder: ancestor)
+        } else {
+            unregisterPopup(id: id)
+            closePopups(openedBy: id, skippingUIDismissUnder: ancestor)
+            handlerContext?.dialogState.dismissPending(for: entry.tab.liveWebView ?? entry.tab.webView)
+            entry.tab.invalidate()
+            NotificationCenter.default.post(name: .kelpieBrowserDocumentChanged, object: id.uuidString)
+        }
+        return true
+    }
+
+    func closePopups(openedBy openerID: UUID) {
+        closePopups(openedBy: openerID, skippingUIDismissUnder: nil)
+    }
+
+    func closePopups(openedBy openerID: UUID, skippingUIDismissUnder ancestor: UIViewController?) {
+        let childIDs = popups.filter { $0.openerTabID == openerID }.map(\.tab.id)
+        for childID in childIDs {
+            _ = closePopup(id: childID, skippingUIDismissUnder: ancestor)
+        }
+    }
+
+    @discardableResult
+    func selectPopup(id: UUID) -> Bool {
+        guard let entry = popupEntry(id: id) else { return false }
+        guard let controller = entry.controller else {
+            unregisterPopup(id: id)
+            return false
+        }
+        if controller.navigationController?.presentingViewController == nil,
+           controller.presentingViewController == nil,
+           let openerID = entry.openerTabID,
+           let opener = controllableTab(id: openerID),
+           let root = opener.liveWebView?.window?.rootViewController {
+            let presenter = WKPopupViewController.topPresenter(from: root)
+            if !presenter.isBeingDismissed, !presenter.isBeingPresented {
+                let navigation = controller.navigationController ?? UINavigationController(rootViewController: controller)
+                navigation.modalPresentationStyle = .pageSheet
+                navigation.presentationController?.delegate = controller
+                presenter.present(navigation, animated: true)
+            }
+        }
+        return true
+    }
+
+    func installBridges(on config: WKWebViewConfiguration, handlerContext overrideContext: HandlerContext? = nil) {
+        config.userContentController = WKUserContentController()
+        if let context = overrideContext ?? handlerContext {
+            let ucc = config.userContentController
+            let proxy = WeakScriptMessageHandler(context)
+            ucc.addUserScript(NetworkBridge.bridgeScript)
+            ucc.add(proxy, name: "kelpieNetwork")
+            ucc.addUserScript(WebSocketBridge.bridgeScript)
+            ucc.addUserScript(ConsoleHandler.bridgeScript)
+            ucc.add(proxy, name: "kelpieConsole")
+            ucc.add(proxy, name: "kelpie3DSnapshot")
+        }
+    }
+
     private func createBrowserTab(
         isStartPage: Bool = true,
         dataStore: WKWebsiteDataStore? = nil,
@@ -217,18 +337,7 @@ final class TabStore: ObservableObject {
     }
 
     private func buildConfiguredWebView(configuration config: WKWebViewConfiguration) -> WKWebView {
-        config.userContentController = WKUserContentController()
-        if let handlerContext {
-            let ucc = config.userContentController
-            let proxy = WeakScriptMessageHandler(handlerContext)
-            // Network bridge MUST be added before ConsoleHandler (which masks messageHandlers).
-            ucc.addUserScript(NetworkBridge.bridgeScript)
-            ucc.add(proxy, name: "kelpieNetwork")
-            ucc.addUserScript(WebSocketBridge.bridgeScript)
-            ucc.addUserScript(ConsoleHandler.bridgeScript)
-            ucc.add(proxy, name: "kelpieConsole")
-            ucc.add(proxy, name: "kelpie3DSnapshot")
-        }
+        installBridges(on: config)
 
         let viewport = activeBrowserTab?.liveWebView?.bounds ?? .zero
         let webView = WKWebView(frame: viewport, configuration: config)
@@ -274,6 +383,7 @@ final class TabStore: ObservableObject {
     }
 
     private func unbind(_ tab: BrowserTab) {
+        closePopups(openedBy: tab.id)
         if let wv = tab.liveWebView {
             handlerContext?.dialogState.dismissPending(for: wv)
             WKPopupViewController.dismiss(openedBy: wv)
@@ -292,6 +402,8 @@ final class TabStore: ObservableObject {
             unbind(tab)
             tab.invalidate()
         }
+        let remainingPopupIDs = popups.map(\.tab.id)
+        for popupID in remainingPopupIDs { _ = closePopup(id: popupID) }
         tabs = []
         activeBrowserTabID = nil
     }

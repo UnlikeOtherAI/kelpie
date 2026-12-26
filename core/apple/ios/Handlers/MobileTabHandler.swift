@@ -9,7 +9,7 @@ struct MobileTabHandler {
         router.register("switch-tab") { body in await switchTab(body) }
         router.register("close-tab") { body in await closeTab(body) }
         router.register("get-partitions") { _ in
-            successResponse(["partitions": await MobilePartitionRegistry.shared.listing(tabs: context.tabStore?.tabs ?? [])])
+            successResponse(["partitions": await MobilePartitionRegistry.shared.listing(tabs: context.tabStore?.allControllableTabs ?? [])])
         }
         router.register("delete-partition") { body in
             guard let id = body["id"] as? String else { return errorResponse(code: "MISSING_PARAM", message: "id required") }
@@ -36,6 +36,23 @@ struct MobileTabHandler {
     }
 
     @MainActor
+    private func popupTabInfo(_ entry: TabStore.PopupEntry) -> [String: Any] {
+        let tab = entry.tab
+        var result: [String: Any] = [
+            "id": tab.id.uuidString,
+            "windowId": entry.windowId,
+            "url": tab.webView.url?.absoluteString ?? tab.currentURL,
+            "title": tab.webView.title ?? tab.pageTitle,
+            "active": false,
+            "isLoading": tab.webView.isLoading,
+            "isPopup": true
+        ]
+        if let openerTabID = entry.openerTabID { result["openerTabId"] = openerTabID.uuidString }
+        if let partition = tab.partition { result["partition"] = partition; result["persistent"] = true }
+        return result
+    }
+
+    @MainActor
     private func getTabs() async -> [String: Any] {
         guard let tabStore = context.tabStore else {
             guard let webView = context.webView else { return errorResponse(code: "NO_WEBVIEW", message: "No WebView") }
@@ -49,7 +66,7 @@ struct MobileTabHandler {
             ]
             return successResponse(["windowId": "main", "tabs": [tab], "count": 1, "activeTab": "0"])
         }
-        let tabs = tabStore.tabs.map { tabInfo($0, tabStore: tabStore) }
+        let tabs = tabStore.tabs.map { tabInfo($0, tabStore: tabStore) } + tabStore.popups.map { popupTabInfo($0) }
         return successResponse([
             "windowId": "main",
             "tabs": tabs,
@@ -97,6 +114,12 @@ struct MobileTabHandler {
         guard let idString = parseTabID(body), let id = UUID(uuidString: idString) else {
             return errorResponse(code: "MISSING_PARAM", message: "tabId (UUID string) is required")
         }
+        if let entry = tabStore.popupEntry(id: id) {
+            guard tabStore.selectPopup(id: id) else {
+                return errorResponse(code: "SWITCH_FAILED", message: "Popup switch failed")
+            }
+            return successResponse(["tab": popupTabInfo(entry), "windowId": entry.windowId])
+        }
         guard tabStore.tabs.contains(where: { $0.id == id }) else {
             return errorResponse(code: "TAB_NOT_FOUND", message: "Tab \(idString) not found")
         }
@@ -114,6 +137,14 @@ struct MobileTabHandler {
         }
         guard let idString = parseTabID(body), let id = UUID(uuidString: idString) else {
             return errorResponse(code: "MISSING_PARAM", message: "tabId (UUID string) is required")
+        }
+        if let entry = tabStore.popupEntry(id: id) {
+            _ = tabStore.closePopup(id: id)
+            return successResponse([
+                "closed": idString,
+                "tabCount": tabStore.tabs.count,
+                "windowId": entry.windowId
+            ])
         }
         guard tabStore.tabs.contains(where: { $0.id == id }) else {
             return errorResponse(code: "TAB_NOT_FOUND", message: "Tab \(idString) not found")

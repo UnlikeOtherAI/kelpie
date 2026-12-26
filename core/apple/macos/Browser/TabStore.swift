@@ -32,7 +32,7 @@ final class TabStore: ObservableObject {
 
     // Keyed by tab ID so unbind() can cancel cleanly.
     private var tabSinks: [UUID: [AnyCancellable]] = [:]
-    var popups: [UUID: [UUID: WKPopupWindow]] = [:]
+    var popups: [UUID: [UUID: any BrowserPopupWindow]] = [:]
     private var sessionPersistence = true
     private var pendingPersistTask: Task<Void, Never>?
     var memoryMaintenanceTimer: Timer?
@@ -45,7 +45,7 @@ final class TabStore: ObservableObject {
     /// The browser store that receives tabs this store's pages open. A pop-up's
     /// isolated store hands them to its root browser window, so closing the
     /// pop-up does not close them.
-    private weak var tabHost: TabStore?
+    weak var tabHost: TabStore?
 
     init(engine: RendererState.Engine = .webkit) {
         self.engine = engine
@@ -295,33 +295,8 @@ final class TabStore: ObservableObject {
         return renderer.webView
     }
 
-    private func openChromiumTab(_ url: URL, from opener: Tab) {
-        guard !isClosed, opener.engine == .chromium else { return }
-        let spec = TabSpec(
-            selectOnCreate: opener === activeTab,
-            engine: .chromium,
-            partition: opener.partition,
-            persistent: opener.persistent
-        )
-        let tab = WindowRegistry.shared.entry(hosting: self)?.callbacks?.onNewTab(spec) ?? addTab(spec: spec)
-        tab.isStartPage = false
-        let target = renderer(for: tab)
-        tab.currentURL = url.absoluteString
-        target?.load(url: url)
-    }
-
-    private func openPopup(for opener: Tab, configuration: WKWebViewConfiguration, features: WKWindowFeatures) -> WKWebView {
-        let popup = WKPopupWindow(opener: opener, configuration: configuration, features: features, tabHost: tabHost ?? self)
-        let openerID = opener.id
-        let popupID = popup.id
-        popups[openerID, default: [:]][popupID] = popup
-        popup.onClose = { [weak self] in
-            self?.popups[openerID]?.removeValue(forKey: popupID)
-        }
-        popup.show()
-        return popup.webView
-    }
-
+    /// Start page screenshots come from the person's own session only, never
+    /// from an isolated renderer harness.
     private func capturePreviewIfSettled(_ tab: Tab) {
         guard sessionPersistence, tab.engine == .webkit else { return }
         SitePreviewCapturer.shared.tabChanged(tab) { [weak self, weak tab] in
@@ -341,11 +316,6 @@ final class TabStore: ObservableObject {
         closePopups(for: tab.id)
         tab.retireChromiumRenderer()
         tabSinks.removeValue(forKey: tab.id)
-    }
-
-    private func closePopups(for openerID: UUID) {
-        guard let children = popups.removeValue(forKey: openerID) else { return }
-        for popup in children.values { popup.close() }
     }
 
     func closeAll() {
@@ -426,6 +396,10 @@ final class TabStore: ObservableObject {
         chromium.onOpenTab = { [weak self, weak tab] url in
             guard let self, let tab else { return }
             self.openChromiumTab(url, from: tab)
+        }
+        chromium.onCreatePopup = { [weak self, weak tab] url, size in
+            guard let self, let tab else { return nil }
+            return self.openChromiumPopup(for: tab, targetURL: url, suggestedSize: size)
         }
         if restoreIfDormant, !tab.isStartPage, let url = URL(string: tab.currentURL), !tab.currentURL.isEmpty {
             tab.isRestoringFromDormancy = true

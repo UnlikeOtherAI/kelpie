@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <limits>
 #include <string>
 
 #if defined(_WIN32)
@@ -57,11 +58,28 @@ namespace kelpie {
 
 void DesktopCefClient::OnAfterCreated(CefRefPtr<CefBrowser> browser) {
   if (opener_ != 0) {
-    owner_->popups.push_back({browser, opener_});
     const auto opener = std::find_if(owner_->tabs.begin(), owner_->tabs.end(), [this](const auto& tab) {
       return !tab.closing && tab.browser && tab.browser->GetIdentifier() == opener_;
     });
-    if (opener == owner_->tabs.end()) browser->GetHost()->CloseBrowser(true);
+    if (opener == owner_->tabs.end() ||
+        owner_->next_tab_id == std::numeric_limits<std::uint64_t>::max()) {
+      if (browser && browser->GetHost()) browser->GetHost()->CloseBrowser(true);
+      return;
+    }
+    DesktopEngine::Impl::Tab tab;
+    tab.id = "tab-" + std::to_string(owner_->next_tab_id++);
+    tab.generation = 1;
+    tab.is_popup = true;
+    tab.opener_browser_id = opener_;
+    tab.opener_tab_id = opener->id;
+    tab.partition = opener->partition;
+    tab.browser = browser;
+    tab.devtools = owner_->NewDevToolsSession(browser, tab.id);
+    tab.url = browser->GetMainFrame() ? browser->GetMainFrame()->GetURL().ToString()
+                                      : std::string("about:blank");
+    tab.pending_navigation_url = tab.url;
+    owner_->tabs.push_back(std::move(tab));
+    owner_->RecountPartitions();
     return;
   }
   if (owner_->browser == nullptr) {
@@ -107,7 +125,7 @@ bool DesktopCefClient::OnBeforePopup(CefRefPtr<CefBrowser> opener,
   window_info.windowless_rendering_enabled = false;
   window_info.bounds.width = bounds.width > 0 ? bounds.width : 520;
   window_info.bounds.height = bounds.height > 0 ? bounds.height : 680;
-  client = new DesktopCefClient(owner_, opener_ != 0 ? opener_ : opener->GetIdentifier());
+  client = new DesktopCefClient(owner_, opener ? opener->GetIdentifier() : opener_);
   return false;
 }
 
@@ -134,20 +152,26 @@ bool DesktopCefClient::DoClose(CefRefPtr<CefBrowser> browser) {
 }
 
 void DesktopCefClient::OnBeforeClose(CefRefPtr<CefBrowser> browser) {
-  app_link_asked_.erase(browser->GetIdentifier());
-  if (opener_ != 0) {
-    std::erase_if(owner_->popups, [&browser](const auto& popup) { return popup.browser->IsSame(browser); });
-    return;
-  }
+  const int closing_id = browser->GetIdentifier();
+  app_link_asked_.erase(closing_id);
   std::vector<CefRefPtr<CefBrowser>> children;
-  for (const auto& popup : owner_->popups) {
-    if (popup.opener == browser->GetIdentifier()) children.push_back(popup.browser);
+  for (auto& candidate : owner_->tabs) {
+    if (candidate.is_popup && candidate.opener_browser_id == closing_id &&
+        !candidate.closing && candidate.browser) {
+      candidate.closing = true;
+      candidate.chat_session->Close();
+      children.push_back(candidate.browser);
+    }
   }
-  for (const auto& child : children) child->GetHost()->CloseBrowser(true);
+  for (const auto& child : children) {
+    if (child && child->GetHost()) child->GetHost()->CloseBrowser(true);
+  }
+  bool was_popup = opener_ != 0;
   bool was_discard = false;
   for (auto& tab : owner_->tabs) {
     if (tab.browser && tab.browser->IsSame(browser)) {
-      if (tab.discarding && !tab.closing && !owner_->shutting_down.load()) {
+      was_popup = tab.is_popup;
+      if (tab.discarding && !tab.closing && !tab.is_popup && !owner_->shutting_down.load()) {
         // Transition hibernated tab back to dormant state while retaining its
         // identity, URL, title, favicon, partition, and chat session.
         tab.browser = nullptr;
@@ -174,10 +198,12 @@ void DesktopCefClient::OnBeforeClose(CefRefPtr<CefBrowser> browser) {
   owner_->tabs.erase(std::remove_if(owner_->tabs.begin(), owner_->tabs.end(),
       [&browser](const DesktopEngine::Impl::Tab& tab) { return tab.browser && tab.browser->IsSame(browser); }),
       owner_->tabs.end());
+  owner_->RecountPartitions();
+  if (was_popup) return;
   if (owner_->browser && owner_->browser->IsSame(browser)) {
     owner_->browser = nullptr;
     for (auto& candidate : owner_->tabs) {
-      if (!candidate.closing && candidate.browser) {
+      if (!candidate.closing && !candidate.is_popup && candidate.browser) {
         owner_->browser = candidate.browser;
         owner_->SetTabVisible(owner_->browser, true);
         break;
@@ -185,7 +211,7 @@ void DesktopCefClient::OnBeforeClose(CefRefPtr<CefBrowser> browser) {
     }
     if (!owner_->browser) {
       for (auto& candidate : owner_->tabs) {
-        if (!candidate.closing && owner_->MaterializeTabOnUi(candidate, true).ok) {
+        if (!candidate.closing && !candidate.is_popup && owner_->MaterializeTabOnUi(candidate, true).ok) {
           owner_->browser = candidate.browser;
           break;
         }
@@ -227,11 +253,11 @@ void DesktopCefClient::OnLoadEnd(CefRefPtr<CefBrowser> browser,
     tab->url = loaded_url;
     tab->last_committed_url = loaded_url;
     tab->restoring_from_dormancy = false;
-    if (owner_->navigation_sink) owner_->navigation_sink(tab->url, tab->title);
+    if (owner_->navigation_sink) owner_->navigation_sink(tab->url, tab->title, tab->is_popup);
     // Partitioned tabs never contribute to cookie sync.
     if (!tab->partition) owner_->NotifyDefaultStoreLoad();
+    if (!tab->is_popup) owner_->UpdateActiveState();
   }
-  owner_->UpdateActiveState();
 }
 
 void DesktopCefClient::OnLoadStart(CefRefPtr<CefBrowser> browser,CefRefPtr<CefFrame> frame,
@@ -283,28 +309,27 @@ void DesktopCefClient::OnAddressChange(CefRefPtr<CefBrowser> browser,
     const auto handle = browser->GetHost()->GetWindowHandle();
     if (handle) SetWindowTextW(GetAncestor(handle, GA_ROOT), origin.c_str());
 #endif
-    return;
   }
   if (auto* tab = owner_->FindTab(browser)) {
     const std::string next = url.ToString();
     if (IsCertificateWarningUrl(next)) {
       if (tab->certificate_warning) tab->url = tab->certificate_warning->url;
-      owner_->UpdateActiveState();
+      if (!tab->is_popup) owner_->UpdateActiveState();
       return;
     }
     // A new document has no icon until OnFaviconURLChange fires. Keeping the old
     // one would leave the previous site's favicon on the pill; the registry
     // still holds it, keyed by that site's host. The comparison is with the
     // icon's own site: Navigate has already set `url` to the destination.
-    if (FaviconRegistry::HostForUrl(next) != tab->favicon_host) {
+    if (!tab->is_popup && FaviconRegistry::HostForUrl(next) != tab->favicon_host) {
       tab->favicon_url.clear();
       tab->favicon_png_base64.reset();
       tab->favicon_host.clear();
     }
     tab->url = next;
-    if (owner_->navigation_sink) owner_->navigation_sink(tab->url, tab->title);
+    if (owner_->navigation_sink) owner_->navigation_sink(tab->url, tab->title, tab->is_popup);
+    if (!tab->is_popup) owner_->UpdateActiveState();
   }
-  owner_->UpdateActiveState();
 }
 
 void DesktopCefClient::OnLoadingProgressChange(CefRefPtr<CefBrowser> browser, double progress) {
@@ -322,9 +347,9 @@ void DesktopCefClient::OnMediaAccessChange(CefRefPtr<CefBrowser> browser,
 void DesktopCefClient::OnTitleChange(CefRefPtr<CefBrowser> browser, const CefString& title) {
   if (auto* tab = owner_->FindTab(browser)) {
     tab->title = title.ToString();
-    if (owner_->navigation_sink) owner_->navigation_sink(tab->url, tab->title);
+    if (owner_->navigation_sink) owner_->navigation_sink(tab->url, tab->title, tab->is_popup);
+    if (!tab->is_popup) owner_->UpdateActiveState();
   }
-  owner_->UpdateActiveState();
 }
 
 bool DesktopCefClient::OnConsoleMessage(CefRefPtr<CefBrowser> browser,
@@ -449,42 +474,6 @@ bool DesktopCefClient::OnFileDialog(CefRefPtr<CefBrowser>,
     callback->Continue(std::vector<CefString>(paths.begin(), paths.end()));
   });
   return true;
-}
-
-void DesktopCefClient::GetViewRect(CefRefPtr<CefBrowser>, CefRect& rect) {
-  rect = CefRect(0, 0, owner_->viewport.width, owner_->viewport.height);
-}
-
-void DesktopCefClient::OnPopupShow(CefRefPtr<CefBrowser> browser, bool show) {
-  if (!show && owner_->browser && browser->IsSame(owner_->browser)) {
-    std::lock_guard<std::mutex> lock(owner_->mutex); owner_->popup = {};
-  }
-}
-void DesktopCefClient::OnPopupSize(CefRefPtr<CefBrowser> browser, const CefRect& rect) {
-  if (owner_->browser && browser->IsSame(owner_->browser)) {
-    std::lock_guard<std::mutex> lock(owner_->mutex); owner_->popup_rect = rect;
-  }
-}
-
-void DesktopCefClient::OnPaint(CefRefPtr<CefBrowser> browser,
-                               PaintElementType type,
-                               const RectList&,
-                               const void* buffer,
-                               int width,
-                               int height) {
-  const auto* tab = owner_->FindTab(browser);
-  if (!tab || tab->closing || !owner_->browser || !browser->IsSame(owner_->browser) ||
-      buffer == nullptr || width <= 0 || height <= 0 ||
-      (type == PET_VIEW && (width != owner_->viewport.width || height != owner_->viewport.height)) ||
-      width > 16384 || height > 16384) {
-    return;
-  }
-  const std::size_t size = static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4U;
-  std::lock_guard<std::mutex> lock(owner_->mutex);
-  auto& frame = type == PET_VIEW ? owner_->frame : owner_->popup;
-  frame = {tab->id, tab->generation, width, height,
-      std::vector<std::uint8_t>(static_cast<const std::uint8_t*>(buffer),
-                               static_cast<const std::uint8_t*>(buffer) + size)};
 }
 
 }  // namespace kelpie

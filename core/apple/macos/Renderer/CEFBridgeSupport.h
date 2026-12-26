@@ -86,6 +86,8 @@ void CEFBridgeInvalidateScreenshotCapture(cef_browser_t *browser);
 void CEFBridgeInvalidateCookieObserver(cef_browser_t *browser);
 
 @interface CEFBridge (SupportCallbacks)
+- (nullable NSView *)cefBridgeParentView;
+- (nullable cef_client_t *)cefBridgeCopyRetainedClientHandle;
 - (void)cefBridgeDidCreateBrowser:(cef_browser_t *)browser;
 - (void)cefBridgeWillCloseBrowser;
 - (void)cefBridgeUpdateLoadingStateWithIsLoading:(BOOL)isLoading

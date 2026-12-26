@@ -58,7 +58,7 @@ class HandlerContext(
 
     private fun markAgentActivityFor(view: WebView) {
         val store = tabStore ?: return
-        val tab = store.tabs.value.firstOrNull { it.liveWebView === view } ?: return
+        val tab = store.findControllableTabByWebView(view) ?: return
         tab.markAgentActivity()
         if (tab.id != store.activeTabId.value) {
             mainHandler.post {
@@ -74,7 +74,7 @@ class HandlerContext(
         view: WebView,
         guard: (() -> Boolean)?,
     ) {
-        val tab = tabStore?.tabs?.value?.firstOrNull { it.liveWebView === view } ?: return
+        val tab = tabStore?.findControllableTabByWebView(view) ?: return
         if (!tab.isRestoringFromDormancy) return
         val deadlineMs = SystemClock.elapsedRealtime() + 10_000L
         while (tab.isRestoringFromDormancy && SystemClock.elapsedRealtime() < deadlineMs) {
@@ -99,12 +99,7 @@ class HandlerContext(
     var aiManager: AiManager? = null
     val dialogState = DialogState()
 
-    internal fun diagnosticsFor(view: WebView): BrowserDiagnostics? =
-        tabStore
-            ?.tabs
-            ?.value
-            ?.firstOrNull { it.liveWebView === view }
-            ?.diagnostics
+    internal fun diagnosticsFor(view: WebView): BrowserDiagnostics? = tabStore?.findControllableTabByWebView(view)?.diagnostics
 
     private val _activePanel = MutableStateFlow<String?>(null)
     private val _isIn3DInspector = MutableStateFlow(false)

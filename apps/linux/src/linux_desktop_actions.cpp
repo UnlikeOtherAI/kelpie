@@ -39,6 +39,7 @@ bool OpenExternal(const std::string& url) {
 std::vector<TabSnapshot> LinuxApp::Tabs() const {
   std::vector<TabSnapshot> tabs;
   if(impl_->started) impl_->desktop.engine().GetTabs(&tabs,std::chrono::milliseconds(50));
+  std::erase_if(tabs, [](const TabSnapshot& tab) { return tab.is_popup; });
   return tabs;
 }
 void LinuxApp::NewTab(bool isolated, std::string url, std::function<void()> on_open) {

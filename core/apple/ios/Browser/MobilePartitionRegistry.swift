@@ -121,6 +121,8 @@ final class MobilePartitionRegistry {
         }
         deleting.insert(id)
         defer { deleting.remove(id) }
+        let popupIDs = tabStore.popups.filter { $0.tab.partition == id }.map(\.tab.id)
+        for popupID in popupIDs { _ = tabStore.closePopup(id: popupID) }
         let ids = tabStore.tabs.filter { $0.partition == id }.map(\.id)
         for tabID in ids { tabStore.closeBrowserTab(id: tabID) }
         stores.removeValue(forKey: id)

@@ -70,7 +70,7 @@ extension ServerState {
         // so its tasks don't interleave with CEF's main-thread RunLoop source.
         handlerContext.renderer?.willDeactivate()
 
-        let entries = WindowRegistry.shared.allEntriesIncludingDetached()
+        let entries = WindowRegistry.shared.allEntriesIncludingDetached().filter { !$0.isPopupWindow }
         for entry in entries {
             for tab in entry.tabStore.tabs where tab.engine != engine && tab.partition != nil {
                 guard await preparePartition(for: tab, to: engine) else { return }
@@ -94,7 +94,7 @@ extension ServerState {
             await handlerContext.cookieSync?.rendererDidSwitch()
             rendererState.activeEngine = engine
         }
-        if let tab = WindowRegistry.shared.defaultEntry()?.tabStore.activeTab, !tab.isStartPage,
+        if let tab = WindowRegistry.shared.defaultHostEntry()?.tabStore.activeTab, !tab.isStartPage,
            let target = handlerContext.renderer {
             await waitForRendererAttachment(target)
         }

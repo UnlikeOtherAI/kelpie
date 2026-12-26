@@ -34,7 +34,7 @@ bool DesktopCefClient::OnBeforeBrowse(CefRefPtr<CefBrowser> browser,
                                       bool) {
   const std::string url = request->GetURL().ToString();
   if (const auto action = ParseCertificateWarningActionUrl(url)) {
-    auto* tab = opener_ == 0 ? owner_->FindTab(browser) : nullptr;
+    auto* tab = owner_->FindTab(browser);
     if (tab && tab->certificate_warning && tab->id == action->tab_id &&
         tab->certificate_warning->nonce == action->nonce) {
       const auto owner = owner_->weak_from_this();
@@ -50,7 +50,7 @@ bool DesktopCefClient::OnBeforeBrowse(CefRefPtr<CefBrowser> browser,
     }
     return true;
   }
-  if (opener_ == 0 && frame && frame->IsMain() && !IsCertificateWarningUrl(url)) {
+  if (frame && frame->IsMain() && !IsCertificateWarningUrl(url)) {
     if (auto* tab = owner_->FindTab(browser)) {
       tab->pending_navigation_url = url;
     }
@@ -68,10 +68,9 @@ bool DesktopCefClient::OnBeforeBrowse(CefRefPtr<CefBrowser> browser,
   if (!from_page || IsDeniedAppLink(url) || !owner_->config.external_app_prompt) return true;
   const int id = browser->GetIdentifier();
   if (!user_gesture && !app_link_asked_.insert(id).second) return true;
-  if (opener_ == 0) {
-    const auto* tab = owner_->FindTab(browser);
-    if (!tab || tab->closing || !owner_->browser || !owner_->browser->IsSame(browser)) return true;
-  }
+  const auto* tab = owner_->FindTab(browser);
+  if (!tab || tab->closing) return true;
+  if (!tab->is_popup && (!owner_->browser || !owner_->browser->IsSame(browser))) return true;
   // A native dialog must not run inside Chromium's navigation callback.
   CefPostTask(TID_UI, new PromptTask([prompt = owner_->config.external_app_prompt, requester, url] {
     prompt(requester, url);
@@ -81,28 +80,38 @@ bool DesktopCefClient::OnBeforeBrowse(CefRefPtr<CefBrowser> browser,
 
 void DesktopCefClient::ReplayPopupAsTab(CefRefPtr<CefBrowser> opener, const std::string& url) {
   if (url.empty()) return;
-  // A native pop-up is not a tab, so its pages open tabs in the partition of
-  // the tab that opened it. A missing or closing source opens nothing rather
-  // than falling back to the default store.
-  const DesktopEngine::Impl::Tab* source = nullptr;
-  for (const auto& tab : owner_->tabs) {
-    if (!tab.browser) continue;
-    const bool match = opener_ != 0 ? tab.browser->GetIdentifier() == opener_ : tab.browser->IsSame(opener);
-    if (match) source = &tab;
-  }
+  // Pop-ups are tracked tabs that inherit their opener's partition. A missing
+  // or closing source opens nothing rather than falling back to the default store.
+  const DesktopEngine::Impl::Tab* source = owner_->FindTab(opener);
   if (source == nullptr || source->closing) return;
-  const auto source_browser = source->browser;
+  const auto partition = source->partition;
+  const DesktopEngine::Impl::Tab* root = source;
+  std::size_t depth = 0;
+  while (root != nullptr && root->is_popup && root->opener_browser_id != 0 &&
+         depth < owner_->tabs.size()) {
+    const int parent_id = root->opener_browser_id;
+    const DesktopEngine::Impl::Tab* parent = nullptr;
+    for (const auto& candidate : owner_->tabs) {
+      if (!candidate.closing && candidate.browser && candidate.browser->GetIdentifier() == parent_id) {
+        parent = &candidate;
+        break;
+      }
+    }
+    root = parent;
+    ++depth;
+  }
+  const CefRefPtr<CefBrowser> root_browser = root ? root->browser : nullptr;
   NewTabRequest request;
   request.url = url;
-  request.partition = source->partition;
-  if (source->partition) {
-    const auto* entry = owner_->partitions.Find(*source->partition);
+  request.partition = partition;
+  if (partition) {
+    const auto* entry = owner_->partitions.Find(*partition);
     if (entry == nullptr || entry->deleting) return;
     request.persistent = entry->persistent;
   }
   TabSnapshot created;
   if (!owner_->CreateTabOnUi(request, &created).ok) return;
-  if (!owner_->browser || !owner_->browser->IsSame(source_browser)) return;
+  if (!root_browser || !owner_->browser || !owner_->browser->IsSame(root_browser)) return;
   auto* tab = owner_->FindTab(TabLease{created.id, created.generation});
   if (tab == nullptr) return;
   owner_->SetTabVisible(owner_->browser, false);

@@ -95,7 +95,8 @@ void SitePreviewCapture::PruneIfHistoryCleared() {
 void SitePreviewCapture::CaptureActiveTab() {
   std::vector<TabSnapshot> tabs;
   if (!browser_.GetTabs(&tabs, std::chrono::seconds(1)).ok) return;
-  const auto active = std::find_if(tabs.begin(), tabs.end(), [](const TabSnapshot& tab) { return tab.active; });
+  const auto active = std::find_if(tabs.begin(), tabs.end(),
+                                   [](const TabSnapshot& tab) { return tab.active && !tab.is_popup; });
   // A tab still loading reports again when it finishes.
   if (active == tabs.end() || active->is_loading || active->is_start_page || !IsWebUrl(active->url)) return;
   if (active->partition && active->persistent == std::optional<bool>(false)) return;

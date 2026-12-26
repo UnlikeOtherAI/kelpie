@@ -108,11 +108,7 @@ class BrowserGatewayBinding(
                 allowActions,
                 pinned,
                 ctx.tabStore?.activeTabId?.value ?: "0",
-                ctx.tabStore
-                    ?.tabs
-                    ?.value
-                    ?.map { it.id }
-                    ?.toSet() ?: setOf("0"),
+                ctx.tabStore?.allControllableTabIds() ?: setOf("0"),
             )
 
     /** Model inference owns its own lifecycle; only its nested renderer calls acquire the browser lease. */
@@ -181,9 +177,7 @@ class BrowserGatewayBinding(
                     if (store == null) {
                         ctx.webView.takeIf { id == "0" }
                     } else {
-                        store.tabs.value
-                            .firstOrNull { it.id == id }
-                            ?.webView
+                        store.findControllableTab(id)?.webView
                     }
                 }
             boundary.execute(method, params, pinned) { view ->
@@ -223,15 +217,16 @@ class BrowserGatewayBinding(
                 if (store == null && target == "0") {
                     ctx.webView
                 } else {
-                    store
-                        ?.tabs
-                        ?.value
-                        ?.firstOrNull { it.id == target }
-                        ?.webView
+                    store?.findControllableTab(target)?.webView
                 }
             if (view == null) return@withContext errorResponse("TAB_NOT_FOUND", "The context tab is unavailable")
 
-            fun owned(): Boolean = if (store == null) ctx.webView === view else store.tabs.value.any { it.id == target && it.liveWebView === view }
+            fun owned(): Boolean =
+                if (store == null) {
+                    ctx.webView === view
+                } else {
+                    store.findControllableTab(target)?.liveWebView === view
+                }
             val gateway =
                 BrowserGatewaySession(
                     mapOf(

@@ -1,6 +1,86 @@
 #include "desktop_engine_control_support.h"
 
-namespace kelpie::engine_control {
+#include <atomic>
+#include <condition_variable>
+#include <mutex>
+#include <utility>
+
+#include "include/base/cef_bind.h"
+#include "include/base/cef_callback.h"
+#include "include/cef_task.h"
+#include "include/wrapper/cef_closure_task.h"
+
+#if defined(_WIN32)
+#include <windows.h>
+#else
+#include <dlfcn.h>
+#endif
+
+namespace kelpie {
+namespace {
+
+BrowserControlResult TimeoutResult() {
+  BrowserControlResult result = BrowserControlResult::Failure("TIMEOUT", "Browser operation timed out");
+  result.operation_may_have_completed = true;
+  return result;
+}
+
+struct UiOperation {
+  enum class State { kPending, kRunning, kCompleted, kAbandoned };
+  std::mutex mutex;
+  std::condition_variable ready;
+  std::atomic<State> state = State::kPending;
+  std::function<BrowserControlResult()> call;
+  BrowserControlResult result;
+};
+
+void RunUiOperation(std::shared_ptr<UiOperation> operation) {
+  UiOperation::State expected = UiOperation::State::kPending;
+  if (!operation->state.compare_exchange_strong(expected, UiOperation::State::kRunning)) return;
+  BrowserControlResult result = operation->call();
+  {
+    std::lock_guard<std::mutex> lock(operation->mutex);
+    expected = UiOperation::State::kRunning;
+    if (!operation->state.compare_exchange_strong(expected, UiOperation::State::kCompleted)) return;
+    operation->result = std::move(result);
+  }
+  operation->ready.notify_all();
+}
+
+}  // namespace
+
+BrowserControlResult DesktopEngine::Impl::RunOnUi(std::function<BrowserControlResult()> operation,
+                                                  Timeout timeout) {
+  if (!initialized || shutting_down) return BrowserControlResult::Failure("INTERNAL", "Browser runtime is not running");
+  if (CefCurrentlyOn(TID_UI)) return operation();
+  auto pending = std::make_shared<UiOperation>();
+  pending->call = [this, operation = std::move(operation)]() mutable {
+    // A task admitted before Shutdown must not touch CEF after shutdown starts.
+    // Recheck on the UI thread immediately before invoking the browser operation.
+    if (!initialized || shutting_down.load()) {
+      return BrowserControlResult::Failure("INTERNAL", "Browser runtime is shutting down");
+    }
+    return operation();
+  };
+  if (!CefPostTask(TID_UI, CefCreateClosureTask(base::BindOnce(&RunUiOperation, pending)))) {
+    return BrowserControlResult::Failure("INTERNAL", "Unable to schedule browser operation");
+  }
+  std::unique_lock<std::mutex> lock(pending->mutex);
+  if (pending->ready.wait_for(lock, timeout, [&] {
+        return pending->state.load() == UiOperation::State::kCompleted;
+      })) return pending->result;
+  UiOperation::State state = pending->state.load();
+  if (state == UiOperation::State::kCompleted) return pending->result;
+  if (state == UiOperation::State::kPending) {
+    UiOperation::State expected = UiOperation::State::kPending;
+    pending->state.compare_exchange_strong(expected, UiOperation::State::kAbandoned);
+  } else if (state == UiOperation::State::kRunning) {
+    pending->state.store(UiOperation::State::kAbandoned);
+  }
+  return TimeoutResult();
+}
+
+namespace engine_control {
 
 BrowserControlResult DevToolsResult(const DesktopDevToolsSession::Result& result) {
   BrowserControlResult output = result.ok ? BrowserControlResult::Success()
@@ -56,4 +136,61 @@ BrowserControlResult PlannerError(const std::string& code, const std::string& me
   return BrowserControlResult::Failure(code.empty() ? "INVALID_PARAMS" : code, message);
 }
 
-}  // namespace kelpie::engine_control
+void ActivatePopupWindow(CefRefPtr<CefBrowser> browser) {
+  if (!browser || !browser->GetHost()) return;
+#if defined(_WIN32)
+  const HWND handle = browser->GetHost()->GetWindowHandle();
+  const HWND root = handle ? GetAncestor(handle, GA_ROOT) : nullptr;
+  if (root) {
+    if (IsIconic(root)) ShowWindow(root, SW_RESTORE);
+    else ShowWindow(root, SW_SHOW);
+    BringWindowToTop(root);
+    SetForegroundWindow(root);
+  }
+  browser->GetHost()->SetFocus(true);
+#else
+  browser->GetHost()->SetFocus(true);
+  const auto handle = browser->GetHost()->GetWindowHandle();
+  if (!handle) return;
+  using CefGetXDisplayFn = void* (*)();
+  using XRaiseWindowFn = int (*)(void*, unsigned long);
+  using XFlushFn = int (*)(void*);
+  struct X11RaiseApi {
+    CefGetXDisplayFn get_xdisplay = nullptr;
+    XRaiseWindowFn raise_window = nullptr;
+    XFlushFn flush = nullptr;
+  };
+  static const X11RaiseApi api = [] {
+    X11RaiseApi loaded;
+    if (void* self = dlopen(nullptr, RTLD_LAZY)) {
+      loaded.get_xdisplay = reinterpret_cast<CefGetXDisplayFn>(dlsym(self, "cef_get_xdisplay"));
+    }
+    if (void* x11 = dlopen("libX11.so.6", RTLD_LAZY | RTLD_LOCAL)) {
+      loaded.raise_window = reinterpret_cast<XRaiseWindowFn>(dlsym(x11, "XRaiseWindow"));
+      loaded.flush = reinterpret_cast<XFlushFn>(dlsym(x11, "XFlush"));
+    }
+    return loaded;
+  }();
+  if (!api.get_xdisplay || !api.raise_window) return;
+  void* display = api.get_xdisplay();
+  if (!display) return;
+  api.raise_window(display, static_cast<unsigned long>(handle));
+  if (api.flush) api.flush(display);
+#endif
+}
+
+void PreparePopupForCapture(CefRefPtr<CefBrowser> browser) {
+  if (!browser || !browser->GetHost()) return;
+#if defined(_WIN32)
+  const HWND handle = browser->GetHost()->GetWindowHandle();
+  const HWND root = handle ? GetAncestor(handle, GA_ROOT) : nullptr;
+  if (root && (IsIconic(root) || !IsWindowVisible(root))) {
+    ShowWindow(root, SW_SHOWNOACTIVATE);
+  }
+#endif
+  browser->GetHost()->WasHidden(false);
+  browser->GetHost()->Invalidate(PET_VIEW);
+}
+
+}  // namespace engine_control
+}  // namespace kelpie

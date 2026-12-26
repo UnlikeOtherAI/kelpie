@@ -5,6 +5,7 @@
 #undef assert
 #define assert(expression) do { if (!(expression)) std::abort(); } while (false)
 
+#include "kelpie/base64.h"
 #include "kelpie/desktop_router.h"
 #include "kelpie/handler_context.h"
 #include "handlers/bookmark_handler.h"
@@ -42,7 +43,24 @@ class MockControl final : public kelpie::DesktopBrowserControl {
   bool owned_navigation = false; bool replace_owned_navigation = false; std::string owned_destination; std::string owned_source_version="source-doc"; std::string owned_new_version="owned-doc";
   kelpie::TabSnapshot first{"first", 3, "https://one.test", "One", true};
   kelpie::TabSnapshot second{"second", 9, "https://two.test", "Two", false};
-  kelpie::BrowserControlResult GetTabs(std::vector<kelpie::TabSnapshot>* tabs, Timeout) override { *tabs={first,second}; return kelpie::BrowserControlResult::Success(); }
+  kelpie::TabSnapshot popup = [] {
+    kelpie::TabSnapshot tab{"popup-1", 1, "https://auth.test/oauth", "Sign In", false};
+    tab.is_popup = true;
+    tab.opener_tab_id = "first";
+    return tab;
+  }();
+  bool include_popup = false;
+  std::string popup_screenshot_base64;
+  const kelpie::TabSnapshot& TabFor(const std::string& id) const {
+    if (id == "popup-1") return popup;
+    if (id == "second") return second;
+    return first;
+  }
+  kelpie::BrowserControlResult GetTabs(std::vector<kelpie::TabSnapshot>* tabs, Timeout) override {
+    *tabs = include_popup ? std::vector<kelpie::TabSnapshot>{first, second, popup}
+                          : std::vector<kelpie::TabSnapshot>{first, second};
+    return kelpie::BrowserControlResult::Success();
+  }
   kelpie::BrowserControlResult GetNavigationState(kelpie::TabLease lease, kelpie::BrowserNavigationState* state, Timeout) override {
     ++nav_polls;
     if (owned_navigation && !lease.document_version) {
@@ -54,14 +72,15 @@ class MockControl final : public kelpie::DesktopBrowserControl {
       if (replace_owned_navigation) { ++nav_requested; first.document_version="human-doc"; first.url="https://human.test"; }
     }
     if (nav_error.empty() && nav_completed == 0 && nav_polls >= 2) nav_completed = nav_requested;
-    auto tab = lease.id == "second" ? second : first;
+    auto tab = TabFor(lease.id);
     if (owned_navigation && lease.document_version) { tab.document_version=owned_source_version; tab.url="https://one.test"; }
     *state = {tab, nav_requested, nav_completed, nav_error};
     return kelpie::BrowserControlResult::Success(state->tab);
   }
   kelpie::BrowserControlResult ResolveTab(const std::optional<std::string>& id, const std::optional<std::uint64_t>& gen, kelpie::TabLease* lease, Timeout) override {
-    if (stale || (gen && ((id && *id == "second" && *gen != 9) || (!id && *gen != 3)))) return kelpie::BrowserControlResult::Failure("TAB_STALE", "tab lease is stale");
-    const auto& tab = id && *id == "second" ? second : first; *lease={tab.id,tab.generation}; last_lease=*lease; return kelpie::BrowserControlResult::Success(tab);
+    const auto& tab = id ? TabFor(*id) : first;
+    if (stale || (gen && *gen != tab.generation)) return kelpie::BrowserControlResult::Failure("TAB_STALE", "tab lease is stale");
+    *lease={tab.id,tab.generation}; last_lease=*lease; return kelpie::BrowserControlResult::Success(tab);
   }
   kelpie::NewTabRequest last_new_tab; std::string last_deleted_partition; bool partition_deleting=false; bool partitions_supported=true;
   kelpie::BrowserControlResult CreateTab(const kelpie::NewTabRequest& request, kelpie::TabSnapshot* tab, Timeout) override {
@@ -80,9 +99,9 @@ class MockControl final : public kelpie::DesktopBrowserControl {
     *out={id=="work", id=="work" ? std::size_t{2} : std::size_t{0}};
     return kelpie::BrowserControlResult::Success();
   }
-  kelpie::BrowserControlResult ActivateTab(kelpie::TabLease lease, Timeout) override { last_lease=lease; return kelpie::BrowserControlResult::Success(second); }
-  kelpie::BrowserControlResult CloseTab(kelpie::TabLease lease, Timeout) override { last_lease=lease; return kelpie::BrowserControlResult::Success(second); }
-  kelpie::BrowserControlResult Navigate(std::optional<kelpie::TabLease> lease, std::string url, kelpie::TabSnapshot* tab, Timeout) override { last_lease=*lease; if (owned_navigation) { owned_destination=url; nav_requested++; nav_completed=nav_requested; first.url=url; first.document_version=owned_new_version; first.title="Owned destination"; } *tab=first; return kelpie::BrowserControlResult::Success(first); }
+  kelpie::BrowserControlResult ActivateTab(kelpie::TabLease lease, Timeout) override { last_lease=lease; return kelpie::BrowserControlResult::Success(lease.id == "popup-1" ? popup : second); }
+  kelpie::BrowserControlResult CloseTab(kelpie::TabLease lease, Timeout) override { last_lease=lease; return kelpie::BrowserControlResult::Success(lease.id == "popup-1" ? first : second); }
+  kelpie::BrowserControlResult Navigate(std::optional<kelpie::TabLease> lease, std::string url, kelpie::TabSnapshot* tab, Timeout) override { last_lease=*lease; if (owned_navigation) { owned_destination=url; nav_requested++; nav_completed=nav_requested; first.url=url; first.document_version=owned_new_version; first.title="Owned destination"; } const auto& target = lease && lease->id == "popup-1" ? popup : first; *tab=target; return kelpie::BrowserControlResult::Success(target); }
   kelpie::BrowserControlResult Back(kelpie::TabLease lease, kelpie::TabSnapshot* tab, Timeout) override { last_lease=lease; *tab=first; return kelpie::BrowserControlResult::Success(first); }
   kelpie::BrowserControlResult Forward(kelpie::TabLease lease, kelpie::TabSnapshot* tab, Timeout) override { last_lease=lease; *tab=first; return kelpie::BrowserControlResult::Success(first); }
   kelpie::BrowserControlResult Reload(kelpie::TabLease lease, kelpie::TabSnapshot* tab, Timeout) override { last_lease=lease; *tab=first; return kelpie::BrowserControlResult::Success(first); }
@@ -101,12 +120,14 @@ class MockControl final : public kelpie::DesktopBrowserControl {
     } else {
       *value = {{"elements", nlohmann::json::array()}, {"count", 0}};
     }
-    return kelpie::BrowserControlResult::Success(lease.id == "second" ? second : first);
+    return kelpie::BrowserControlResult::Success(TabFor(lease.id));
   }
   std::string last_screenshot_format; std::optional<int> last_screenshot_quality;
   kelpie::BrowserControlResult Screenshot(kelpie::TabLease lease, kelpie::BrowserScreenshot* image, Timeout) override {
     last_lease=lease; last_screenshot_format=image->format; last_screenshot_quality=image->quality;
-    image->mime_type="image/"+image->format; image->base64_data="AA=="; return kelpie::BrowserControlResult::Success(second);
+    image->mime_type="image/"+image->format;
+    image->base64_data=(lease.id == "popup-1" && !popup_screenshot_base64.empty()) ? popup_screenshot_base64 : "AA==";
+    return kelpie::BrowserControlResult::Success(lease.id == "popup-1" ? popup : second);
   }
   kelpie::BrowserControlResult GetCookies(kelpie::TabLease lease, const Json&, Json* out, Timeout) override { last_lease=lease; *out=nlohmann::json::array({{{"name","a"},{"value","b"}}}); return kelpie::BrowserControlResult::Success(second); }
   kelpie::BrowserControlResult SetCookies(kelpie::TabLease lease, const Json& cookies, Json* out, Timeout) override { last_lease=lease; last_cookie=cookies; *out={{"set",true}}; return kelpie::BrowserControlResult::Success(second); }
@@ -118,8 +139,8 @@ class MockControl final : public kelpie::DesktopBrowserControl {
     *out = {{"trusted", true}};
     return kelpie::BrowserControlResult::Success(second);
   }
-  kelpie::BrowserControlResult GetDialog(kelpie::TabLease lease, Json* out, Timeout) override { last_lease=lease; *out={{"showing",true},{"dialog",{{"type","alert"},{"message","hi"},{"defaultValue",nullptr}}}}; return kelpie::BrowserControlResult::Success(second); }
-  kelpie::BrowserControlResult HandleDialog(kelpie::TabLease lease, const Json&, Json* out, Timeout) override { last_lease=lease; *out={{"action","accept"},{"dialogType","confirm"}}; return kelpie::BrowserControlResult::Success(second); }
+  kelpie::BrowserControlResult GetDialog(kelpie::TabLease lease, Json* out, Timeout) override { last_lease=lease; *out={{"showing",true},{"dialog",{{"type","alert"},{"message","hi"},{"defaultValue",nullptr}}}}; return kelpie::BrowserControlResult::Success(lease.id == "popup-1" ? popup : second); }
+  kelpie::BrowserControlResult HandleDialog(kelpie::TabLease lease, const Json&, Json* out, Timeout) override { last_lease=lease; *out={{"action","accept"},{"dialogType","confirm"}}; return kelpie::BrowserControlResult::Success(lease.id == "popup-1" ? popup : second); }
   kelpie::BrowserControlResult DevTools(kelpie::TabLease lease, std::string method, const Json& params, Json* out, Timeout) override {
     last_lease=lease; last_devtools_method=std::move(method); last_devtools_params=params;
     *out={{"nodes", nlohmann::json::array({{{"nodeId","root"}, {"role", {{"value","button"}}}}})}};
@@ -346,5 +367,44 @@ int main() {
   assert(router.Dispatch("screenshot",{{"format","webp"}}).status_code==400);
   control.stale=true; auto stale=router.Dispatch("get-dialog",second); assert(stale.body["error"]["code"]=="TAB_STALE"); control.stale=false;
   control.timeout_eval=true; auto timeout=router.Dispatch("get-page-text",second); assert(timeout.status_code==408 && timeout.body["error"]["code"]=="TIMEOUT");
+  control.timeout_eval=false;
+
+  // --- Pop-up windows -------------------------------------------------------
+  control.include_popup = true;
+  auto popup_tabs = router.Dispatch("get-tabs", nlohmann::json::object());
+  assert(popup_tabs.status_code == 200 && popup_tabs.body["tabs"].size() == 3);
+  assert(!popup_tabs.body["tabs"][0].contains("isPopup"));
+  assert(!popup_tabs.body["tabs"][0].contains("openerTabId"));
+  assert(!popup_tabs.body["tabs"][0].contains("windowId"));
+  assert(popup_tabs.body["tabs"][2]["id"] == "popup-1");
+  assert(popup_tabs.body["tabs"][2]["isPopup"] == true);
+  assert(popup_tabs.body["tabs"][2]["openerTabId"] == "first");
+  assert(popup_tabs.body["tabs"][2]["windowId"] == "popup-popup-1");
+  const nlohmann::json popup_target = {{"tabId", "popup-1"}};
+  auto popup_switch = router.Dispatch("switch-tab", popup_target);
+  assert(popup_switch.status_code == 200 && control.last_lease.id == "popup-1");
+  assert(popup_switch.body["tab"]["isPopup"] == true && popup_switch.body["tab"]["openerTabId"] == "first");
+  auto popup_eval = router.Dispatch("evaluate", {{"tabId", "popup-1"}, {"expression", "document.title"}});
+  assert(popup_eval.status_code == 200 && control.last_lease.id == "popup-1");
+  auto popup_nav = router.Dispatch("navigate", {{"tabId", "popup-1"}, {"url", "https://auth.test/callback"}});
+  assert(popup_nav.status_code == 200 && control.last_lease.id == "popup-1");
+  auto popup_dlg = router.Dispatch("get-dialog", popup_target);
+  assert(popup_dlg.status_code == 200 && control.last_lease.id == "popup-1" && popup_dlg.body["showing"] == true);
+  auto popup_handle_dlg = router.Dispatch("handle-dialog", {{"tabId", "popup-1"}, {"action", "accept"}});
+  assert(popup_handle_dlg.status_code == 200 && control.last_lease.id == "popup-1");
+  // PNG IHDR header (480x520) should override the main window viewport size.
+  const std::vector<std::uint8_t> png_header = {
+      0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+      0x00, 0x00, 0x00, 0x0D, 'I', 'H', 'D', 'R',
+      0x00, 0x00, 0x01, 0xE0, 0x00, 0x00, 0x02, 0x08,
+  };
+  control.popup_screenshot_base64 = kelpie::Base64Encode(png_header);
+  auto popup_shot = router.Dispatch("screenshot", popup_target);
+  assert(popup_shot.status_code == 200 && control.last_lease.id == "popup-1");
+  assert(popup_shot.body["width"] == 480 && popup_shot.body["height"] == 520);
+  assert(popup_shot.body["tab"]["isPopup"] == true && popup_shot.body["tab"]["windowId"] == "popup-popup-1");
+  auto popup_close = router.Dispatch("close-tab", popup_target);
+  assert(popup_close.status_code == 200 && control.last_lease.id == "popup-1" && popup_close.body["closedTabId"] == "popup-1");
+  control.include_popup = false;
   return 0;
 }

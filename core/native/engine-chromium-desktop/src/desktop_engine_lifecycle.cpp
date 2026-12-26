@@ -69,7 +69,7 @@ void TrimBrowserProcessMemory() {
 }  // namespace
 
 bool DesktopEngine::Impl::IsTabActive(const Tab& tab) const {
-  return browser && tab.browser && browser->IsSame(tab.browser);
+  return !tab.is_popup && browser && tab.browser && browser->IsSame(tab.browser);
 }
 
 bool DesktopEngine::Impl::HasActiveAgentLease(
@@ -257,15 +257,17 @@ BrowserControlResult DesktopEngine::Impl::EnsureTabMaterialized(TabLease lease, 
 }
 
 bool DesktopEngine::Impl::CanDiscardTab(const Tab& tab) const {
-  if (!tab.browser || tab.closing || tab.discarding || IsTabActive(tab)) return false;
+  if (!tab.browser || tab.closing || tab.discarding || tab.is_popup || IsTabActive(tab)) return false;
   if (HasActiveAgentLease(tab, std::chrono::steady_clock::now())) return false;
   if (tab.loading || tab.media_access_active || tab.inspector.active || tab.certificate_warning.has_value()) {
     return false;
   }
   if (tab.dialogs.Current(tab.browser).value("showing", false)) return false;
   const int browser_id = tab.browser->GetIdentifier();
-  for (const auto& popup : popups) {
-    if (popup.opener == browser_id) return false;
+  for (const auto& candidate : tabs) {
+    if (!candidate.closing && candidate.is_popup && candidate.opener_browser_id == browser_id) {
+      return false;
+    }
   }
   return true;
 }
@@ -287,7 +289,7 @@ void DesktopEngine::Impl::RunTabMemoryMaintenanceOnUi() {
   std::vector<Tab*> background;
   background.reserve(tabs.size());
   for (auto& tab : tabs) {
-    if (!tab.browser || tab.closing || tab.discarding || IsTabActive(tab)) continue;
+    if (!tab.browser || tab.closing || tab.discarding || tab.is_popup || IsTabActive(tab)) continue;
     background.push_back(&tab);
   }
   if (background.empty()) return;
@@ -384,7 +386,7 @@ void DesktopEngine::SetWindowHidden(bool hidden) {
     if (hidden && impl->unknown_operations->load() == 0) {
       const auto now = std::chrono::steady_clock::now();
       for (auto& tab : impl->tabs) {
-        if (!tab.browser || tab.closing || tab.discarding || tab.loading ||
+        if (!tab.browser || tab.closing || tab.discarding || tab.is_popup || tab.loading ||
             tab.inspector.active || tab.certificate_warning || impl->HasActiveAgentLease(tab, now)) {
           continue;
         }
@@ -402,36 +404,6 @@ void DesktopEngine::SetWindowHidden(bool hidden) {
   }, std::chrono::milliseconds(500));
 }
 
-BrowserControlResult DesktopEngine::ActivateTab(TabLease lease, Timeout timeout) {
-  const auto impl = impl_;
-  const auto started = std::chrono::steady_clock::now();
-  const auto materialized = impl->EnsureTabMaterialized(lease, true, timeout);
-  if (!materialized.ok) return materialized;
-  return impl->RunOnUi([impl, lease] {
-    auto* tab = impl->FindTab(lease);
-    if (!tab || !tab->browser) {
-      return BrowserControlResult::Failure("TAB_NOT_FOUND", "The tab does not exist or is stale");
-    }
-    const auto now = std::chrono::steady_clock::now();
-    if (impl->browser && !impl->browser->IsSame(tab->browser)) {
-      if (auto* previous = impl->FindTab(impl->browser)) {
-        previous->last_active_at = now;
-        previous->memory_purged = false;
-      }
-      impl->SetTabVisible(impl->browser, false);
-      if (impl->viewport.offscreen && impl->browser->GetHost()) {
-        impl->browser->GetHost()->SetFocus(false);
-      }
-    }
-    tab->last_active_at = now;
-    tab->memory_purged = false;
-    impl->browser = tab->browser;
-    impl->SetTabVisible(tab->browser, true);
-    impl->UpdateActiveState();
-    return BrowserControlResult::Success(impl->Snapshot(*tab));
-  }, engine_control::RemainingTimeout(started, timeout));
-}
-
 BrowserControlResult DesktopEngine::CloseTab(TabLease lease, Timeout timeout) {
   const auto impl = impl_;
   const auto started = std::chrono::steady_clock::now();
@@ -439,11 +411,21 @@ BrowserControlResult DesktopEngine::CloseTab(TabLease lease, Timeout timeout) {
   const auto first = impl->RunOnUi([impl, lease, next_dormant] {
     auto* tab = impl->FindTab(lease);
     if (!tab) return BrowserControlResult::Failure("TAB_NOT_FOUND", "The tab does not exist or is stale");
+    if (tab->is_popup) {
+      CefRefPtr<CefBrowser> closing = tab->browser;
+      tab->closing = true;
+      tab->discarding = false;
+      tab->chat_session->Close();
+      if (closing && closing->GetHost()) closing->GetHost()->CloseBrowser(true);
+      impl->RecountPartitions();
+      return BrowserControlResult::Success(
+          impl->ActiveTab() ? std::optional(impl->Snapshot(*impl->ActiveTab())) : std::nullopt);
+    }
     const auto closing_index = static_cast<std::size_t>(tab - impl->tabs.data());
     CefRefPtr<CefBrowser> closing = tab->browser;
     const bool was_active = impl->IsTabActive(*tab);
     std::size_t live_tabs = 0;
-    for (const auto& candidate : impl->tabs) if (!candidate.closing) ++live_tabs;
+    for (const auto& candidate : impl->tabs) if (!candidate.closing && !candidate.is_popup) ++live_tabs;
     if (live_tabs == 1) {
       TabSnapshot replacement;
       const auto created = impl->CreateTabOnUi(std::string(), &replacement);
@@ -452,7 +434,8 @@ BrowserControlResult DesktopEngine::CloseTab(TabLease lease, Timeout timeout) {
     } else if (was_active) {
       CefRefPtr<CefBrowser> replacement_browser;
       for (const auto& candidate : impl->tabs) {
-        if (!candidate.closing && candidate.browser && (!closing || !candidate.browser->IsSame(closing))) {
+        if (!candidate.closing && !candidate.is_popup && candidate.browser &&
+            (!closing || !candidate.browser->IsSame(closing))) {
           replacement_browser = candidate.browser;
           break;
         }
@@ -461,7 +444,7 @@ BrowserControlResult DesktopEngine::CloseTab(TabLease lease, Timeout timeout) {
         impl->browser = replacement_browser;
       } else {
         for (auto& candidate : impl->tabs) {
-          if (!candidate.closing && candidate.id != lease.id) {
+          if (!candidate.closing && !candidate.is_popup && candidate.id != lease.id) {
             const auto mat = impl->MaterializeTabOnUi(candidate, true);
             if (mat.ok) {
               impl->browser = candidate.browser;

@@ -95,7 +95,7 @@ void DesktopEngine::Impl::StoreFavicon(CefRefPtr<CefBrowser> browser, const std:
 void DesktopCefClient::OnFaviconURLChange(CefRefPtr<CefBrowser> browser,
                                           const std::vector<CefString>& icon_urls) {
   auto* tab = owner_->FindTab(browser);
-  if (tab == nullptr || !browser || !browser->GetHost()) {
+  if (tab == nullptr || tab->is_popup || !browser || !browser->GetHost()) {
     return;
   }
   if (icon_urls.empty()) {

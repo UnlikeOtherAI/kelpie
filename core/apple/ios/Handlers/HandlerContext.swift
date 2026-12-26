@@ -110,7 +110,7 @@ final class HandlerContext: NSObject, WKScriptMessageHandler {
         if let tabStore {
             let tab: BrowserTab?
             if let tabId {
-                tab = tabStore.tabs.first { $0.id == UUID(uuidString: tabId) }
+                tab = UUID(uuidString: tabId).flatMap { tabStore.controllableTab(id: $0) }
             } else {
                 tab = tabStore.activeBrowserTab
             }
@@ -122,7 +122,7 @@ final class HandlerContext: NSObject, WKScriptMessageHandler {
     }
 
     func waitForRestoredDocumentIfNeeded(_ view: WKWebView, timeout: TimeInterval = 10.0) async throws {
-        guard let tab = tabStore?.tabs.first(where: { $0.liveWebView === view }),
+        guard let tab = tabStore?.controllableTab(hosting: view),
               tab.isRestoringFromDormancy else { return }
         let deadline = Date().addingTimeInterval(timeout)
         while tab.isRestoringFromDormancy && Date() < deadline {

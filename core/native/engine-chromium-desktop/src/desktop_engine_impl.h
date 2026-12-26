@@ -85,6 +85,9 @@ class DesktopEngine::Impl : public std::enable_shared_from_this<DesktopEngine::I
     // erase this owner early, otherwise cancellation and shutdown can leave a
     // live callback pointing at destroyed state.
     bool closing = false;
+    bool is_popup = false;
+    int opener_browser_id = 0;
+    std::optional<std::string> opener_tab_id;
     // True while CloseBrowser(true) is hibernating this tab back to dormant
     // state rather than closing it permanently.
     bool discarding = false;
@@ -100,11 +103,6 @@ class DesktopEngine::Impl : public std::enable_shared_from_this<DesktopEngine::I
   CefRefPtr<CefClient> client;
   CefRefPtr<CefBrowser> browser;
   std::vector<Tab> tabs;
-  struct Popup {
-    CefRefPtr<CefBrowser> browser;
-    int opener;
-  };
-  std::vector<Popup> popups;
   std::uint64_t next_tab_id = 1;
   DesktopPartitionRegistry partitions;
 

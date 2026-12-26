@@ -4,6 +4,10 @@
 #if !KELPIE_WEBKIT_ONLY
 import AppKit
 
+private struct PopupBridgeBox: @unchecked Sendable {
+    let bridge: CEFBridge?
+}
+
 /// Chromium-based renderer conforming to RendererEngine.
 /// Wraps CEFBridge (Obj-C++) and bridges callbacks to async/await.
 @MainActor
@@ -20,7 +24,7 @@ final class CEFRenderer: RendererEngine {
 
     var bridge: CEFBridge?
     let containerView: CEFHostView
-    private var pendingURL: URL?
+    var pendingURL: URL?
     var isActive = false
     var isRetired = false
     var isBackgroundAgentActive = false
@@ -31,19 +35,23 @@ final class CEFRenderer: RendererEngine {
     private(set) var currentURL: URL?
     private(set) var currentTitle: String = ""
     var isLoading: Bool { pendingURL != nil || documentLoading }
-    private var documentLoading = false
+    var documentLoading = false
     private(set) var canGoBack: Bool = false
     private(set) var canGoForward: Bool = false
     private(set) var estimatedProgress: Double = 0.0
-    private(set) var certificateWarning: CertificateWarning?
+    var certificateWarning: CertificateWarning?
     var partition: String?
     var lastNavigationError: String? { bridge?.lastNavigationError() }
-    private var lastRequestedURL: URL?
+    var lastRequestedURL: URL?
 
     var onStateChange: (() -> Void)?
     var onScriptMessage: ((_ name: String, _ body: [String: Any]) -> Void)?
     /// The page opened a new-window link that belongs in a tab.
     var onOpenTab: ((URL) -> Void)?
+    /// The page opened a pop-up window; return a popup `CEFBridge` to host it in Kelpie.
+    var onCreatePopup: ((URL?, CGSize) -> CEFBridge?)?
+    /// CEF closed the browser natively (for example via `window.close()`).
+    var onClose: (() -> Void)?
     let dialogState = DialogState()
 
     deinit {
@@ -58,6 +66,31 @@ final class CEFRenderer: RendererEngine {
         containerView = CEFHostView(frame: NSRect(x: 0, y: 0, width: 1280, height: 800))
         containerView.wantsLayer = true
         containerView.isHidden = true
+        configureHostView()
+    }
+
+    init(tabID: UUID, partition: String?, popupBridge: CEFBridge, containerView: CEFHostView) {
+        connectionTabID = tabID.uuidString
+        self.partition = partition
+        Self.ensureCEFInitialized()
+
+        self.containerView = containerView
+        self.containerView.wantsLayer = true
+        self.containerView.isHidden = false
+        self.bridge = popupBridge
+        self.isActive = true
+        Self.liveRendererCount += 1
+        Self.scheduleMessagePumpWork(delayMs: 0)
+        let initialAddress = popupBridge.currentURL()
+        self.currentURL = initialAddress.isEmpty ? nil : URL(string: initialAddress)
+        configureHostView()
+        configureBridge(popupBridge)
+        popupBridge.onBrowserClose = { [weak self] in
+            MainActor.assumeIsolated { self?.onClose?() }
+        }
+    }
+
+    private func configureHostView() {
         containerView.onBoundsReady = { [weak self] in
             self?.prepareAttachedSurface()
         }
@@ -143,12 +176,16 @@ final class CEFRenderer: RendererEngine {
         onStateChange = nil
         onScriptMessage = nil
         onOpenTab = nil
+        onCreatePopup = nil
+        onClose = nil
         let view = containerView
         view.isHidden = true
         guard let bridge else {
             view.removeFromSuperview()
             return
         }
+        bridge.onBrowserClose = nil
+        bridge.onCreatePopup = nil
         self.bridge = nil
         Self.scheduleMessagePumpWork(delayMs: 0)
         bridge.retireEmbeddedBrowser {
@@ -198,6 +235,11 @@ final class CEFRenderer: RendererEngine {
         bridge.onOpenTab = { [weak self] url in
             MainActor.assumeIsolated { self?.onOpenTab?(url) }
         }
+        bridge.onCreatePopup = { [weak self] url, size in
+            MainActor.assumeIsolated {
+                PopupBridgeBox(bridge: self?.onCreatePopup?(url, size))
+            }.bridge
+        }
         bridge.onAppLinkRequest = { [weak self] url, requester in
             MainActor.assumeIsolated {
                 guard let self else { return }
@@ -214,71 +256,6 @@ final class CEFRenderer: RendererEngine {
                 self?.handleCertificateError(info) ?? false
             }
         }
-    }
-
-    private func handleCertificateError(_ info: [AnyHashable: Any]) -> Bool {
-        let urlString = info["url"] as? String ?? ""
-        guard let url = URL(string: urlString), let host = url.host?.lowercased(), !host.isEmpty else {
-            return false
-        }
-        let port = url.port ?? 443
-        let fingerprint = (info["fingerprint"] as? String ?? "").uppercased()
-        if !fingerprint.isEmpty,
-           CertificateTrustStore.shared.isAllowed(partition: partition, host: host, port: port, fingerprint: fingerprint) {
-            return true
-        }
-        let status = (info["certStatus"] as? NSNumber)?.intValue ?? 0
-        let certError = (info["certError"] as? NSNumber)?.intValue ?? 0
-        let (primary, reasons, message) = Self.classifyCEFStatus(status, certError: certError, host: host)
-        let warning = CertificateWarning(
-            url: urlString,
-            host: host,
-            port: port,
-            reason: primary,
-            reasons: reasons,
-            message: message,
-            subject: info["subject"] as? String ?? "",
-            issuer: info["issuer"] as? String ?? "",
-            fingerprint: fingerprint
-        )
-        if warning.matchesNavigation(pendingURL: lastRequestedURL ?? pendingURL, currentURL: currentURL) {
-            certificateWarning = warning
-            pendingURL = nil
-            documentLoading = false
-            onStateChange?()
-        }
-        return false
-    }
-
-    private static func classifyCEFStatus(
-        _ status: Int,
-        certError: Int,
-        host: String
-    ) -> (String, [String], String) {
-        var reasons: [String] = []
-        var phrases: [String] = []
-        func appendReason(_ code: String, _ phrase: String) {
-            if !reasons.contains(code) {
-                reasons.append(code)
-                phrases.append(phrase)
-            }
-        }
-        if (status & (1 << 2)) != 0 || certError == -202 {
-            appendReason("untrusted_root", "certificate authority is not trusted (self-signed or unknown CA)")
-        }
-        if (status & (1 << 0)) != 0 || certError == -200 {
-            appendReason("hostname_mismatch", "certificate name does not match \(host)")
-        }
-        if (status & (1 << 1)) != 0 || certError == -201 {
-            appendReason("date_invalid", "certificate is expired or not yet valid")
-        }
-        if (status & (1 << 6)) != 0 || certError == -206 {
-            appendReason("revoked", "certificate has been revoked")
-        }
-        if reasons.isEmpty {
-            appendReason("invalid", "certificate failed TLS verification")
-        }
-        return (reasons[0], reasons, "The server presented an untrusted certificate: \(phrases.joined(separator: "; ")).")
     }
 
     private func enqueueJavaScriptDialog(

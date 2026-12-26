@@ -381,6 +381,11 @@ final class PartitionRegistry {
     /// loaded synchronously in `init`, so a request landing mid-pass sees at
     /// worst a stale entry that this pass was about to prune.
     func reconcile() async {
+        // Initialize WebKit's main RunLoop before calling the class-level
+        // fetchAllDataStoreIdentifiers API; without an earlier WKWebView or
+        // WKWebsiteDataStore instance (e.g. lazy Start Page launch), WebKit
+        // dispatches its completion onto a null WTF::RunLoop::main() and crashes.
+        _ = WKWebsiteDataStore.default()
         // Use the completion-handler API: its async importer name varies across SDKs.
         var engineIdentifiers: Set<UUID> = await withCheckedContinuation { continuation in
             WKWebsiteDataStore.fetchAllDataStoreIdentifiers { identifiers in

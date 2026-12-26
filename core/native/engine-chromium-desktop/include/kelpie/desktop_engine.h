@@ -121,7 +121,7 @@ class DesktopEngine final : public DesktopBrowserControl {
   };
 
   using JsonEventSink = std::function<void(const nlohmann::json&)>;
-  using NavigationSink = std::function<void(const std::string&, const std::string&)>;
+  using NavigationSink = std::function<void(const std::string&, const std::string&, bool)>;
 
   DesktopEngine();
   ~DesktopEngine();

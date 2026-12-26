@@ -31,6 +31,45 @@ const std::map<std::string, std::string> kRoutes = {
   {"tab.url", "get-current-url"}, {"tab.title", "get-current-url"}, {"tab.screenshot", "screenshot"},
   {"page.press", "press-key"}, {"page.scroll", "scroll"}, {"tab.click", "click"}, {"tab.type", "type"}
 };
+json FlattenTabs(const json& result) {
+  if (result.contains("tabs") && result["tabs"].is_array()) return result["tabs"];
+  if (result.contains("windows") && result["windows"].is_array()) {
+    json flattened = json::array();
+    for (const auto& window : result["windows"]) {
+      if (!window.is_object() || !window.contains("tabs") || !window["tabs"].is_array()) continue;
+      for (const auto& item : window["tabs"]) flattened.push_back(item);
+    }
+    return flattened;
+  }
+  return result.at("tabs");
+}
+bool IsSelectedTab(const json& result, const std::string& tab) {
+  if (result.contains("tabs") && result["tabs"].is_array()) {
+    std::string active = result.value("activeTab", std::string());
+    for (const auto& item : result["tabs"]) {
+      if (item.value("active", false)) active = item.at("id").get<std::string>();
+    }
+    return active == tab;
+  }
+  if (result.contains("windows") && result["windows"].is_array()) {
+    bool found_window_active = false;
+    for (const auto& window : result["windows"]) {
+      if (!window.is_object()) continue;
+      std::string active = window.value("activeTab", std::string());
+      if (window.contains("tabs") && window["tabs"].is_array()) {
+        for (const auto& item : window["tabs"]) {
+          if (item.value("active", false)) active = item.at("id").get<std::string>();
+        }
+      }
+      if (!active.empty()) {
+        found_window_active = true;
+        if (active == tab) return true;
+      }
+    }
+    return !found_window_active && result.value("activeTab", std::string()) == tab;
+  }
+  return result.value("activeTab", std::string()) == tab;
+}
 }
 std::string CollectBrowserSnapshotExpression(const nlohmann::json& options) {
   return "(" + std::string(browser_assets::reader) + ")(" + options.dump() + ")";
@@ -198,9 +237,7 @@ json BrowserGateway::Advance(json result) {
         impl_->Dispatch("get-tabs", json::object(), "inspect-selected");
       else impl_->Execute();
     } else if (impl_->stage == "inspect-selected") {
-      std::string active = result.value("activeTab", std::string());
-      for (const auto& item : result.value("tabs", json::array())) if (item.value("active", false)) active = item.at("id").get<std::string>();
-      if (active == tab) impl_->Execute();
+      if (IsSelectedTab(result, tab)) impl_->Execute();
       else impl_->Finish(Failure("ACCESS_DENIED"));
     } else if (impl_->stage == "observe") {
       json snapshot = result.at("result");
@@ -229,7 +266,7 @@ json BrowserGateway::Advance(json result) {
     } else {
       json value = nullptr;
       if (impl_->extension) value = result;
-      else if (method == "tabs.list") value = result.at("tabs");
+      else if (method == "tabs.list") value = FlattenTabs(result);
       else if (method == "tabs.new") value = result.contains("tab") ? result["tab"] : json{{"id", result.at("tabId")}};
       else if (method == "tab.url" || method == "tab.title") value = result.value(method == "tab.url" ? "url" : "title", std::string());
       else if (method == "tab.screenshot") {

@@ -221,9 +221,65 @@ void CAbi() {
   kelpie_mcp_free_string(result);
   kelpie_browser_gateway_destroy(large_gateway);
 }
+void MultiWindowTabs() {
+  kelpie::BrowserGateway gateway({{"nativeMethods", {"get-tabs", "get-current-url"}},
+                                  {"targeting", "selected"},
+                                  {"requireAuthorization", false}});
+  auto step = gateway.Begin({{"version", 1}, {"method", "tabs.list"}, {"params", json::object()}});
+  assert(step["method"] == "get-tabs");
+  const json multi_window = {
+      {"success", true},
+      {"windows", json::array({
+          {{"id", "win-1"}, {"activeTab", "tab-1"}, {"tabs", json::array({
+              {{"id", "tab-1"}, {"url", "https://app.test"}, {"title", "App"}, {"active", true}, {"windowId", "win-1"}},
+              {{"id", "tab-2"}, {"url", "https://docs.test"}, {"title", "Docs"}, {"active", false}, {"windowId", "win-1"}},
+          })}},
+          {{"id", "popup-tab-3"}, {"activeTab", "tab-3"}, {"tabs", json::array({
+              {{"id", "tab-3"}, {"url", "https://auth.test/login"}, {"title", "Sign In"},
+               {"active", true}, {"isPopup", true}, {"openerTabId", "tab-1"}, {"windowId", "popup-tab-3"}},
+          })}},
+      })},
+  };
+  step = gateway.Advance(multi_window);
+  assert(step["response"]["ok"] == true);
+  const auto flattened = step["response"]["value"];
+  assert(flattened.is_array() && flattened.size() == 3);
+  assert(flattened[0]["id"] == "tab-1" && flattened[1]["id"] == "tab-2");
+  assert(flattened[2]["id"] == "tab-3");
+  assert(flattened[2]["isPopup"] == true);
+  assert(flattened[2]["openerTabId"] == "tab-1");
+  assert(flattened[2]["windowId"] == "popup-tab-3");
+
+  // Flat {tabs: [...]} payload preserves popup fields verbatim as well.
+  step = gateway.Begin({{"version", 1}, {"method", "tabs.list"}, {"params", json::object()}});
+  assert(step["method"] == "get-tabs");
+  step = gateway.Advance({{"success", true}, {"tabs", json::array({
+      {{"id", "tab-1"}, {"url", "https://app.test"}, {"active", true}},
+      {{"id", "tab-4"}, {"url", "https://auth.test"}, {"active", false},
+       {"isPopup", true}, {"openerTabId", "tab-1"}, {"windowId", "popup-tab-4"}},
+  })}});
+  assert(step["response"]["ok"] == true);
+  const auto flat = step["response"]["value"];
+  assert(flat.is_array() && flat.size() == 2);
+  assert(!flat[0].contains("isPopup"));
+  assert(flat[1]["isPopup"] == true && flat[1]["openerTabId"] == "tab-1" && flat[1]["windowId"] == "popup-tab-4");
+
+  // inspect-selected accepts active tabs in any window and rejects inactive ones.
+  step = gateway.Begin(Request("tab.url", json::object(), "tab-3"));
+  assert(step["method"] == "get-tabs");
+  step = gateway.Advance(multi_window);
+  assert(step["method"] == "get-current-url");
+  step = gateway.Advance({{"success", true}, {"url", "https://auth.test/login"}});
+  assert(step["response"]["ok"] == true && step["response"]["value"] == "https://auth.test/login");
+
+  step = gateway.Begin(Request("tab.url", json::object(), "tab-2"));
+  assert(step["method"] == "get-tabs");
+  step = gateway.Advance(multi_window);
+  assert(step["response"]["ok"] == false && step["response"]["error"]["code"] == "ACCESS_DENIED");
+}
 void Notifications() {
   kelpie::BrowserGateway gateway(json{{"nativeMethods", json::array()}});
   assert(gateway.BeginMcp({{"jsonrpc", "2.0"}, {"method", "notifications/unknown"}})["response"].is_null());
   assert(gateway.BeginMcp({{"jsonrpc", "2.0"}, {"method", "tools/call"}, {"params", {{"name", 123}}}})["response"].is_null());
 }
-int main() { ReadOnlySnapshotLifetime(); Notifications(); Contracts(); Sequencing(); References(); Mcp(); McpHiddenScreenshot(); ExtensionReachability(); SelectedAndMapping(); CAbi(); std::cout << "Browser gateway contracts passed\n"; }
+int main() { ReadOnlySnapshotLifetime(); Notifications(); Contracts(); Sequencing(); References(); Mcp(); McpHiddenScreenshot(); ExtensionReachability(); SelectedAndMapping(); MultiWindowTabs(); CAbi(); std::cout << "Browser gateway contracts passed\n"; }

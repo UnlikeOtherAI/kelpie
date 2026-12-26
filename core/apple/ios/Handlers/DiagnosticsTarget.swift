@@ -8,7 +8,7 @@ extension HandlerContext {
         let target: WKWebView?
         if let tabId {
             if let store = tabStore {
-                target = store.tabs.first { $0.id == UUID(uuidString: tabId) }?.webView
+                target = UUID(uuidString: tabId).flatMap { store.controllableTab(id: $0)?.webView }
             } else {
                 target = tabId == "external" ? webView : nil
             }

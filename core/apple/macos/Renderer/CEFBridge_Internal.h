@@ -35,6 +35,8 @@ NS_ASSUME_NONNULL_BEGIN
     void (^_cancelMicrophoneRequest)(void);
     /// The current document already asked to open an app without a gesture.
     BOOL _appLinkAsked;
+    /// Ensures `onBrowserClose` fires at most once and never re-enters during retirement.
+    BOOL _browserCloseNotified;
     BOOL _mediaAccessActive;
 }
 

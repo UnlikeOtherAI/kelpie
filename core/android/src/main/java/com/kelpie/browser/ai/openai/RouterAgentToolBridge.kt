@@ -90,12 +90,7 @@ class RouterAgentToolBridge(
         val target =
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
                 val id = tabId ?: ctx.tabStore?.activeTabId?.value ?: "0"
-                if (ctx.tabStore != null &&
-                    ctx.tabStore
-                        ?.tabs
-                        ?.value
-                        ?.none { it.id == id } == true
-                ) {
+                if (ctx.tabStore != null && ctx.tabStore?.findControllableTab(id) == null) {
                     throw OpenAIException("TAB_NOT_FOUND", "Tab $id not found")
                 }
                 id

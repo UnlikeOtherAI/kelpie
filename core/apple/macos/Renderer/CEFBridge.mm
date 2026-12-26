@@ -117,7 +117,39 @@ static const NSTimeInterval kEvalTimeoutSeconds = 30.0;
     return self;
 }
 
+- (instancetype)initForPopupWithParentView:(NSView *)parentView
+                                       url:(nullable NSURL *)url
+                                identifier:(NSString *)identifier {
+    self = [super init];
+    if (self == nil) {
+        return nil;
+    }
+
+    _parentView = parentView;
+    _identifier = [identifier copy];
+    _currentURL = url.absoluteString.length > 0 ? [url.absoluteString copy] : @"";
+    _currentTitle = @"";
+    _pendingEvalBlocks = [NSMutableDictionary dictionary];
+    _pendingAgentDownloadURLs = [NSMutableSet set];
+    _client = CEFBridgeCreateClient(self);
+    return self;
+}
+
+- (nullable NSView *)cefBridgeParentView {
+    return _parentView;
+}
+
+- (nullable cef_client_t *)cefBridgeCopyRetainedClientHandle {
+    @synchronized (self) {
+        return CEFBridgeCopyClientHandle(_client);
+    }
+}
+
 - (void)retireEmbeddedBrowserWithCompletion:(void (^)(void))completion {
+    @synchronized (self) {
+        _browserCloseNotified = YES;
+    }
+    self.onBrowserClose = nil;
     [self cancelPendingMicrophoneAccess];
     cef_browser_host_t *host = CEFBridgeCopyBrowserHost([self activeBrowser]);
     if (host == nullptr) {
@@ -449,6 +481,17 @@ static const NSTimeInterval kEvalTimeoutSeconds = 30.0;
     if (_retirementCompletion != nil) {
         dispatch_async(dispatch_get_main_queue(), _retirementCompletion);
         _retirementCompletion = nil;
+    }
+    void (^onBrowserClose)(void) = nil;
+    @synchronized (self) {
+        if (!_browserCloseNotified) {
+            _browserCloseNotified = YES;
+            onBrowserClose = self.onBrowserClose;
+            self.onBrowserClose = nil;
+        }
+    }
+    if (onBrowserClose != nil) {
+        dispatch_async(dispatch_get_main_queue(), onBrowserClose);
     }
 }
 
