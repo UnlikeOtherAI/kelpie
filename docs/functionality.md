@@ -635,6 +635,8 @@ Cookies are read from and written to the platform's native cookie store (`WKHTTP
 
 Each cookie call works on one store: the default store, a tab's store, or a partition's store. `get-cookies` with `all:true` exports every cookie in a store, not just the current page's, and `domain` narrows it to one site. `set-cookies` writes up to 500 cookies at once, and `copy-cookies` copies cookies between stores on one device without the values leaving it — for example from the default store into an isolated tab. CLI: `kelpie cookies list --all`, `kelpie cookies import`, `kelpie cookies copy`. See [cookies.md](api/cookies.md).
 
+On macOS builds with Chromium, ordinary (non-partitioned) tabs share one default cookie store across WebKit and Chromium. Changes — sign-ins, refreshes, and sign-outs — carry between both engines while tabs are open, when opening or switching a tab's engine, and across app restarts, using a private keyed-hash ledger (`0600`, no cookie names or values on disk) inside Chromium's persistent profile under `~/Library/Application Support/com.kelpie.browser.macos/kelpie-cef-cache` (migrated automatically if an earlier version left it in the temporary folder). Partitioned (CHIPS) cookies stay in Chromium and are reported in `get-cookie-sync-status` under `engines.partitioned`; cookies one engine cannot keep are counted under `engines.webkitOnly` or `engines.chromiumOnly`. Isolated partitions remain completely separate from the default store.
+
 ## Cookie sync
 
 Kelpie devices signed in to the same UOA account share their website cookies. Sign in to a site on one device and the others are signed in within seconds while they are running. Sign out of the site on one and the others are signed out too.

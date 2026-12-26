@@ -89,6 +89,29 @@ enum CookieJar {
         }
     }
 
+    /// Writes the engine's cookies to disk and returns whether it said it had.
+    func flush() async -> Bool {
+        switch self {
+        case .webKit(let store):
+            #if !KELPIE_WEBKIT_ONLY
+            // WebKit saves on its own a moment after each change; this private call only waits for it.
+            let selector = NSSelectorFromString("_flushCookiesToDiskWithCompletionHandler:")
+            guard store.responds(to: selector) else { return true }
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                let done: @convention(block) () -> Void = { continuation.resume() }
+                store.perform(selector, with: done)
+            }
+            #endif
+            return true
+        #if !KELPIE_WEBKIT_ONLY
+        case .chromium:
+            return await CEFGlobalCookies.flush()
+        case .chromiumPartition(let id):
+            return await CEFGlobalCookies.flush(partition: id)
+        #endif
+        }
+    }
+
     /// The read-back contract: every cookie named `name` whose domain, with or without a
     /// leading dot, equals `domain` without its dot.
     static func readback(_ cookies: [BrowserCookie], name: String, domain: String) -> [BrowserCookie] {

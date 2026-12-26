@@ -25,6 +25,16 @@ NS_ASSUME_NONNULL_BEGIN
 + (void)visitCookiesForPartition:(nullable NSString *)partition
                       completion:(void (^)(BOOL complete, NSArray<NSDictionary<NSString *, id> *> *cookies))completion;
 
+/// Visits the cookies that would be sent to `url`, HttpOnly ones included. Unlike a full
+/// visit this never returns a partitioned (CHIPS) cookie.
++ (void)visitCookiesForURL:(NSString *)url
+                 partition:(nullable NSString *)partition
+                completion:(void (^)(BOOL complete, NSArray<NSDictionary<NSString *, id> *> *cookies))completion;
+
+/// Writes the store's pending changes to disk.
++ (void)flushCookiesForPartition:(nullable NSString *)partition
+                      completion:(void (^)(BOOL success))completion;
+
 /// Visits every cookie. `complete` is YES only when CEF finished the visit; a refused
 /// visit or a timeout reports NO with whatever was seen, never an invented empty store.
 + (void)visitGlobalCookiesWithCompletion:(void (^)(BOOL complete, NSArray<NSDictionary<NSString *, id> *> *cookies))completion;

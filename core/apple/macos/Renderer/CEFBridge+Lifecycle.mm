@@ -1,6 +1,7 @@
 #import "CEFBridgeSupport.h"
 #import <objc/runtime.h>
 #include <atomic>
+#include <libproc.h>
 
 namespace {
 template <typename Owner>
@@ -126,14 +127,55 @@ BOOL CEFBridgeIsCEFInitialized(void) {
     return gCEFInitialized;
 }
 
-NSString *_Nullable CEFBridgeCacheRootPath(void) {
-    NSString *identifier = [NSBundle mainBundle].bundleIdentifier ?: @"kelpie-host";
-    BOOL standalone = [identifier isEqualToString:@"com.kelpie.browser.macos"];
-    NSString *cacheBase = standalone ? NSTemporaryDirectory() :
-        [[[NSFileManager defaultManager] URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject.path
-            stringByAppendingPathComponent:identifier];
-    return [cacheBase stringByAppendingPathComponent:@"kelpie-cef-cache"];
+static BOOL ProfileLockedByRunningApp(NSString *root) {
+    NSString *lock = [root stringByAppendingPathComponent:@"SingletonLock"];
+    NSString *owner = [[NSFileManager defaultManager] destinationOfSymbolicLinkAtPath:lock error:nil];
+    if (owner == nil) { return NO; }
+    int pid = [owner componentsSeparatedByString:@"-"].lastObject.intValue;
+    if (pid <= 0) { return NO; }
+    char holder[PROC_PIDPATHINFO_MAXSIZE] = {}, own[PROC_PIDPATHINFO_MAXSIZE] = {};
+    if (proc_pidpath(pid, holder, sizeof(holder)) <= 0 || proc_pidpath(getpid(), own, sizeof(own)) <= 0) { return NO; }
+    return strcmp(holder, own) == 0;
 }
+
+void CEFBridgeAdoptTemporaryProfile(NSString *temporary, NSString *root) {
+    NSFileManager *files = [NSFileManager defaultManager];
+    if ([files fileExistsAtPath:root] || ![files fileExistsAtPath:temporary] || ProfileLockedByRunningApp(temporary)) { return; }
+    CEFBridgeRemoveAbandonedProfileLock(temporary);
+    [files createDirectoryAtPath:root.stringByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:nil];
+    NSError *error = nil;
+    if (![files moveItemAtPath:temporary toPath:root error:&error]) {
+        NSLog(@"[CEF] Could not move the Chromium profile out of the temporary folder: %@", error);
+        return;
+    }
+    [files setAttributes:@{NSFilePosixPermissions: @0700} ofItemAtPath:root error:nil];
+}
+
+NSString *_Nullable CEFBridgeCacheRootPath(void) {
+    static NSString *root = nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSString *identifier = [NSBundle mainBundle].bundleIdentifier ?: @"kelpie-host";
+        NSString *support = [[NSFileManager defaultManager] URLsForDirectory:NSApplicationSupportDirectory
+                                                                   inDomains:NSUserDomainMask].firstObject.path
+            ?: [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Application Support"];
+        root = [[support stringByAppendingPathComponent:identifier] stringByAppendingPathComponent:@"kelpie-cef-cache"];
+        if ([identifier isEqualToString:@"com.kelpie.browser.macos"]) {
+            CEFBridgeAdoptTemporaryProfile([NSTemporaryDirectory() stringByAppendingPathComponent:@"kelpie-cef-cache"], root);
+        }
+    });
+    return root;
+}
+
+void CEFBridgeRemoveAbandonedProfileLock(NSString *root) {
+    NSFileManager *files = [NSFileManager defaultManager];
+    NSString *lock = [root stringByAppendingPathComponent:@"SingletonLock"];
+    if ([files destinationOfSymbolicLinkAtPath:lock error:nil] == nil || ProfileLockedByRunningApp(root)) { return; }
+    for (NSString *name in @[@"SingletonLock", @"SingletonCookie", @"SingletonSocket"]) {
+        [files removeItemAtPath:[root stringByAppendingPathComponent:name] error:nil];
+    }
+}
+
 static const void *kCEFHandlingSendEventKey = &kCEFHandlingSendEventKey;
 
 @protocol CrAppProtocol
@@ -212,7 +254,11 @@ static const void *kCEFHandlingSendEventKey = &kCEFHandlingSendEventKey;
     settings.main_bundle_path = bundlePathCEF;
 
     NSString *cachePath = CEFBridgeCacheRootPath();
-    [[NSFileManager defaultManager] createDirectoryAtPath:cachePath withIntermediateDirectories:YES attributes:nil error:nil];
+    NSFileManager *files = [NSFileManager defaultManager];
+    [files createDirectoryAtPath:cachePath withIntermediateDirectories:YES
+                      attributes:@{NSFilePosixPermissions: @0700} error:nil];
+    [files setAttributes:@{NSFilePosixPermissions: @0700} ofItemAtPath:cachePath error:nil];
+    CEFBridgeRemoveAbandonedProfileLock(cachePath);
     CEFBridgePurgePartitionTrash(cachePath);
     cef_string_t rootCachePathCEF = CEFBridgeStringCreate(cachePath);
     cef_string_t cachePathCEF = CEFBridgeStringCreate(cachePath);

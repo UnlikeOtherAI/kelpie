@@ -293,6 +293,10 @@ cef_cookie_manager_t *_Nullable CEFBridgeCopyPartitionCookieManager(NSString *_N
     return [fm moveItemAtPath:directory toPath:grave error:nil];
 }
 
++ (nullable NSString *)storageDirectoryForPartition:(nullable NSString *)partitionId {
+    return partitionId.length > 0 ? DirectoryForPartition(partitionId) : CEFBridgeCacheRootPath();
+}
+
 + (NSArray<NSString *> *)diskPartitionIdentifiers {
     NSString *root = CEFBridgeCacheRootPath();
     if (root.length == 0) { return @[]; }

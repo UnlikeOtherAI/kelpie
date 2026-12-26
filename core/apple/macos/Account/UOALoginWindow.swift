@@ -12,7 +12,6 @@ final class UOALoginWindowController: NSObject, NSWindowDelegate, UOALoginSurfac
     private let window: NSWindow
     private let web: UOALoginWebController
     private var finish: ((UOALoginResult) -> Void)?
-    private var cookieBaseline: [HTTPCookie] = []
     private var loadStarted = false
 
     static func present(_ url: URL, finish: @escaping (UOALoginResult) -> Void) -> UOALoginSurface {
@@ -49,11 +48,11 @@ final class UOALoginWindowController: NSObject, NSWindowDelegate, UOALoginSurfac
 
     // MARK: - Lifecycle
 
-    /// Loads the login page once Chromium's cookies are in the login store, or after the timeout.
+    /// The login runs in WebKit's default store. It loads once a session made in Chromium is
+    /// there too, or after the timeout.
     private func start(_ url: URL) {
         Task { [weak self] in
-            let baseline = await UOALoginCookies.prepare()
-            self?.cookieBaseline = baseline
+            await DefaultCookieStore.current?.synchronize()
             self?.beginLoad(url)
         }
         Task { [weak self] in
@@ -72,8 +71,7 @@ final class UOALoginWindowController: NSObject, NSWindowDelegate, UOALoginSurfac
         guard let finish else { return }
         self.finish = nil
         if case .callback = result {
-            let baseline = cookieBaseline
-            Task { await UOALoginCookies.share(changesSince: baseline) }
+            Task { await DefaultCookieStore.current?.synchronize() }
         }
         dismiss()
         finish(result)

@@ -23,6 +23,10 @@ NS_ASSUME_NONNULL_BEGIN
 /// still locked). Returns YES when removed, moved to trash, or already absent.
 + (BOOL)removePartitionStorage:(NSString *)partitionId;
 
+/// The folder that holds a partition's Chromium storage, or with nil the default store's.
+/// It is not created here.
++ (nullable NSString *)storageDirectoryForPartition:(nullable NSString *)partitionId;
+
 /// Lists partition IDs discovered on disk under `<cacheRoot>/partition-*`.
 + (NSArray<NSString *> *)diskPartitionIdentifiers;
 

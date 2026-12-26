@@ -29,8 +29,8 @@ struct BrowserCookie: Hashable {
     var secure: Bool
     var httpOnly: Bool
     var sameSite: SameSite?
-    /// A partitioned (CHIPS) cookie. It cannot be recreated unpartitioned, so it is never
-    /// copied or synced.
+    /// A partitioned (CHIPS) cookie. It belongs to one embedding site, which neither engine lets
+    /// Kelpie name when writing, so it is never copied or synced.
     var partitioned = false
 
     var key: Key { Key(domain: domain.lowercased(), path: path, name: name) }
@@ -41,6 +41,19 @@ struct BrowserCookie: Hashable {
     static func bare(_ domain: String) -> String {
         (domain.hasPrefix(".") ? String(domain.dropFirst()) : domain).lowercased()
     }
+
+    /// The site a cookie counts towards: the last two labels, or three below a second level
+    /// such as `co.uk`. Same rule as `SiteOf` in core-sync.
+    var site: String {
+        let labels = bareDomain.split(separator: ".")
+        guard labels.count > 2, let last = labels.last, last.contains(where: \.isLetter) else { return bareDomain }
+        let wide = last.count == 2 && Self.secondLevels.contains(String(labels[labels.count - 2]))
+        return labels.suffix(wide ? 3 : 2).joined(separator: ".")
+    }
+
+    private static let secondLevels: Set<String> = [
+        "ac", "co", "com", "edu", "gob", "go", "gov", "mil", "ne", "net", "or", "org"
+    ]
 }
 
 // MARK: - WebKit

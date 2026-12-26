@@ -182,13 +182,30 @@ final class PartitionRegistry {
     /// fall back to the ordinary session if a store disappeared during setup.
     func sharePartitionCookies(id: String, opening engine: RendererState.Engine) async throws {
         guard let webKit = entries[id], chromiumEntries[id] != nil else { return }
-        let exchange = exchanges[id] ?? EngineCookieExchange()
-        exchanges[id] = exchange
-        try await exchange.reconcile(
+        try await exchange(for: id, persistent: webKit.persistent).reconcile(
             webKit: .webKit(webKit.dataStore.httpCookieStore),
             chromium: .chromiumPartition(id),
             primary: engine == .chromium ? .webkit : .chromium
         )
+    }
+
+    /// Empties the partition in both engines, so neither gives a cookie back to the other.
+    func deleteAllCookies(id: String) async throws {
+        let webKit = rebind(id: id).map { CookieJar.webKit($0.dataStore.httpCookieStore) }
+        try await webKit?.deleteAll()
+        guard await ensureChromiumCookieStore(id: id) else { return }
+        try await CookieJar.chromiumPartition(id).deleteAll()
+        if let webKit {
+            await exchange(for: id, persistent: entries[id]?.persistent == true).reset(webKit: webKit, chromium: .chromiumPartition(id))
+        }
+    }
+
+    private func exchange(for id: String, persistent: Bool) -> EngineCookieExchange {
+        if let existing = exchanges[id] { return existing }
+        let folder = persistent ? CEFBridge.storageDirectory(forPartition: id) : nil
+        let created = EngineCookieExchange(folder: folder)
+        exchanges[id] = created
+        return created
     }
 
     func hasChromiumPartition(id: String) -> Bool {

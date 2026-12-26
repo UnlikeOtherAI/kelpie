@@ -86,6 +86,17 @@ const syncStatusResponse: HelpField[] = [
       { name: "lastPurgeAt", type: "number|null", description: "When a mass disappearance was last treated as a purge, not a logout" },
     ],
   },
+  {
+    name: "engines",
+    type: "object",
+    description: "macOS Chromium builds only: WebKit/Chromium default-store parity counts",
+    fields: [
+      { name: "shared", type: "number", description: "Cookies both engines hold" },
+      { name: "webkitOnly", type: "number", description: "Cookies only WebKit holds because Chromium did not keep them" },
+      { name: "chromiumOnly", type: "number", description: "Cookies only Chromium holds because WebKit did not keep them" },
+      { name: "partitioned", type: "number", description: "Partitioned (CHIPS) cookies in either engine; never copied" },
+    ],
+  },
 ];
 
 export const cookieMetadata: Record<string, CommandHelp> = {

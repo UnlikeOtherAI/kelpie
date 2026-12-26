@@ -85,8 +85,12 @@ extension BrowserManagementHandler {
 
     @MainActor
     func getCookieSyncStatus(_ body: [String: Any]) async -> [String: Any] {
-        guard let sync = context.cookieSync else { return successResponse(MacCookieSync.unavailableStatus()) }
-        return successResponse(await sync.status())
+        var status = await context.cookieSync?.status() ?? MacCookieSync.unavailableStatus()
+        #if !KELPIE_WEBKIT_ONLY
+        await context.defaultCookies.synchronize()
+        status["engines"] = context.defaultCookies.engineStatus
+        #endif
+        return successResponse(status)
     }
 
     private static func copyFailure(_ key: BrowserCookie.Key, _ error: CookieRequest.CookieError) -> [String: Any] {

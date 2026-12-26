@@ -34,19 +34,6 @@ final class UOAAccountTests: XCTestCase {
         XCTAssertEqual(UOALoginNavigation.title(for: URL(string: "about:blank")), "Login/register")
     }
 
-    #if os(macOS)
-    func testOnlyCookiesTheLoginCreatedOrChangedAreHandedToChromium() throws {
-        func cookie(_ name: String, _ value: String, domain: String = ".google.com") throws -> HTTPCookie {
-            try XCTUnwrap(HTTPCookie(properties: [.name: name, .value: value, .domain: domain, .path: "/"]))
-        }
-        let before = [try cookie("SID", "old"), try cookie("NID", "same"), try cookie("site", "kept", domain: "example.com")]
-        let after = [try cookie("SID", "new"), try cookie("NID", "same"), try cookie("site", "kept", domain: "example.com"), try cookie("HSID", "added")]
-        let changed = UOALoginCookies.changes(from: before, to: after)
-        XCTAssertEqual(changed.map(\.name).sorted(), ["HSID", "SID"])
-        XCTAssertEqual(changed.first { $0.name == "SID" }?.value, "new")
-    }
-    #endif
-
     func testConflictRetriesIntentAgainstLatestListWithoutPersistingAccountData() async throws {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString))
         let store = BookmarkStore(defaults: defaults)

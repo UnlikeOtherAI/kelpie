@@ -37,6 +37,13 @@ cef_basetime_t CEFBridgeBaseTimeFromDate(NSDate * _Nullable value);
 BOOL CEFBridgeIsCEFInitialized(void);
 /// Resolved CEF cache root directory (`root_cache_path`), also used to discover saved profiles before initialization.
 NSString *_Nullable CEFBridgeCacheRootPath(void);
+/// Moves the profile earlier versions of the standalone app kept in the temporary folder,
+/// which macOS empties at a restart along with every login in it. Keeps an existing `root`.
+void CEFBridgeAdoptTemporaryProfile(NSString *temporary, NSString *root);
+/// Clears the `SingletonLock` link (`<host>-<pid>`) an ended run left in the profile. Kelpie
+/// never shuts CEF down, so every run leaves one, and Chromium refuses to start on a link made
+/// under another host name; a Mac's host name changes with its network.
+void CEFBridgeRemoveAbandonedProfileLock(NSString *root);
 /// Purges any deferred `.kelpie-partition-trash` directory under `cacheRoot`.
 void CEFBridgePurgePartitionTrash(NSString *cacheRoot);
 /// Returns a retained `cef_request_context_t` for `partitionId`, or nullptr for the global store.

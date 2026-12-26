@@ -127,6 +127,18 @@ export interface CookieSyncStoreStatus {
   lastPurgeAt: number | null;
 }
 
+/** How well the Mac's two engines agree on the default store. */
+export interface CookieEngineStatus {
+  /** Cookies both engines hold. */
+  shared: number;
+  /** Cookies only WebKit holds because Chromium did not keep them. */
+  webkitOnly: number;
+  /** Cookies only Chromium holds because WebKit did not keep them. */
+  chromiumOnly: number;
+  /** Partitioned (CHIPS) cookies in either engine. They are never copied. */
+  partitioned: number;
+}
+
 export type GetCookieSyncStatusRequest = Record<string, never>;
 
 export interface GetCookieSyncStatusResponse extends SuccessResponse {
@@ -140,6 +152,8 @@ export interface GetCookieSyncStatusResponse extends SuccessResponse {
   listening: boolean;
   peers: CookieSyncPeer[];
   store: CookieSyncStoreStatus;
+  /** Sent by the Mac app that includes Chromium, whether or not device sync runs. */
+  engines?: CookieEngineStatus;
 }
 
 export interface SetCookieRequest {

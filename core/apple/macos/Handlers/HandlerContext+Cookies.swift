@@ -5,7 +5,8 @@ import WebKit
 // MARK: - Cookie stores
 
 extension HandlerContext {
-    /// A cookie store a request reads or writes: the live default store or one partition.
+    /// A cookie store a request reads or writes: the shared default store, through the engine
+    /// the request names, or one partition.
     struct CookieTarget {
         let jar: CookieJar
         /// nil for the default store.
@@ -48,14 +49,14 @@ extension HandlerContext {
                     identity: "partition:chromium:\(partition)"
                 )
             }
-            let identity = defaultCookies.engine == .chromium ? CookieTarget.defaultIdentity : "default:chromium"
-            return CookieTarget(jar: .chromium, partition: nil, identity: identity)
+            return CookieTarget(jar: .chromium, partition: nil, identity: CookieTarget.defaultIdentity)
         }
         #endif
         guard let webKit = renderer as? WKWebViewRenderer else { return defaultCookieTarget }
         if webKit.websiteDataStore === KelpieWebsiteData.store {
-            let identity = defaultCookies.engine == .webkit ? CookieTarget.defaultIdentity : "default:webkit"
-            return CookieTarget(jar: .webKit(KelpieWebsiteData.store.httpCookieStore), partition: nil, identity: identity)
+            return CookieTarget(
+                jar: .webKit(KelpieWebsiteData.store.httpCookieStore), partition: nil, identity: CookieTarget.defaultIdentity
+            )
         }
         let partition = WindowRegistry.shared.allEntriesIncludingDetached()
             .lazy.flatMap(\.tabStore.tabs).first { $0.webkitRenderer === webKit }?.partition
@@ -63,10 +64,26 @@ extension HandlerContext {
         return CookieTarget(jar: .webKit(webKit.websiteDataStore.httpCookieStore), partition: partition, identity: identity)
     }
 
-    /// Runs `body` on the target store; default-store work waits its turn with sync.
+    /// Runs `body` on the target store. The default store is brought in step across both
+    /// engines before and after, so either engine answers for it.
     func withCookies<T>(_ target: CookieTarget, _ body: (CookieJar) async throws -> T) async throws -> T {
         guard profileID == KelpieStorage.profileID else { throw CancellationError() }
-        if target.isDefault { return try await defaultCookies.exclusive(body) }
+        if target.isDefault { return try await defaultCookies.synchronized(target.jar, body) }
         return try await body(target.jar)
+    }
+
+    /// Empties the target store, in both engines where it has two, and returns how many
+    /// cookies it held.
+    func deleteAllCookies(_ target: CookieTarget) async throws -> Int {
+        let count = try await withCookies(target) { try await $0.all() }.count
+        if target.isDefault {
+            try await defaultCookies.deleteAll()
+            return count
+        }
+        try await target.jar.deleteAll()
+        #if !KELPIE_WEBKIT_ONLY
+        if let partition = target.partition { try await PartitionRegistry.shared.deleteAllCookies(id: partition) }
+        #endif
+        return count
     }
 }
