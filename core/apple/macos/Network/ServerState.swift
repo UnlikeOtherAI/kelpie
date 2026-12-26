@@ -78,7 +78,7 @@ final class ServerState: ObservableObject {
         handlerContext.targetsRegisteredTabs = true
         handlerContext.rendererSwitchInProgress = { [weak rendererState] in rendererState?.isSwitching == true }
         handlerContext.activeEngineIsChromium = (startEngine == .chromium)
-        handlerContext.defaultCookies.adoptInitialEngine(startEngine == .chromium ? .chromium : .webkit)
+        handlerContext.defaultCookies.start(engine: startEngine == .chromium ? .chromium : .webkit)
         DefaultCookieStore.removeRetiredJar()
 
         registerHandlers(rendererState: rendererState)
@@ -268,6 +268,7 @@ final class ServerState: ObservableObject {
     func stop() {
         httpServer?.stop()
         httpServer = nil
+        handlerContext.defaultCookies.stop()
         wkRenderer?.invalidate()
         wkRenderer = nil
         handlerContext.renderer = nil

@@ -32,6 +32,7 @@ final class CEFRenderer: RendererEngine {
     private var documentNavigationStart = Date()
     private var capturedDocumentResponseURL: String?
     private var surfaceRefreshTask: Task<Void, Never>?
+    private var cookieWait: Task<Void, Never>?
     private(set) var currentURL: URL?
     private(set) var currentTitle: String = ""
     var isLoading: Bool { pendingURL != nil || documentLoading }
@@ -146,12 +147,26 @@ final class CEFRenderer: RendererEngine {
             if !viewHidden { scheduleSurfaceRefresh() }
         }
         syncSurfaceGeometry(force: createdBridge)
-        guard let url = pendingURL else { return }
+        guard pendingURL != nil, hasSharedCookies(), let url = pendingURL else { return }
         pendingURL = nil
         if let bridge {
             documentLoading = true
             bridge.loadURL(url.absoluteString)
         }
+    }
+
+    /// The first ordinary page after launch waits until WebKit's cookies are in Chromium's
+    /// store. Tabs opened later are prepared before they exist.
+    private func hasSharedCookies() -> Bool {
+        guard partition == nil, CEFGlobalCookies.isAvailable,
+              let cookies = DefaultCookieStore.current, !cookies.isReadyForChromium else { return true }
+        guard cookieWait == nil else { return false }
+        cookieWait = Task { [weak self] in
+            await cookies.synchronize()
+            self?.cookieWait = nil
+            self?.prepareAttachedSurface()
+        }
+        return false
     }
 
     private func syncSurfaceGeometry(force: Bool) {
@@ -170,6 +185,9 @@ final class CEFRenderer: RendererEngine {
     func retire() {
         guard !isRetired else { return }
         isRetired = true
+        cookieWait?.cancel()
+        cookieWait = nil
+        if partition == nil { DefaultCookieStore.current?.synchronizeSoon() }
         certificateWarning = nil
         willDeactivate()
         pendingURL = nil
@@ -287,6 +305,7 @@ final class CEFRenderer: RendererEngine {
             BrowserDiagnostics.forTarget(self).documentResponse = nil
         } else if !documentLoading, previousLoading {
             recordCompletedDocumentNavigation()
+            if partition == nil, let currentURL { KelpieWebsiteData.store.recordVisit(to: currentURL) }
             NotificationCenter.default.post(name: .kelpieChromiumDocumentLoaded, object: nil)
         }
         onStateChange?()

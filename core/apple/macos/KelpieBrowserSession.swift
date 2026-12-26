@@ -55,7 +55,6 @@ public final class KelpieBrowserSession: ObservableObject {
         started = true
         Self.configureSharedURLCacheIfNeeded()
         serverState.startHTTPServer(rendererState: rendererState, listen: localControlEnabled)
-        UOALoginCookies.context = serverState.handlerContext
         startCookieSync()
         NessieConnection.shared.acceptsPersonEvent = { [weak self] event in self?.contains(event) == true }
         NessieConnection.shared.start(context: serverState.handlerContext)

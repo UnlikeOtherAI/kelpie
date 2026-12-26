@@ -79,13 +79,13 @@ extension BrowserManagementHandler {
             guard deleteAll || nameFilter != nil || domainFilter != nil else {
                 return successResponse(["deleted": 0])
             }
-            let deleted = try await context.withCookies(context.cookieTarget(for: renderer)) { jar -> Int in
+            let target = context.cookieTarget(for: renderer)
+            // Only when nothing narrows the scope is the whole store wiped.
+            if deleteAll && nameFilter == nil && domainFilter == nil && urlScope == nil {
+                return successResponse(["deleted": try await context.deleteAllCookies(target)])
+            }
+            let deleted = try await context.withCookies(target) { jar -> Int in
                 var candidates = try await jar.all()
-                // Only when nothing narrows the scope is the whole store wiped.
-                if deleteAll && nameFilter == nil && domainFilter == nil && urlScope == nil {
-                    try await jar.deleteAll()
-                    return candidates.count
-                }
                 if let urlScope { candidates = CookieScope.scoped(candidates, toURL: urlScope) }
                 let doomed = candidates.filter { cookie in
                     (nameFilter == nil || cookie.name == nameFilter) &&
