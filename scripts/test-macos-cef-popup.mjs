@@ -15,13 +15,21 @@ if (!sourceAppPath || !fs.existsSync(sourceAppPath)) {
   process.exit(2);
 }
 
-// Stage an isolated copy and deep ad-hoc sign it so embedded CEF helpers
-// modified by install_name_tool carry valid arm64 signatures.
+// Stage an isolated copy and sign inside-out so CEF helpers modified by
+// install_name_tool keep KelpieHelper.entitlements and valid arm64 signatures.
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kelpie-cef-popup-'));
 const appPath = path.join(tempDir, 'KelpieEmbeddingHost.app');
 const logPath = path.join(tempDir, 'host.log');
+const launchStartedAt = Date.now();
 execFileSync('/usr/bin/ditto', [sourceAppPath, appPath]);
-execFileSync('/usr/bin/codesign', ['--force', '--deep', '--sign', '-', appPath], { stdio: 'pipe' });
+const frameworksDir = path.join(appPath, 'Contents', 'Frameworks');
+const helperEntitlements = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../core/apple/Helpers/KelpieHelper.entitlements');
+for (const entry of fs.readdirSync(frameworksDir)) {
+  if (!entry.startsWith('Kelpie Helper') || !entry.endsWith('.app')) continue;
+  execFileSync('/usr/bin/codesign', ['--force', '--sign', '-', '--entitlements', helperEntitlements, path.join(frameworksDir, entry)], { stdio: 'pipe' });
+}
+execFileSync('/usr/bin/codesign', ['--force', '--sign', '-', path.join(frameworksDir, 'Chromium Embedded Framework.framework')], { stdio: 'pipe' });
+execFileSync('/usr/bin/codesign', ['--force', '--sign', '-', appPath], { stdio: 'pipe' });
 
 const executable = path.join(appPath, 'Contents', 'MacOS', 'KelpieEmbeddingHost');
 if (!fs.existsSync(executable)) {
@@ -29,16 +37,14 @@ if (!fs.existsSync(executable)) {
   process.exit(2);
 }
 
-function sleep(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
+function sleep(ms) { return new Promise((resolve) => setTimeout(resolve, ms)); }
 
 async function freePort() {
   return new Promise((resolve, reject) => {
     const server = net.createServer();
     server.listen(0, '127.0.0.1', () => {
-      const addr = server.address();
-      server.close((err) => (err ? reject(err) : resolve(addr.port)));
+      const { port } = server.address();
+      server.close((err) => (err ? reject(err) : resolve(port)));
     });
     server.on('error', reject);
   });
@@ -100,11 +106,16 @@ function startFixtureServer() {
 }
 
 async function apiPost(port, endpoint, body = {}, extraHeaders = {}) {
-  const res = await fetch(`http://127.0.0.1:${port}${endpoint}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...extraHeaders },
-    body: JSON.stringify(body),
-  });
+  let res;
+  try {
+    res = await fetch(`http://127.0.0.1:${port}${endpoint}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...extraHeaders },
+      body: JSON.stringify(body),
+    });
+  } catch (err) {
+    throw new Error(`POST ${endpoint} (${body.method || ''}) failed: ${err.cause?.message || err.message}`, { cause: err });
+  }
   const text = await res.text();
   if (!text) return { status: res.status, json: null };
   let json;
@@ -218,27 +229,16 @@ async function listAllTabs(port) {
   assert.equal(res.ok, true, `tabs.list failed: ${JSON.stringify(res)}`);
   return res.value;
 }
-
 async function getHttpTabs(port) {
   const { status, json } = await apiPost(port, '/v1/get-tabs', {});
   assert.equal(status, 200);
   assert.equal(json.success, true, `get-tabs failed: ${JSON.stringify(json)}`);
   return json;
 }
-
-async function waitForPopup(port, openerTabId, label) {
-  return waitFor(label, async () => {
-    const tabs = await listAllTabs(port);
-    return tabs.find((t) => t.isPopup === true && t.openerTabId === openerTabId) || null;
-  });
-}
-
-async function waitForTabGone(port, tabIds, label) {
-  return waitFor(label, async () => {
-    const tabs = await listAllTabs(port);
-    return tabIds.every((id) => !tabs.some((t) => t.id === id));
-  });
-}
+const waitForPopup = (port, openerTabId, label) =>
+  waitFor(label, async () => (await listAllTabs(port)).find((t) => t.isPopup === true && t.openerTabId === openerTabId) || null);
+const waitForTabGone = (port, tabIds, label) =>
+  waitFor(label, async () => { const tabs = await listAllTabs(port); return tabIds.every((id) => !tabs.some((t) => t.id === id)); });
 
 async function openChromiumOpener(port, windowId, url, extra = {}) {
   const res = await apiPost(port, '/v1/new-tab', { windowId, engine: 'chromium', url, ...extra });
@@ -455,29 +455,28 @@ async function main() {
   } catch (err) {
     console.error('[cef-popup] FAILED:', err);
     if (fs.existsSync(logPath)) {
-      const text = fs.readFileSync(logPath, 'utf8');
-      console.error('--- Host logs (last 4000 chars) ---');
-      console.error(text.slice(-4000) || '(empty)');
+      console.error('--- Host logs ---\n' + (fs.readFileSync(logPath, 'utf8').slice(-4000) || '(empty)'));
     }
+    await sleep(1000);
+    const reportsDir = path.join(os.homedir(), 'Library', 'Logs', 'DiagnosticReports');
     try {
-      console.error('--- Host processes ---', execFileSync('/usr/bin/pgrep', ['-fl', 'KelpieEmbeddingHost'], { encoding: 'utf8' }));
-    } catch {}
-    const diagPid = hostPid ?? findHostPid(controlPort);
-    if (diagPid) {
-      for (const [label, bin, args] of [
-        ['lsof', '/usr/sbin/lsof', ['-a', '-nP', '-iTCP', '-p', String(diagPid)]],
-        ['sample', '/usr/bin/sample', [String(diagPid), '1', '-mayDie']],
-      ]) {
-        try {
-          console.error(`--- ${label} (${diagPid}) ---\n${execFileSync(bin, args, { encoding: 'utf8', timeout: 8000 }).slice(0, 3500)}`);
-        } catch (e) {
-          console.error(`--- ${label} error --- ${e.message}`);
+      const files = fs.readdirSync(reportsDir)
+        .filter((f) => f.startsWith('KelpieEmbeddingHost') && (f.endsWith('.ips') || f.endsWith('.crash')))
+        .map((f) => ({ f, mtime: fs.statSync(path.join(reportsDir, f)).mtimeMs }))
+        .filter((x) => x.mtime >= launchStartedAt - 5000)
+        .sort((a, b) => b.mtime - a.mtime);
+      if (files.length > 0) {
+        const raw = fs.readFileSync(path.join(reportsDir, files[0].f), 'utf8');
+        const nl = raw.indexOf('\n');
+        const p = nl > 0 && raw.startsWith('{') ? JSON.parse(raw.slice(nl + 1)) : null;
+        if (p) {
+          const frames = (p.threads?.[p.faultingThread ?? 0]?.frames || []).slice(0, 20).map((fr) => `${fr.symbol || '?'} (+${fr.symbolLocation || 0})`);
+          console.error(`--- Crash ${files[0].f} ---`, JSON.stringify({ termination: p.termination, exception: p.exception, asi: p.asi, frames }, null, 2));
+        } else {
+          console.error(`--- Crash ${files[0].f} ---\n` + raw.slice(0, 3000));
         }
       }
-      try {
-        console.error('--- Quartz windows ---', JSON.stringify(listQuartzWindowsForPid(diagPid)));
-      } catch {}
-    }
+    } catch (e) { console.error('--- Crash report read error ---', e.message); }
     process.exitCode = 1;
   } finally {
     fixture.server.close();
