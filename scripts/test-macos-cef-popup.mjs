@@ -165,7 +165,9 @@ async function waitFor(label, fn, timeoutMs = 15000, intervalMs = 150) {
     }
     await sleep(intervalMs);
   }
-  throw new Error(`Timed out waiting for ${label}${lastErr ? `: ${lastErr.message}` : ''}`);
+  throw new Error(
+    `Timed out waiting for ${label}${lastErr ? `: ${lastErr.message}${lastErr.cause ? ` (${lastErr.cause.code || lastErr.cause.message})` : ''}` : ''}`,
+  );
 }
 
 function listQuartzWindowsForPid(pid) {
@@ -257,6 +259,7 @@ async function main() {
   try {
     execFileSync('/usr/bin/open', [
       '-n', '-g',
+      '--env', 'NSUnbufferedIO=YES',
       '--stdout', logPath,
       '--stderr', logPath,
       appPath,
@@ -455,6 +458,22 @@ async function main() {
     try {
       console.error('--- Host processes ---', execFileSync('/usr/bin/pgrep', ['-fl', 'KelpieEmbeddingHost'], { encoding: 'utf8' }));
     } catch {}
+    const diagPid = hostPid ?? findHostPid();
+    if (diagPid) {
+      for (const [label, bin, args] of [
+        ['lsof', '/usr/sbin/lsof', ['-nP', '-iTCP', '-p', String(diagPid)]],
+        ['sample', '/usr/bin/sample', [String(diagPid), '1', '-mayDie']],
+      ]) {
+        try {
+          console.error(`--- ${label} (${diagPid}) ---\n${execFileSync(bin, args, { encoding: 'utf8', timeout: 8000 }).slice(0, 3500)}`);
+        } catch (e) {
+          console.error(`--- ${label} error --- ${e.message}`);
+        }
+      }
+      try {
+        console.error('--- Quartz windows ---', JSON.stringify(listQuartzWindowsForPid(diagPid)));
+      } catch {}
+    }
     process.exitCode = 1;
   } finally {
     fixture.server.close();
