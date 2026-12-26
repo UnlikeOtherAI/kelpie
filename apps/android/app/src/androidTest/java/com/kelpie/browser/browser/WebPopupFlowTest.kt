@@ -2,14 +2,17 @@ package com.kelpie.browser.browser
 
 import android.content.ContextWrapper
 import android.content.SharedPreferences
-import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.accessibility.AccessibilityNodeInfo
 import android.webkit.WebView
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performTextInput
 import androidx.test.platform.app.InstrumentationRegistry
 import com.kelpie.browser.MainActivity
 import com.kelpie.browser.handlers.BrowserManagementHandler
@@ -19,7 +22,6 @@ import com.kelpie.browser.handlers.HandlerContext
 import com.kelpie.browser.network.BrowserGatewayBinding
 import com.kelpie.browser.network.Router
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
@@ -39,14 +41,7 @@ class WebPopupFlowTest {
 
     @Test
     fun popupKeepsOpenerAndClosesAfterPostingResult() {
-        if (ui.onAllNodesWithText("Get Started").fetchSemanticsNodes().isNotEmpty()) {
-            ui.onNodeWithText("Get Started").performClick()
-        }
-        val webView =
-            ui.runOnIdle {
-                val decor = ui.activity.window.decorView
-                requireNotNull(decor.browserView())
-            }
+        val webView = ensureShownBrowserView()
         ui.runOnIdle {
             webView.loadDataWithBaseURL(
                 "https://popup.test/",
@@ -79,10 +74,7 @@ class WebPopupFlowTest {
 
     @Test
     fun newWindowLinkOpensSelectedTabAndKeepsOpenerPage() {
-        if (ui.onAllNodesWithText("Get Started").fetchSemanticsNodes().isNotEmpty()) {
-            ui.onNodeWithText("Get Started").performClick()
-        }
-        val webView = shownBrowserView()
+        val webView = ensureShownBrowserView()
         ui.runOnIdle {
             webView.loadDataWithBaseURL(
                 "https://popup.test/",
@@ -281,14 +273,15 @@ class WebPopupFlowTest {
                 popupEntry.tab.lastAgentActivityAtMs = null
                 handlerContext.dialogState.autoHandler = null
 
-                // Human/unleased branch: WebChromeClient returns false so WebView shows its own dialog
-                // and nothing is queued into DialogState.
+                // Human/unleased branch: WebChromeClient returns false so WebView shows its own native
+                // dialog and nothing is queued into DialogState.
                 InstrumentationRegistry.getInstrumentation().runOnMainSync {
                     popupView.evaluateJavascript("setTimeout(() => { window.humanConfirm = confirm('Human confirm?'); }, 0);", null)
                 }
-                delay(400)
+                ui.waitUntil(5000) { findAccessibilityNodeByText("Human confirm?") != null }
                 assertNull(handlerContext.dialogState.current)
-                InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+                val cancelButton = requireNotNull(findAccessibilityNodeByText("Cancel")) { "Native confirm Cancel button not shown" }
+                assertTrue(cancelButton.performAction(AccessibilityNodeInfo.ACTION_CLICK))
                 ui.waitUntil(5000) { evaluate(popupView, "window.humanConfirm") == "false" }
                 assertNull(handlerContext.dialogState.current)
 
@@ -328,6 +321,35 @@ class WebPopupFlowTest {
                 }
             }
         }
+
+    private fun ensureShownBrowserView(): WebView {
+        if (ui.onAllNodesWithText("Get Started").fetchSemanticsNodes().isNotEmpty()) {
+            ui.onNodeWithText("Get Started").performClick()
+        }
+        val existing = ui.runOnIdle { ui.activity.window.decorView.browserView() }
+        if (existing != null) return existing
+        // Main's lazy Start Page keeps the initial tab without a WebView until first navigation.
+        ui.onNode(hasSetTextAction()).performClick()
+        ui.onNode(hasSetTextAction()).performTextInput("about:blank")
+        ui.onNode(hasSetTextAction()).performImeAction()
+        ui.waitUntil(5000) { ui.runOnIdle { ui.activity.window.decorView.browserView() != null } }
+        return shownBrowserView()
+    }
+
+    private fun findAccessibilityNodeByText(target: String): AccessibilityNodeInfo? {
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val roots =
+            buildList {
+                automation.rootInActiveWindow?.let(::add)
+                automation.windows.forEach { window -> window.root?.let(::add) }
+            }
+        for (root in roots) {
+            val matches = root.findAccessibilityNodeInfosByText(target)
+            val match = matches.firstOrNull { it.text?.toString()?.contains(target, ignoreCase = true) == true }
+            if (match != null) return match
+        }
+        return null
+    }
 
     private fun shownBrowserView(): WebView {
         val decor = ui.runOnIdle { ui.activity.window.decorView }
