@@ -144,25 +144,16 @@ async function mcpCall(port, method, params = {}, tabId = undefined) {
 }
 
 function findHostPid(port) {
-  if (port) {
-    try {
-      const out = execFileSync('/usr/sbin/lsof', ['-t', '-a', '-nP', `-iTCP:${port}`, '-sTCP:LISTEN'], { encoding: 'utf8' }).trim();
-      const pid = Number(out.split(/\s+/)[0]);
-      if (Number.isInteger(pid) && pid > 0) return pid;
-    } catch {}
-    try {
-      const out = execFileSync('/usr/bin/pgrep', ['-f', `--control-port ${port}`], { encoding: 'utf8' }).trim();
-      const pid = Number(out.split(/\s+/)[0]);
-      if (Number.isInteger(pid) && pid > 0) return pid;
-    } catch {}
-  }
   try {
-    const out = execFileSync('/usr/bin/pgrep', ['-f', path.basename(tempDir)], { encoding: 'utf8' }).trim();
-    const pid = Number(out.split(/\s+/)[0]);
-    return Number.isInteger(pid) && pid > 0 ? pid : null;
-  } catch {
-    return null;
-  }
+    const out = execFileSync('/bin/ps', ['-ax', '-o', 'pid=,command='], { encoding: 'utf8' });
+    const needle = port ? `--control-port ${port}` : path.basename(tempDir);
+    for (const line of out.split('\n')) {
+      if (!line.includes('KelpieEmbeddingHost') || !line.includes(needle)) continue;
+      const pid = Number(line.trim().split(/\s+/)[0]);
+      if (Number.isInteger(pid) && pid > 0) return pid;
+    }
+  } catch {}
+  return null;
 }
 
 async function waitFor(label, fn, timeoutMs = 15000, intervalMs = 150) {
