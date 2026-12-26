@@ -2,6 +2,7 @@ package com.kelpie.browser.browser
 
 import android.content.ContextWrapper
 import android.content.SharedPreferences
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
@@ -18,11 +19,13 @@ import com.kelpie.browser.handlers.HandlerContext
 import com.kelpie.browser.network.BrowserGatewayBinding
 import com.kelpie.browser.network.Router
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -216,6 +219,107 @@ class WebPopupFlowTest {
 
                 val (_, afterClose) = router.handle("get-tabs", emptyMap())
                 assertEquals(1, (afterClose["tabs"] as List<*>).size)
+            } finally {
+                withContext(Dispatchers.Main) {
+                    (mainTab.webView.parent as? ViewGroup)?.removeView(mainTab.webView)
+                    tabStore.destroyAllTabs()
+                    SessionStore.clear(isolatedContext)
+                }
+            }
+        }
+
+    @Test
+    fun popupDialogsGateOnAgentLeaseAndAutoHandler() =
+        runBlocking {
+            val testId = "popup-dialog-gate-${UUID.randomUUID()}"
+            val isolatedContext =
+                object : ContextWrapper(ui.activity) {
+                    override fun getSharedPreferences(
+                        name: String,
+                        mode: Int,
+                    ): SharedPreferences = ui.activity.getSharedPreferences("$testId-$name", mode)
+                }
+            val handlerContext = HandlerContext()
+            val router = Router()
+            val tabStore =
+                withContext(Dispatchers.Main) {
+                    HistoryStore.init(isolatedContext)
+                    TabStore(isolatedContext, handlerContext, BrowserState()).also { store ->
+                        handlerContext.tabStore = store
+                        handlerContext.webView = store.activeTab?.webView
+                        EvaluateHandler(handlerContext).register(router)
+                        BrowserManagementHandler(handlerContext, isolatedContext).register(router)
+                        BrowserGatewayBinding(router, handlerContext).register()
+                    }
+                }
+            val mainTab = requireNotNull(tabStore.activeTab)
+            try {
+                withContext(Dispatchers.Main) {
+                    ui.activity.addContentView(
+                        mainTab.webView,
+                        ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
+                    )
+                    mainTab.webView.loadDataWithBaseURL(
+                        "https://dialog-opener.test/",
+                        """
+                        <title>Dialog Opener</title>
+                        <button id="open" onclick="window.child = window.open('about:blank', 'oauth-dialog', 'width=480,height=640')">Open</button>
+                        """.trimIndent(),
+                        "text/html",
+                        "utf-8",
+                        null,
+                    )
+                }
+                ui.waitUntil(5000) { evaluate(mainTab.webView, "document.title") == "\"Dialog Opener\"" }
+                evaluate(mainTab.webView, "document.getElementById('open').click()")
+                ui.waitUntil(5000) { tabStore.popupEntries().size == 1 }
+
+                val popupEntry = tabStore.popupEntries().single()
+                val popupView = popupEntry.tab.webView
+                val popupId = popupEntry.tab.id
+                mainTab.lastAgentActivityAtMs = null
+                popupEntry.tab.lastAgentActivityAtMs = null
+                handlerContext.dialogState.autoHandler = null
+
+                // Human/unleased branch: WebChromeClient returns false so WebView shows its own dialog
+                // and nothing is queued into DialogState.
+                InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                    popupView.evaluateJavascript("setTimeout(() => { window.humanConfirm = confirm('Human confirm?'); }, 0);", null)
+                }
+                delay(400)
+                assertNull(handlerContext.dialogState.current)
+                InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+                ui.waitUntil(5000) { evaluate(popupView, "window.humanConfirm") == "false" }
+                assertNull(handlerContext.dialogState.current)
+
+                // Agent-leased branch (via opener lease): dialog queues into DialogState and resolves via MCP handlers.
+                mainTab.markAgentActivity()
+                InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                    popupView.evaluateJavascript("setTimeout(() => { window.agentConfirm = confirm('Agent confirm?'); }, 0);", null)
+                }
+                ui.waitUntil(5000) { handlerContext.dialogState.current?.message == "Agent confirm?" }
+                val (_, getDialog) = router.handle("get-dialog", mapOf("tabId" to popupId))
+                assertEquals(true, getDialog["showing"])
+                val (_, handleDialog) = router.handle("handle-dialog", mapOf("tabId" to popupId, "action" to "accept"))
+                assertEquals(true, handleDialog["success"])
+                ui.waitUntil(5000) { evaluate(popupView, "window.agentConfirm") == "true" }
+
+                // Auto-handler branch without an active agent lease: resolves automatically via DialogState.
+                mainTab.lastAgentActivityAtMs = null
+                popupEntry.tab.lastAgentActivityAtMs = null
+                handlerContext.dialogState.autoHandler = "accept"
+                handlerContext.dialogState.autoPromptText = "otp-789"
+                InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                    popupView.evaluateJavascript("setTimeout(() => { window.autoPrompt = prompt('OTP?', '000'); }, 0);", null)
+                }
+                ui.waitUntil(5000) { evaluate(popupView, "window.autoPrompt") == "\"otp-789\"" }
+                assertNull(handlerContext.dialogState.current)
+
+                // Page-initiated window.close() posts teardown safely off WebChromeClient.onCloseWindow.
+                InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                    popupView.evaluateJavascript("setTimeout(() => window.close(), 0);", null)
+                }
+                ui.waitUntil(5000) { tabStore.popupEntries().isEmpty() }
             } finally {
                 withContext(Dispatchers.Main) {
                     (mainTab.webView.parent as? ViewGroup)?.removeView(mainTab.webView)

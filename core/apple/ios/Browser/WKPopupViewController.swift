@@ -230,14 +230,10 @@ final class WKPopupViewController: UIViewController, WKNavigationDelegate, WKUID
         if navigationAction.targetFrame?.isMainFrame == true, let url = navigationAction.request.url {
             browserTab?.pendingNavigationURL = url
         }
-        let openerLeased = opener
-            .flatMap { tabStore?.controllableTab(hosting: $0) }
-            .map { tabStore?.hasActiveAgentLease($0) == true } ?? false
-        let keepHTTP = (browserTab.map { tabStore?.hasActiveAgentLease($0) == true } ?? false) || openerLeased
         ExternalAppPrompt.decide(
             navigationAction,
             in: webView,
-            keepHTTPInBrowser: keepHTTP,
+            keepHTTPInBrowser: hasActiveAgentLease,
             decisionHandler: decisionHandler
         )
     }
@@ -306,7 +302,7 @@ final class WKPopupViewController: UIViewController, WKNavigationDelegate, WKUID
         initiatedByFrame frame: WKFrameInfo,
         completionHandler: @escaping () -> Void
     ) {
-        guard let dialogState = handlerContext?.dialogState else {
+        guard shouldQueueDialogsForAgent, let dialogState = handlerContext?.dialogState else {
             completionHandler()
             return
         }
@@ -323,7 +319,7 @@ final class WKPopupViewController: UIViewController, WKNavigationDelegate, WKUID
         initiatedByFrame frame: WKFrameInfo,
         completionHandler: @escaping (Bool) -> Void
     ) {
-        guard let dialogState = handlerContext?.dialogState else {
+        guard shouldQueueDialogsForAgent, let dialogState = handlerContext?.dialogState else {
             completionHandler(false)
             return
         }
@@ -341,7 +337,7 @@ final class WKPopupViewController: UIViewController, WKNavigationDelegate, WKUID
         initiatedByFrame frame: WKFrameInfo,
         completionHandler: @escaping (String?) -> Void
     ) {
-        guard let dialogState = handlerContext?.dialogState else {
+        guard shouldQueueDialogsForAgent, let dialogState = handlerContext?.dialogState else {
             completionHandler(nil)
             return
         }
@@ -353,6 +349,17 @@ final class WKPopupViewController: UIViewController, WKNavigationDelegate, WKUID
     }
 
     // MARK: - Private Helpers
+
+    private var hasActiveAgentLease: Bool {
+        let openerLeased = opener
+            .flatMap { tabStore?.controllableTab(hosting: $0) }
+            .map { tabStore?.hasActiveAgentLease($0) == true } ?? false
+        return (browserTab.map { tabStore?.hasActiveAgentLease($0) == true } ?? false) || openerLeased
+    }
+
+    private var shouldQueueDialogsForAgent: Bool {
+        hasActiveAgentLease || handlerContext?.dialogState.autoHandler != nil
+    }
 
     private func recordNavigationError(_ error: Error, in webView: WKWebView) {
         if browserTab?.certificateWarning != nil { return }

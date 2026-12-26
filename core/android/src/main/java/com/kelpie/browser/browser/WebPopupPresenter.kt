@@ -6,6 +6,8 @@ import android.app.Dialog
 import android.graphics.Bitmap
 import android.net.Uri
 import android.net.http.SslError
+import android.os.Handler
+import android.os.Looper
 import android.os.Message
 import android.view.ViewGroup
 import android.webkit.JsPromptResult
@@ -47,6 +49,7 @@ internal class WebPopupPresenter(
         val teardown: () -> Unit,
     )
 
+    private val mainHandler = Handler(Looper.getMainLooper())
     private val popups = LinkedHashMap<WebView, PopupRecord>()
 
     fun hasPopupFor(opener: WebView): Boolean = synchronized(popups) { popups.values.any { it.opener === opener } }
@@ -113,7 +116,10 @@ internal class WebPopupPresenter(
         }
         val dismissPopup = {
             try {
-                dialog.dismiss()
+                if (dialog.isShowing) {
+                    dialog.dismiss()
+                }
+            } catch (_: IllegalArgumentException) {
             } finally {
                 teardown()
             }
@@ -135,7 +141,7 @@ internal class WebPopupPresenter(
             addView(view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         }
         view.webViewClient = popupWebViewClient(tab, partition, origin)
-        view.webChromeClient = popupWebChromeClient(tab, partition, dismissPopup)
+        view.webChromeClient = popupWebChromeClient(tab, opener, openerTabId, partition, dismissPopup)
         dialog.setContentView(content)
         dialog.setOnDismissListener { teardown() }
         val entry =
@@ -325,8 +331,26 @@ internal class WebPopupPresenter(
             }
         }
 
+    private fun shouldQueueDialogsForAgent(
+        tab: BrowserTab,
+        opener: WebView,
+        openerTabId: String?,
+    ): Boolean {
+        val store = handlerContext.tabStore
+        val tabLeased = store?.memoryManager?.hasActiveAgentLease(tab) == true
+        val openerTab = store?.findControllableTabByWebView(opener) ?: openerTabId?.let { store?.findControllableTab(it) }
+        val openerLeased = openerTab != null && store.memoryManager.hasActiveAgentLease(openerTab)
+        return shouldQueueDialogForAgent(
+            tabHasAgentLease = tabLeased,
+            openerHasAgentLease = openerLeased,
+            autoHandler = handlerContext.dialogState.autoHandler,
+        )
+    }
+
     private fun popupWebChromeClient(
         tab: BrowserTab,
+        opener: WebView,
+        openerTabId: String?,
         partition: String?,
         dismissPopup: () -> Unit,
     ): WebChromeClient =
@@ -344,6 +368,7 @@ internal class WebPopupPresenter(
                 message: String?,
                 result: JsResult,
             ): Boolean {
+                if (!shouldQueueDialogsForAgent(tab, opener, openerTabId)) return false
                 handlerContext.dialogState.enqueue(
                     DialogState.PendingDialog(
                         tabId = tab.id,
@@ -363,6 +388,7 @@ internal class WebPopupPresenter(
                 message: String?,
                 result: JsResult,
             ): Boolean {
+                if (!shouldQueueDialogsForAgent(tab, opener, openerTabId)) return false
                 handlerContext.dialogState.enqueue(
                     DialogState.PendingDialog(
                         tabId = tab.id,
@@ -383,6 +409,7 @@ internal class WebPopupPresenter(
                 defaultValue: String?,
                 result: JsPromptResult,
             ): Boolean {
+                if (!shouldQueueDialogsForAgent(tab, opener, openerTabId)) return false
                 handlerContext.dialogState.enqueue(
                     DialogState.PendingDialog(
                         tabId = tab.id,
@@ -403,10 +430,19 @@ internal class WebPopupPresenter(
                 resultMsg: Message,
             ): Boolean = if (isDialog) open(view, tab.id, partition, resultMsg) else openTab(partition, resultMsg)
 
-            override fun onCloseWindow(window: WebView) = dismissPopup()
+            override fun onCloseWindow(window: WebView) {
+                // Post dismissal and WebView.destroy() off WebView's own callback stack.
+                mainHandler.post { dismissPopup() }
+            }
         }
 
     companion object {
         fun popupWindowId(tabId: String): String = "popup-$tabId"
+
+        internal fun shouldQueueDialogForAgent(
+            tabHasAgentLease: Boolean,
+            openerHasAgentLease: Boolean,
+            autoHandler: String?,
+        ): Boolean = tabHasAgentLease || openerHasAgentLease || autoHandler != null
     }
 }

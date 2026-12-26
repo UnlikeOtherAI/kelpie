@@ -156,4 +156,43 @@ class PopupTabControlTest {
                 }
             assertEquals(false, missing["success"])
         }
+
+    @Test
+    fun popupDialogQueueingRequiresActiveAgentLeaseOrAutoHandler() {
+        assertFalse(
+            WebPopupPresenter.shouldQueueDialogForAgent(
+                tabHasAgentLease = false,
+                openerHasAgentLease = false,
+                autoHandler = null,
+            ),
+        )
+        assertTrue(
+            WebPopupPresenter.shouldQueueDialogForAgent(
+                tabHasAgentLease = true,
+                openerHasAgentLease = false,
+                autoHandler = null,
+            ),
+        )
+        assertTrue(
+            WebPopupPresenter.shouldQueueDialogForAgent(
+                tabHasAgentLease = false,
+                openerHasAgentLease = true,
+                autoHandler = null,
+            ),
+        )
+        assertTrue(
+            WebPopupPresenter.shouldQueueDialogForAgent(
+                tabHasAgentLease = false,
+                openerHasAgentLease = false,
+                autoHandler = "accept",
+            ),
+        )
+        assertTrue(
+            WebPopupPresenter.shouldQueueDialogForAgent(
+                tabHasAgentLease = false,
+                openerHasAgentLease = false,
+                autoHandler = "dismiss",
+            ),
+        )
+    }
 }
