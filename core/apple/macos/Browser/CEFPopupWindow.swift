@@ -16,6 +16,7 @@ final class CEFPopupWindow: NSObject, NSWindowDelegate, BrowserPopupWindow {
     private weak var tabHost: TabStore?
     private weak var openerWindow: NSWindow?
     private var urlObservation: AnyCancellable?
+    private var isClosed = false
 
     init(opener: Tab, targetURL: URL?, suggestedSize: CGSize, tabHost: TabStore) {
         let parent = opener.chromiumRenderer?.containerView.window
@@ -121,10 +122,17 @@ final class CEFPopupWindow: NSObject, NSWindowDelegate, BrowserPopupWindow {
         window.makeKeyAndOrderFront(nil)
     }
 
-    func close() { window.close() }
+    func close() {
+        guard !isClosed else { return }
+        window.close()
+    }
 
     func windowWillClose(_ notification: Notification) {
+        guard !isClosed else { return }
+        isClosed = true
         let restoreFocus = window.isKeyWindow
+        window.delegate = nil
+        urlObservation = nil
         WindowRegistry.shared.unregister(id: id.uuidString)
         tabStore.closeAll()
         if restoreFocus, openerWindow?.isVisible == true { openerWindow?.makeKeyAndOrderFront(nil) }
