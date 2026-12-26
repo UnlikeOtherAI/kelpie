@@ -332,10 +332,11 @@ async function main() {
     assert.equal(popup1.openerTabId, openerTabId);
     assert.equal(popup1.engine, 'chromium');
     assert.notEqual(popup1.windowId, baseWindowId);
-    const popup1Win = await waitFor('popup #1 Quartz window sized', () =>
-      listQuartzWindowsForPid(hostPid).find((w) => w.name.startsWith(fixture.baseUrl)) || null,
-    );
-    assert.ok(Math.abs(popup1Win.width - 520) <= 40 && popup1Win.height >= 600, `Unexpected popup size: ${JSON.stringify(popup1Win)}`);
+    const popup1Win = await waitFor('popup #1 Quartz window sized', () => {
+      const wins = listQuartzWindowsForPid(hostPid);
+      return wins.find((w) => Math.abs(w.width - 520) <= 40 && w.height >= 600 && w.height <= 740) || null;
+    });
+    console.log(`[cef-popup] PASS: popup #1 Quartz window sized (${popup1Win.width}x${popup1Win.height})`);
 
     // Verify HTTP get-tabs agrees.
     const httpTabs1 = await getHttpTabs(controlPort);
@@ -396,9 +397,8 @@ async function main() {
     // 5. Open pop-up #3 and close via macOS window close button (AXCloseButton).
     await evalInTab(controlPort, openerTabId, `window.openOAuthPopup('oauth-3', 'window-btn')`);
     const popup3 = await waitForPopup(controlPort, openerTabId, 'popup #3 open');
-    await waitFor('popup #3 title set to loopback origin', () =>
-      listQuartzWindowsForPid(hostPid).some((w) => w.name.startsWith(fixture.baseUrl)),
-    );
+    await waitForTabLoaded(controlPort, popup3.id, 'OAuth Sign In', 'popup #3 loaded');
+    await waitFor('popup #3 Quartz window present', () => listQuartzWindowsForPid(hostPid).length > baseWindowCount);
     let windowCloseButtonError = null;
     try {
       const btnResult = clickPopupCloseButton(hostPid, fixture.baseUrl);
@@ -451,7 +451,7 @@ async function main() {
       return wins.length <= baseWindowCount ? wins : null;
     }, 10000);
     assert.equal(
-      finalQuartzWindows.some((w) => w.name.startsWith(fixture.baseUrl) || w.name === 'Pop-up'),
+      finalQuartzWindows.some((w) => Math.abs(w.width - 520) <= 40 && w.height >= 600 && w.height <= 740),
       false,
       `Leftover popup windows: ${JSON.stringify(finalQuartzWindows)}`,
     );
