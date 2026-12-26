@@ -19,7 +19,6 @@ if (!sourceAppPath || !fs.existsSync(sourceAppPath)) {
 // install_name_tool keep KelpieHelper.entitlements and valid arm64 signatures.
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kelpie-cef-popup-'));
 const appPath = path.join(tempDir, 'KelpieEmbeddingHost.app');
-const logPath = path.join(tempDir, 'host.log');
 const launchStartedAt = Date.now();
 execFileSync('/usr/bin/ditto', [sourceAppPath, appPath]);
 const frameworksDir = path.join(appPath, 'Contents', 'Frameworks');
@@ -32,10 +31,7 @@ execFileSync('/usr/bin/codesign', ['--force', '--sign', '-', path.join(framework
 execFileSync('/usr/bin/codesign', ['--force', '--sign', '-', appPath], { stdio: 'pipe' });
 
 const executable = path.join(appPath, 'Contents', 'MacOS', 'KelpieEmbeddingHost');
-if (!fs.existsSync(executable)) {
-  console.error(`Executable not found: ${executable}`);
-  process.exit(2);
-}
+assert.ok(fs.existsSync(executable), `Executable not found: ${executable}`);
 
 function sleep(ms) { return new Promise((resolve) => setTimeout(resolve, ms)); }
 
@@ -194,21 +190,25 @@ function listQuartzWindowsForPid(pid) {
 }
 
 function clickPopupCloseButton(pid, titlePrefix) {
-  const script = `
-tell application "System Events"
-  set procList to (every process whose unix id is ${pid})
-  if (count of procList) is 0 then error "Process ${pid} not found in System Events"
-  set p to item 1 of procList
-  set matchingWins to (every window of p whose name starts with "${titlePrefix}")
-  if (count of matchingWins) is 0 then error "No window starting with ${titlePrefix}"
-  set w to item 1 of matchingWins
-  set closeButtons to (every button of w whose subrole is "AXCloseButton")
-  if (count of closeButtons) is 0 then error "No AXCloseButton on popup window"
-  click item 1 of closeButtons
-  return "clicked-ax-close-button"
-end tell
-`;
-  return execFileSync('/usr/bin/osascript', ['-e', script], { encoding: 'utf8' }).trim();
+  const swiftCode = [
+    'import ApplicationServices; import Foundation',
+    'guard AXIsProcessTrusted() else { fputs("AX_NOT_TRUSTED: Accessibility not granted to Bella worker\\n", stderr); exit(3) }',
+    `let app = AXUIElementCreateApplication(Int32(${pid}))`,
+    'var winsRef: CFTypeRef?',
+    'guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &winsRef) == .success, let wins = winsRef as? [AXUIElement] else { fputs("AX_NO_WINDOWS\\n", stderr); exit(4) }',
+    `let prefix = ${JSON.stringify(titlePrefix)}`,
+    'for w in wins {',
+    '  var titleRef: CFTypeRef?; _ = AXUIElementCopyAttributeValue(w, kAXTitleAttribute as CFString, &titleRef)',
+    '  guard let title = titleRef as? String, title.hasPrefix(prefix) else { continue }',
+    '  var btnRef: CFTypeRef?',
+    '  guard AXUIElementCopyAttributeValue(w, kAXCloseButtonAttribute as CFString, &btnRef) == .success else { fputs("AX_NO_CLOSE_BUTTON\\n", stderr); exit(5) }',
+    '  let err = AXUIElementPerformAction(btnRef as! AXUIElement, kAXPressAction as CFString)',
+    '  if err == .success { print("clicked-ax-close-button:\\(title)"); exit(0) }',
+    '  fputs("AX_PRESS_FAILED:\\(err.rawValue)\\n", stderr); exit(6)',
+    '}',
+    'fputs("AX_WINDOW_NOT_FOUND\\n", stderr); exit(7)',
+  ].join('\n');
+  return execFileSync('/usr/bin/swift', ['-e', swiftCode], { encoding: 'utf8', timeout: 15000 }).trim();
 }
 
 async function listAllTabs(port) {
