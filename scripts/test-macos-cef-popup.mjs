@@ -256,6 +256,11 @@ async function main() {
   const fixture = await startFixtureServer();
   let hostPid = null;
 
+  const savedStateDir = path.join(
+    os.homedir(), 'Library', 'Saved Application State', 'com.unlikeotherai.kelpie.embeddingverify.macos.savedState',
+  );
+  fs.rmSync(savedStateDir, { recursive: true, force: true });
+
   try {
     execFileSync('/usr/bin/open', [
       '-n', '-g',
@@ -265,6 +270,8 @@ async function main() {
       appPath,
       '--args',
       '--control-port', String(controlPort),
+      '-ApplePersistenceIgnoreState', 'YES',
+      '-NSQuitAlwaysKeepsWindows', 'NO',
       '-hideWelcomeCard', 'YES',
       '-sessionTabs', '',
       '-sessionTabURLs', '()',
@@ -301,37 +308,23 @@ async function main() {
     console.log(`[cef-popup] Host pid=${hostPid} port=${controlPort} baseWindowId=${baseWindowId} quartzWindows=${baseWindowCount}`);
 
     // Create an active Chromium opener tab in the main window.
-    const createdOpener = await apiPost(controlPort, '/v1/new-tab', {
-      windowId: baseWindowId,
-      engine: 'chromium',
-      url: `${fixture.baseUrl}/opener`,
-    });
-    assert.equal(createdOpener.json.success, true, `new-tab chromium failed: ${JSON.stringify(createdOpener.json)}`);
-    const openerTabId = createdOpener.json.tab.id;
-    assert.equal(createdOpener.json.tab.engine, 'chromium');
-
-    // Select the Chromium tab so it is active & visible, then wait for /opener to load.
-    await mcpCall(controlPort, 'tabs.select', {}, openerTabId);
-    await waitFor('opener page ready', async () => {
-      const { json } = await apiPost(controlPort, '/v1/evaluate', {
-        tabId: openerTabId,
-        expression: 'typeof window.openOAuthPopup === "function" && document.title',
-      });
-      return json.success && json.result === 'CEF Opener';
-    }, 20000);
+    const openerTab = await openChromiumOpener(controlPort, baseWindowId, `${fixture.baseUrl}/opener`);
+    const openerTabId = openerTab.id;
+    assert.equal(openerTab.engine, 'chromium');
 
     // 1. Open Chromium pop-up via window.open with explicit size.
     const opened1 = await evalInTab(controlPort, openerTabId, `window.openOAuthPopup('oauth-1', 'primary')`);
     assert.equal(opened1, true, 'window.openOAuthPopup returned false');
 
-    const popup1 = await waitFor('popup #1 in tabs.list', async () => {
-      const tabs = await listAllTabs(controlPort);
-      return tabs.find((t) => t.isPopup === true && t.openerTabId === openerTabId) || null;
-    });
+    const popup1 = await waitForPopup(controlPort, openerTabId, 'popup #1 in tabs.list');
     assert.equal(popup1.isPopup, true);
     assert.equal(popup1.openerTabId, openerTabId);
     assert.equal(popup1.engine, 'chromium');
     assert.notEqual(popup1.windowId, baseWindowId);
+    const popup1Win = await waitFor('popup #1 Quartz window sized', () =>
+      listQuartzWindowsForPid(hostPid).find((w) => w.name.startsWith(fixture.baseUrl)) || null,
+    );
+    assert.ok(Math.abs(popup1Win.width - 520) <= 40 && popup1Win.height >= 600, `Unexpected popup size: ${JSON.stringify(popup1Win)}`);
 
     // Verify HTTP get-tabs agrees.
     const httpTabs1 = await getHttpTabs(controlPort);
@@ -394,13 +387,16 @@ async function main() {
     await waitFor('popup #3 title set to loopback origin', () =>
       listQuartzWindowsForPid(hostPid).some((w) => w.name.startsWith(fixture.baseUrl)),
     );
+    let windowCloseButtonError = null;
     try {
       const btnResult = clickPopupCloseButton(hostPid, fixture.baseUrl);
       await waitForTabGone(controlPort, [popup3.id], 'popup #3 closed by window button');
       console.log(`[cef-popup] PASS: window close button (${btnResult})`);
     } catch (err) {
+      windowCloseButtonError = err;
       console.error(`[cef-popup] WINDOW_CLOSE_BUTTON_BLOCKED: ${err.message}`);
-      throw err;
+      await mcpCall(controlPort, 'tabs.close', {}, popup3.id).catch(() => {});
+      await waitForTabGone(controlPort, [popup3.id], 'popup #3 fallback cleanup').catch(() => {});
     }
 
     // 6. Close the opener tab while pop-up #4 is still open -> cascade close.
@@ -448,6 +444,7 @@ async function main() {
       `Leftover popup windows: ${JSON.stringify(finalQuartzWindows)}`,
     );
     console.log(`[cef-popup] PASS: host alive, zero popups, quartzWindows=${finalQuartzWindows.length} (baseline=${baseWindowCount})`);
+    if (windowCloseButtonError) throw windowCloseButtonError;
   } catch (err) {
     console.error('[cef-popup] FAILED:', err);
     if (fs.existsSync(logPath)) {
@@ -461,7 +458,7 @@ async function main() {
     const diagPid = hostPid ?? findHostPid();
     if (diagPid) {
       for (const [label, bin, args] of [
-        ['lsof', '/usr/sbin/lsof', ['-nP', '-iTCP', '-p', String(diagPid)]],
+        ['lsof', '/usr/sbin/lsof', ['-a', '-nP', '-iTCP', '-p', String(diagPid)]],
         ['sample', '/usr/bin/sample', [String(diagPid), '1', '-mayDie']],
       ]) {
         try {
@@ -480,9 +477,10 @@ async function main() {
     const pid = hostPid ?? findHostPid();
     if (pid) {
       try { process.kill(pid, 'SIGTERM'); } catch {}
-      await sleep(1000);
-      try { process.kill(pid, 'SIGKILL'); } catch {}
+      for (let i = 0; i < 15 && findHostPid() === pid; i += 1) await sleep(200);
+      if (findHostPid() === pid) { try { process.kill(pid, 'SIGKILL'); } catch {} }
     }
+    fs.rmSync(savedStateDir, { recursive: true, force: true });
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
 }
