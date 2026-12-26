@@ -143,9 +143,21 @@ async function mcpCall(port, method, params = {}, tabId = undefined) {
   return JSON.parse(text);
 }
 
-function findHostPid() {
+function findHostPid(port) {
+  if (port) {
+    try {
+      const out = execFileSync('/usr/sbin/lsof', ['-t', '-a', '-nP', `-iTCP:${port}`, '-sTCP:LISTEN'], { encoding: 'utf8' }).trim();
+      const pid = Number(out.split(/\s+/)[0]);
+      if (Number.isInteger(pid) && pid > 0) return pid;
+    } catch {}
+    try {
+      const out = execFileSync('/usr/bin/pgrep', ['-f', `--control-port ${port}`], { encoding: 'utf8' }).trim();
+      const pid = Number(out.split(/\s+/)[0]);
+      if (Number.isInteger(pid) && pid > 0) return pid;
+    } catch {}
+  }
   try {
-    const out = execFileSync('/usr/bin/pgrep', ['-f', executable], { encoding: 'utf8' }).trim();
+    const out = execFileSync('/usr/bin/pgrep', ['-f', path.basename(tempDir)], { encoding: 'utf8' }).trim();
     const pid = Number(out.split(/\s+/)[0]);
     return Number.isInteger(pid) && pid > 0 ? pid : null;
   } catch {
@@ -281,7 +293,7 @@ async function main() {
       const res = await fetch(`http://127.0.0.1:${controlPort}/health`);
       return res.ok;
     }, 30000);
-    hostPid = await waitFor('KelpieEmbeddingHost pid', () => findHostPid(), 5000);
+    hostPid = await waitFor('KelpieEmbeddingHost pid', () => findHostPid(controlPort), 5000);
 
     // Initialize MCP session.
     const initResp = await apiPost(
@@ -429,7 +441,7 @@ async function main() {
     console.log('[cef-popup] PASS: partitioned pop-up metadata, cookie isolation, and cascade close');
 
     // 8. Final check: process alive, zero popups registered, no leftover/empty popup windows.
-    assert.equal(findHostPid(), hostPid, 'Host process crashed during test');
+    assert.equal(findHostPid(controlPort), hostPid, 'Host process crashed during test');
     const healthRes = await fetch(`http://127.0.0.1:${controlPort}/health`);
     assert.equal(healthRes.status, 200);
     const finalTabs = await listAllTabs(controlPort);
@@ -455,7 +467,7 @@ async function main() {
     try {
       console.error('--- Host processes ---', execFileSync('/usr/bin/pgrep', ['-fl', 'KelpieEmbeddingHost'], { encoding: 'utf8' }));
     } catch {}
-    const diagPid = hostPid ?? findHostPid();
+    const diagPid = hostPid ?? findHostPid(controlPort);
     if (diagPid) {
       for (const [label, bin, args] of [
         ['lsof', '/usr/sbin/lsof', ['-a', '-nP', '-iTCP', '-p', String(diagPid)]],
@@ -474,11 +486,11 @@ async function main() {
     process.exitCode = 1;
   } finally {
     fixture.server.close();
-    const pid = hostPid ?? findHostPid();
+    const pid = hostPid ?? findHostPid(controlPort);
     if (pid) {
       try { process.kill(pid, 'SIGTERM'); } catch {}
-      for (let i = 0; i < 15 && findHostPid() === pid; i += 1) await sleep(200);
-      if (findHostPid() === pid) { try { process.kill(pid, 'SIGKILL'); } catch {} }
+      for (let i = 0; i < 15 && findHostPid(controlPort) === pid; i += 1) await sleep(200);
+      if (findHostPid(controlPort) === pid) { try { process.kill(pid, 'SIGKILL'); } catch {} }
     }
     fs.rmSync(savedStateDir, { recursive: true, force: true });
     fs.rmSync(tempDir, { recursive: true, force: true });
