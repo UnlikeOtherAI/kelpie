@@ -227,15 +227,21 @@ const waitForPopup = (port, openerTabId, label) =>
 const waitForTabGone = (port, tabIds, label) =>
   waitFor(label, async () => { const tabs = await listAllTabs(port); return tabIds.every((id) => !tabs.some((t) => t.id === id)); });
 
+const waitForTabLoaded = (port, tabId, titlePart, label) =>
+  waitFor(label, async () => {
+    const tab = (await listAllTabs(port)).find((t) => t.id === tabId);
+    return tab && !tab.isLoading && (!titlePart || String(tab.title || '').includes(titlePart)) ? tab : null;
+  }, 25000);
+
 async function openChromiumOpener(port, windowId, url, extra = {}) {
   const res = await apiPost(port, '/v1/new-tab', { windowId, engine: 'chromium', url, ...extra });
   assert.equal(res.json.success, true, `new-tab chromium failed: ${JSON.stringify(res.json)}`);
   const tabId = res.json.tab.id;
-  await mcpCall(port, 'tabs.select', {}, tabId);
-  await waitFor(`opener ${tabId} ready`, async () => {
-    const { json } = await apiPost(port, '/v1/evaluate', { tabId, expression: 'typeof window.openOAuthPopup === "function"' });
-    return json.success && json.result === true;
-  }, 20000);
+  const sel = await mcpCall(port, 'tabs.select', {}, tabId);
+  assert.equal(sel.ok, true, `tabs.select failed on ${tabId}: ${JSON.stringify(sel)}`);
+  await waitForTabLoaded(port, tabId, 'CEF Opener', `opener ${tabId} loaded`);
+  const ready = await evalInTab(port, tabId, 'typeof window.openOAuthPopup === "function"');
+  assert.equal(ready, true, `opener ${tabId} missing openOAuthPopup`);
   return res.json.tab;
 }
 
@@ -257,6 +263,12 @@ async function main() {
     os.homedir(), 'Library', 'Saved Application State', 'com.unlikeotherai.kelpie.embeddingverify.macos.savedState',
   );
   fs.rmSync(savedStateDir, { recursive: true, force: true });
+  const cefCacheDir = path.join(
+    os.homedir(), 'Library', 'Application Support', 'com.unlikeotherai.kelpie.embeddingverify.macos', 'kelpie-cef-cache',
+  );
+  for (const name of ['SingletonLock', 'SingletonCookie', 'SingletonSocket']) {
+    fs.rmSync(path.join(cefCacheDir, name), { force: true });
+  }
 
   try {
     hostProc = spawn(executable, [
@@ -333,7 +345,8 @@ async function main() {
     assert.equal(httpPopup1.isPopup, true);
     assert.equal(httpPopup1.openerTabId, openerTabId);
 
-    // Wait for popup #1 OAuth page DOM to be ready.
+    // Wait for popup #1 OAuth page to finish loading before snapshotting.
+    await waitForTabLoaded(controlPort, popup1.id, 'OAuth Sign In', 'popup #1 loaded');
     await waitFor('popup #1 OAuth DOM', async () => {
       const snap = await mcpCall(controlPort, 'tab.snapshot', { maxChars: 4000, maxElements: 50 }, popup1.id);
       if (!snap.ok) return null;
@@ -417,10 +430,9 @@ async function main() {
     await evalInTab(controlPort, partOpener.id, `window.openOAuthPopup('oauth-5', 'partitioned')`);
     const partPopup = await waitForPopup(controlPort, partOpener.id, 'partitioned popup open');
     assert.equal(partPopup.partition, partitionName, `Expected partition ${partitionName}, got ${JSON.stringify(partPopup)}`);
-    await waitFor('partitioned popup sees partition cookie', async () => {
-      const { json } = await apiPost(controlPort, '/v1/evaluate', { tabId: partPopup.id, expression: 'document.cookie' });
-      return json.success && typeof json.result === 'string' && json.result.includes('cef_part_secret=iso42');
-    }, 20000);
+    await waitForTabLoaded(controlPort, partPopup.id, 'OAuth Sign In', 'partitioned popup loaded');
+    const partCookies = await evalInTab(controlPort, partPopup.id, 'document.cookie');
+    assert.ok(String(partCookies).includes('cef_part_secret=iso42'), `Partition cookie missing in popup: ${partCookies}`);
     const defaultCookies = await evalInTab(controlPort, openerTabId, 'document.cookie');
     assert.equal(String(defaultCookies).includes('cef_part_secret=iso42'), false, `Cookie leaked: ${defaultCookies}`);
     assert.equal((await mcpCall(controlPort, 'tabs.close', {}, partOpener.id)).ok, true);
