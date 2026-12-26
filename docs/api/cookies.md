@@ -271,6 +271,9 @@ Response:
   "store": {
     "entries": 812, "tombstones": 40, "localOnly": 0, "unapplied": 1,
     "skipped": 0, "warming": false, "lastPurgeAt": null
+  },
+  "engines": {
+    "shared": 812, "webkitOnly": 0, "chromiumOnly": 0, "partitioned": 3
   }
 }
 ```
@@ -292,5 +295,6 @@ Response:
 | `store.warming` | `true` for up to 30 s after launch while peers' cookies arrive |
 | `store.merging` | `true` while a batch of peer changes is being written |
 | `store.lastPurgeAt` | Unix milliseconds of the last scan treated as a purge, or `null` |
+| `engines` | macOS builds with Chromium only (present even when device sync is off): counts for WebKit/Chromium default-store parity (`shared`, `webkitOnly`, `chromiumOnly`, `partitioned`) |
 
 The status reports counts only. It never names a cookie or a domain.
