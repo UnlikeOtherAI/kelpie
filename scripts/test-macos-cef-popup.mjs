@@ -6,13 +6,21 @@ import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
+import os from 'node:os';
 import path from 'node:path';
 
-const appPath = process.argv[2];
-if (!appPath || !fs.existsSync(appPath)) {
+const sourceAppPath = process.argv[2];
+if (!sourceAppPath || !fs.existsSync(sourceAppPath)) {
   console.error('Usage: node scripts/test-macos-cef-popup.mjs <path-to-KelpieEmbeddingHost.app>');
   process.exit(2);
 }
+
+// Stage an isolated copy and deep ad-hoc sign it so embedded CEF helpers
+// modified by install_name_tool carry valid arm64 signatures.
+const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kelpie-cef-popup-'));
+const appPath = path.join(tempDir, 'KelpieEmbeddingHost.app');
+execFileSync('/usr/bin/ditto', [sourceAppPath, appPath]);
+execFileSync('/usr/bin/codesign', ['--force', '--deep', '--sign', '-', appPath], { stdio: 'pipe' });
 
 const executable = path.join(appPath, 'Contents', 'MacOS', 'KelpieEmbeddingHost');
 if (!fs.existsSync(executable)) {
@@ -40,44 +48,31 @@ function startFixtureServer() {
     const reqUrl = new URL(req.url, 'http://127.0.0.1');
     if (reqUrl.pathname === '/opener') {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-      res.end(`<!doctype html>
-<html>
-<head><title>CEF Opener</title></head>
-<body>
-  <h1>Opener Host</h1>
-  <div id="status">waiting</div>
-  <button id="open-oauth">Open OAuth</button>
+      res.end(`<!doctype html><title>CEF Opener</title><body>
+  <h1>Opener Host</h1><div id="status">waiting</div><button id="open-oauth">Open OAuth</button>
   <script>
     window.receivedMessages = [];
-    window.addEventListener('message', (event) => {
-      window.receivedMessages.push(event.data);
-      document.getElementById('status').textContent =
-        typeof event.data === 'object' ? JSON.stringify(event.data) : String(event.data);
+    window.addEventListener('message', (e) => {
+      window.receivedMessages.push(e.data);
+      document.getElementById('status').textContent = typeof e.data === 'object' ? JSON.stringify(e.data) : String(e.data);
     });
     window.openOAuthPopup = function(name, tag) {
       const url = location.origin + '/oauth?tag=' + encodeURIComponent(tag || 'default');
       window.lastPopup = window.open(url, name || 'oauth-cef', 'width=520,height=640');
       return !!window.lastPopup;
     };
-    document.getElementById('open-oauth').addEventListener('click', () => {
-      window.openOAuthPopup('oauth-click', 'click');
-    });
-  </script>
-</body>
-</html>`);
+    document.getElementById('open-oauth').addEventListener('click', () => window.openOAuthPopup('oauth-click', 'click'));
+  </script></body>`);
       return;
     }
     if (reqUrl.pathname === '/oauth') {
       const tag = reqUrl.searchParams.get('tag') || 'default';
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-      res.end(`<!doctype html>
-<html>
-<head><title>OAuth Sign In (${tag})</title></head>
+      res.end(`<!doctype html><title>OAuth Sign In (${tag})</title>
 <body style="font:16px system-ui;padding:20px">
   <h1>Sign in with Provider (${tag})</h1>
   <label>Email <input id="email" type="text" value=""></label>
-  <button id="approve">Approve</button>
-  <button id="self-close">Done</button>
+  <button id="approve">Approve</button><button id="self-close">Done</button>
   <script>
     window.approved = 0;
     document.getElementById('approve').addEventListener('click', () => {
@@ -87,12 +82,8 @@ function startFixtureServer() {
         window.opener.postMessage({ type: 'oauth-approved', email, tag: ${JSON.stringify(tag)} }, '*');
       }
     });
-    document.getElementById('self-close').addEventListener('click', () => {
-      window.close();
-    });
-  </script>
-</body>
-</html>`);
+    document.getElementById('self-close').addEventListener('click', () => window.close());
+  </script></body>`);
       return;
     }
     res.writeHead(404);
@@ -225,16 +216,23 @@ async function main() {
         '-sessionTabs', '',
         '-sessionTabURLs', '()',
       ],
-      { stdio: ['ignore', 'pipe', 'pipe'] },
+      {
+        stdio: ['ignore', 'pipe', 'pipe'],
+        env: { ...process.env, NSUnbufferedIO: 'YES' },
+      },
     );
     child.stdout.on('data', (d) => logs.push(d.toString()));
     child.stderr.on('data', (d) => logs.push(d.toString()));
+    let exitInfo = null;
+    child.on('exit', (code, signal) => {
+      exitInfo = { code, signal };
+    });
 
     await waitFor('KelpieEmbeddingHost /health', async () => {
-      if (child.exitCode !== null) throw new Error(`Host exited early with code ${child.exitCode}`);
+      if (exitInfo) throw new Error(`Host exited early: code=${exitInfo.code} signal=${exitInfo.signal}`);
       const res = await fetch(`http://127.0.0.1:${controlPort}/health`);
       return res.ok;
-    }, 20000);
+    }, 30000);
 
     // Initialize MCP session.
     const initResp = await apiPost(controlPort, '/mcp', {
@@ -453,7 +451,7 @@ async function main() {
     console.log('[cef-popup] PASS: partitioned pop-up metadata, cookie isolation, and cascade close');
 
     // 8. Final check: process alive, zero popups registered, no leftover/empty popup windows.
-    assert.equal(child.exitCode, null, 'Host process crashed during test');
+    assert.equal(exitInfo, null, `Host process crashed during test: ${JSON.stringify(exitInfo)}`);
     const healthRes = await fetch(`http://127.0.0.1:${controlPort}/health`);
     assert.equal(healthRes.status, 200);
     const finalTabs = await listAllTabs(controlPort);
@@ -473,15 +471,18 @@ async function main() {
     if (logs.length > 0) {
       console.error('--- Host logs (last 4000 chars) ---');
       console.error(logs.join('').slice(-4000));
+    } else {
+      console.error('--- Host produced no stdout/stderr output ---');
     }
     process.exitCode = 1;
   } finally {
     fixture.server.close();
-    if (child && child.exitCode === null) {
+    if (child && child.exitCode === null && child.signalCode === null) {
       child.kill('SIGTERM');
       await sleep(1000);
-      if (child.exitCode === null) child.kill('SIGKILL');
+      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
     }
+    fs.rmSync(tempDir, { recursive: true, force: true });
   }
 }
 
