@@ -2,7 +2,7 @@
 // Real macOS Chromium (CEF) pop-up end-to-end verification against KelpieEmbeddingHost.app.
 // Drives an isolated control port so any installed /Applications/Kelpie.app on 8420 is untouched.
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
@@ -19,6 +19,7 @@ if (!sourceAppPath || !fs.existsSync(sourceAppPath)) {
 // modified by install_name_tool carry valid arm64 signatures.
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kelpie-cef-popup-'));
 const appPath = path.join(tempDir, 'KelpieEmbeddingHost.app');
+const logPath = path.join(tempDir, 'host.log');
 execFileSync('/usr/bin/ditto', [sourceAppPath, appPath]);
 execFileSync('/usr/bin/codesign', ['--force', '--deep', '--sign', '-', appPath], { stdio: 'pipe' });
 
@@ -98,13 +99,14 @@ function startFixtureServer() {
   });
 }
 
-async function apiPost(port, endpoint, body = {}) {
+async function apiPost(port, endpoint, body = {}, extraHeaders = {}) {
   const res = await fetch(`http://127.0.0.1:${port}${endpoint}`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...extraHeaders },
     body: JSON.stringify(body),
   });
   const text = await res.text();
+  if (!text) return { status: res.status, json: null };
   let json;
   try {
     json = JSON.parse(text);
@@ -114,21 +116,41 @@ async function apiPost(port, endpoint, body = {}) {
   return { status: res.status, json };
 }
 
+const MCP_HEADERS = {
+  Accept: 'application/json, text/event-stream',
+  'MCP-Protocol-Version': '2025-06-18',
+};
+
 let rpcId = 0;
 async function mcpCall(port, method, params = {}, tabId = undefined) {
-  const args = { method, params };
-  if (tabId !== undefined) args.tabId = tabId;
-  const { status, json } = await apiPost(port, '/mcp', {
-    jsonrpc: '2.0',
-    id: ++rpcId,
-    method: 'tools/call',
-    params: { name: 'kelpie_browser_control', arguments: args },
-  });
+  const request = { version: 1, method, params };
+  if (tabId !== undefined) request.tabId = tabId;
+  const { status, json } = await apiPost(
+    port,
+    '/mcp',
+    {
+      jsonrpc: '2.0',
+      id: ++rpcId,
+      method: 'tools/call',
+      params: { name: 'kelpie_browser_control', arguments: { request } },
+    },
+    MCP_HEADERS,
+  );
   assert.equal(status, 200, `MCP HTTP status ${status}: ${JSON.stringify(json)}`);
   assert.equal(json.error, undefined, `MCP JSON-RPC error: ${JSON.stringify(json)}`);
   const text = json.result?.content?.[0]?.text;
   assert.ok(text, `Missing MCP tool text in ${JSON.stringify(json)}`);
   return JSON.parse(text);
+}
+
+function findHostPid() {
+  try {
+    const out = execFileSync('/usr/bin/pgrep', ['-f', executable], { encoding: 'utf8' }).trim();
+    const pid = Number(out.split(/\s+/)[0]);
+    return Number.isInteger(pid) && pid > 0 ? pid : null;
+  } catch {
+    return null;
+  }
 }
 
 async function waitFor(label, fn, timeoutMs = 15000, intervalMs = 150) {
@@ -195,6 +217,32 @@ async function getHttpTabs(port) {
   return json;
 }
 
+async function waitForPopup(port, openerTabId, label) {
+  return waitFor(label, async () => {
+    const tabs = await listAllTabs(port);
+    return tabs.find((t) => t.isPopup === true && t.openerTabId === openerTabId) || null;
+  });
+}
+
+async function waitForTabGone(port, tabIds, label) {
+  return waitFor(label, async () => {
+    const tabs = await listAllTabs(port);
+    return tabIds.every((id) => !tabs.some((t) => t.id === id));
+  });
+}
+
+async function openChromiumOpener(port, windowId, url, extra = {}) {
+  const res = await apiPost(port, '/v1/new-tab', { windowId, engine: 'chromium', url, ...extra });
+  assert.equal(res.json.success, true, `new-tab chromium failed: ${JSON.stringify(res.json)}`);
+  const tabId = res.json.tab.id;
+  await mcpCall(port, 'tabs.select', {}, tabId);
+  await waitFor(`opener ${tabId} ready`, async () => {
+    const { json } = await apiPost(port, '/v1/evaluate', { tabId, expression: 'typeof window.openOAuthPopup === "function"' });
+    return json.success && json.result === true;
+  }, 20000);
+  return res.json.tab;
+}
+
 async function evalInTab(port, tabId, expression) {
   const { json } = await apiPost(port, '/v1/evaluate', { tabId, expression });
   assert.equal(json.success, true, `evaluate failed on ${tabId}: ${JSON.stringify(json)}`);
@@ -204,44 +252,41 @@ async function evalInTab(port, tabId, expression) {
 async function main() {
   const controlPort = await freePort();
   const fixture = await startFixtureServer();
-  const logs = [];
-  let child;
+  let hostPid = null;
 
   try {
-    child = spawn(
-      executable,
-      [
-        '--control-port', String(controlPort),
-        '-hideWelcomeCard', 'YES',
-        '-sessionTabs', '',
-        '-sessionTabURLs', '()',
-      ],
-      {
-        stdio: ['ignore', 'pipe', 'pipe'],
-        env: { ...process.env, NSUnbufferedIO: 'YES' },
-      },
-    );
-    child.stdout.on('data', (d) => logs.push(d.toString()));
-    child.stderr.on('data', (d) => logs.push(d.toString()));
-    let exitInfo = null;
-    child.on('exit', (code, signal) => {
-      exitInfo = { code, signal };
-    });
+    execFileSync('/usr/bin/open', [
+      '-n', '-g',
+      '--stdout', logPath,
+      '--stderr', logPath,
+      appPath,
+      '--args',
+      '--control-port', String(controlPort),
+      '-hideWelcomeCard', 'YES',
+      '-sessionTabs', '',
+      '-sessionTabURLs', '()',
+    ]);
 
     await waitFor('KelpieEmbeddingHost /health', async () => {
-      if (exitInfo) throw new Error(`Host exited early: code=${exitInfo.code} signal=${exitInfo.signal}`);
       const res = await fetch(`http://127.0.0.1:${controlPort}/health`);
       return res.ok;
     }, 30000);
+    hostPid = await waitFor('KelpieEmbeddingHost pid', () => findHostPid(), 5000);
 
     // Initialize MCP session.
-    const initResp = await apiPost(controlPort, '/mcp', {
-      jsonrpc: '2.0',
-      id: ++rpcId,
-      method: 'initialize',
-      params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'cef-popup-test', version: '1.0' } },
-    });
+    const initResp = await apiPost(
+      controlPort,
+      '/mcp',
+      {
+        jsonrpc: '2.0',
+        id: ++rpcId,
+        method: 'initialize',
+        params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'cef-popup-test', version: '1.0' } },
+      },
+      MCP_HEADERS,
+    );
     assert.equal(initResp.status, 200);
+    await apiPost(controlPort, '/mcp', { jsonrpc: '2.0', method: 'notifications/initialized' }, MCP_HEADERS);
 
     // Wait for initial browser window registration.
     const initialTabs = await waitFor('initial window tab', async () => {
@@ -249,8 +294,8 @@ async function main() {
       return tabs.length >= 1 ? tabs : null;
     });
     const baseWindowId = initialTabs[0].windowId;
-    const baseWindowCount = listQuartzWindowsForPid(child.pid).length;
-    console.log(`[cef-popup] Host pid=${child.pid} port=${controlPort} baseWindowId=${baseWindowId} quartzWindows=${baseWindowCount}`);
+    const baseWindowCount = listQuartzWindowsForPid(hostPid).length;
+    console.log(`[cef-popup] Host pid=${hostPid} port=${controlPort} baseWindowId=${baseWindowId} quartzWindows=${baseWindowCount}`);
 
     // Create an active Chromium opener tab in the main window.
     const createdOpener = await apiPost(controlPort, '/v1/new-tab', {
@@ -329,135 +374,69 @@ async function main() {
 
     // 3. Close pop-up #1 via window.close() from inside the page.
     await evalInTab(controlPort, popup1.id, 'setTimeout(() => window.close(), 0); true');
-    await waitFor('popup #1 closed by window.close()', async () => {
-      const tabs = await listAllTabs(controlPort);
-      return !tabs.some((t) => t.id === popup1.id);
-    });
+    await waitForTabGone(controlPort, [popup1.id], 'popup #1 closed by window.close()');
     console.log('[cef-popup] PASS: window.close() from page');
 
     // 4. Open pop-up #2 and close via MCP tabs.close.
     await evalInTab(controlPort, openerTabId, `window.openOAuthPopup('oauth-2', 'mcp-close')`);
-    const popup2 = await waitFor('popup #2 open', async () => {
-      const tabs = await listAllTabs(controlPort);
-      return tabs.find((t) => t.isPopup === true && t.openerTabId === openerTabId) || null;
-    });
+    const popup2 = await waitForPopup(controlPort, openerTabId, 'popup #2 open');
     const closedByMcp = await mcpCall(controlPort, 'tabs.close', {}, popup2.id);
     assert.equal(closedByMcp.ok, true, `tabs.close failed: ${JSON.stringify(closedByMcp)}`);
-    await waitFor('popup #2 removed after tabs.close', async () => {
-      const tabs = await listAllTabs(controlPort);
-      return !tabs.some((t) => t.id === popup2.id);
-    });
+    await waitForTabGone(controlPort, [popup2.id], 'popup #2 removed after tabs.close');
     console.log('[cef-popup] PASS: tabs.close');
 
     // 5. Open pop-up #3 and close via macOS window close button (AXCloseButton).
     await evalInTab(controlPort, openerTabId, `window.openOAuthPopup('oauth-3', 'window-btn')`);
-    const popup3 = await waitFor('popup #3 open', async () => {
-      const tabs = await listAllTabs(controlPort);
-      return tabs.find((t) => t.isPopup === true && t.openerTabId === openerTabId) || null;
-    });
-    await waitFor('popup #3 title set to loopback origin', async () => {
-      const wins = listQuartzWindowsForPid(child.pid);
-      return wins.some((w) => w.name.startsWith(fixture.baseUrl));
-    });
-    let windowButtonResult;
+    const popup3 = await waitForPopup(controlPort, openerTabId, 'popup #3 open');
+    await waitFor('popup #3 title set to loopback origin', () =>
+      listQuartzWindowsForPid(hostPid).some((w) => w.name.startsWith(fixture.baseUrl)),
+    );
     try {
-      windowButtonResult = clickPopupCloseButton(child.pid, fixture.baseUrl);
-      await waitFor('popup #3 closed by window button', async () => {
-        const tabs = await listAllTabs(controlPort);
-        return !tabs.some((t) => t.id === popup3.id);
-      });
-      console.log(`[cef-popup] PASS: window close button (${windowButtonResult})`);
+      const btnResult = clickPopupCloseButton(hostPid, fixture.baseUrl);
+      await waitForTabGone(controlPort, [popup3.id], 'popup #3 closed by window button');
+      console.log(`[cef-popup] PASS: window close button (${btnResult})`);
     } catch (err) {
       console.error(`[cef-popup] WINDOW_CLOSE_BUTTON_BLOCKED: ${err.message}`);
       throw err;
     }
 
     // 6. Close the opener tab while pop-up #4 is still open -> cascade close.
-    const opener2Res = await apiPost(controlPort, '/v1/new-tab', {
-      windowId: baseWindowId,
-      engine: 'chromium',
-      url: `${fixture.baseUrl}/opener`,
-    });
-    assert.equal(opener2Res.json.success, true);
-    const opener2TabId = opener2Res.json.tab.id;
-    await mcpCall(controlPort, 'tabs.select', {}, opener2TabId);
-    await waitFor('opener #2 ready', async () => {
-      const { json } = await apiPost(controlPort, '/v1/evaluate', {
-        tabId: opener2TabId,
-        expression: 'typeof window.openOAuthPopup === "function"',
-      });
-      return json.success && json.result === true;
-    }, 20000);
-    await evalInTab(controlPort, opener2TabId, `window.openOAuthPopup('oauth-4', 'opener-close')`);
-    const popup4 = await waitFor('popup #4 open', async () => {
-      const tabs = await listAllTabs(controlPort);
-      return tabs.find((t) => t.isPopup === true && t.openerTabId === opener2TabId) || null;
-    });
-    const closedOpener2 = await mcpCall(controlPort, 'tabs.close', {}, opener2TabId);
-    assert.equal(closedOpener2.ok, true);
-    await waitFor('popup #4 cascade-closed with opener', async () => {
-      const tabs = await listAllTabs(controlPort);
-      return !tabs.some((t) => t.id === popup4.id) && !tabs.some((t) => t.id === opener2TabId);
-    });
+    const opener2 = await openChromiumOpener(controlPort, baseWindowId, `${fixture.baseUrl}/opener`);
+    await evalInTab(controlPort, opener2.id, `window.openOAuthPopup('oauth-4', 'opener-close')`);
+    const popup4 = await waitForPopup(controlPort, opener2.id, 'popup #4 open');
+    assert.equal((await mcpCall(controlPort, 'tabs.close', {}, opener2.id)).ok, true);
+    await waitForTabGone(controlPort, [popup4.id, opener2.id], 'popup #4 cascade-closed with opener');
     console.log('[cef-popup] PASS: closing opener cascade-closes pop-up');
 
     // 7. Pop-up in a named partition: metadata + cookie sharing + isolation from default partition.
     const partitionName = `cef-popup-part-${Date.now()}`;
-    const partTabRes = await apiPost(controlPort, '/v1/new-tab', {
-      windowId: baseWindowId,
-      engine: 'chromium',
+    const partOpener = await openChromiumOpener(controlPort, baseWindowId, `${fixture.baseUrl}/opener`, {
       partition: partitionName,
       persistent: false,
-      url: `${fixture.baseUrl}/opener`,
     });
-    assert.equal(partTabRes.json.success, true, `partitioned new-tab failed: ${JSON.stringify(partTabRes.json)}`);
-    const partOpenerId = partTabRes.json.tab.id;
-    assert.equal(partTabRes.json.tab.partition, partitionName);
-    await mcpCall(controlPort, 'tabs.select', {}, partOpenerId);
-    await waitFor('partitioned opener ready', async () => {
-      const { json } = await apiPost(controlPort, '/v1/evaluate', {
-        tabId: partOpenerId,
-        expression: 'typeof window.openOAuthPopup === "function"',
-      });
-      return json.success && json.result === true;
-    }, 20000);
-
-    await evalInTab(controlPort, partOpenerId, `document.cookie = 'cef_part_secret=iso42; path=/'; document.cookie`);
-    await evalInTab(controlPort, partOpenerId, `window.openOAuthPopup('oauth-5', 'partitioned')`);
-    const partPopup = await waitFor('partitioned popup open', async () => {
-      const tabs = await listAllTabs(controlPort);
-      return tabs.find((t) => t.isPopup === true && t.openerTabId === partOpenerId) || null;
-    });
+    assert.equal(partOpener.partition, partitionName);
+    await evalInTab(controlPort, partOpener.id, `document.cookie = 'cef_part_secret=iso42; path=/'; document.cookie`);
+    await evalInTab(controlPort, partOpener.id, `window.openOAuthPopup('oauth-5', 'partitioned')`);
+    const partPopup = await waitForPopup(controlPort, partOpener.id, 'partitioned popup open');
     assert.equal(partPopup.partition, partitionName, `Expected partition ${partitionName}, got ${JSON.stringify(partPopup)}`);
-    await waitFor('partitioned popup loaded', async () => {
-      const { json } = await apiPost(controlPort, '/v1/evaluate', {
-        tabId: partPopup.id,
-        expression: 'document.cookie',
-      });
+    await waitFor('partitioned popup sees partition cookie', async () => {
+      const { json } = await apiPost(controlPort, '/v1/evaluate', { tabId: partPopup.id, expression: 'document.cookie' });
       return json.success && typeof json.result === 'string' && json.result.includes('cef_part_secret=iso42');
     }, 20000);
-
-    // Default-partition opener must NOT see the partitioned cookie.
     const defaultCookies = await evalInTab(controlPort, openerTabId, 'document.cookie');
-    assert.equal(String(defaultCookies).includes('cef_part_secret=iso42'), false, `Partition cookie leaked into default partition: ${defaultCookies}`);
-
-    // Close partitioned opener -> partitioned pop-up closes cleanly.
-    const closedPartOpener = await mcpCall(controlPort, 'tabs.close', {}, partOpenerId);
-    assert.equal(closedPartOpener.ok, true);
-    await waitFor('partitioned popup closed with opener', async () => {
-      const tabs = await listAllTabs(controlPort);
-      return !tabs.some((t) => t.id === partPopup.id) && !tabs.some((t) => t.id === partOpenerId);
-    });
+    assert.equal(String(defaultCookies).includes('cef_part_secret=iso42'), false, `Cookie leaked: ${defaultCookies}`);
+    assert.equal((await mcpCall(controlPort, 'tabs.close', {}, partOpener.id)).ok, true);
+    await waitForTabGone(controlPort, [partPopup.id, partOpener.id], 'partitioned popup closed with opener');
     console.log('[cef-popup] PASS: partitioned pop-up metadata, cookie isolation, and cascade close');
 
     // 8. Final check: process alive, zero popups registered, no leftover/empty popup windows.
-    assert.equal(exitInfo, null, `Host process crashed during test: ${JSON.stringify(exitInfo)}`);
+    assert.equal(findHostPid(), hostPid, 'Host process crashed during test');
     const healthRes = await fetch(`http://127.0.0.1:${controlPort}/health`);
     assert.equal(healthRes.status, 200);
     const finalTabs = await listAllTabs(controlPort);
     assert.equal(finalTabs.some((t) => t.isPopup === true), false, `Leftover popup tabs: ${JSON.stringify(finalTabs)}`);
     const finalQuartzWindows = await waitFor('quartz window count returns to baseline', async () => {
-      const wins = listQuartzWindowsForPid(child.pid);
+      const wins = listQuartzWindowsForPid(hostPid);
       return wins.length <= baseWindowCount ? wins : null;
     }, 10000);
     assert.equal(
@@ -468,19 +447,22 @@ async function main() {
     console.log(`[cef-popup] PASS: host alive, zero popups, quartzWindows=${finalQuartzWindows.length} (baseline=${baseWindowCount})`);
   } catch (err) {
     console.error('[cef-popup] FAILED:', err);
-    if (logs.length > 0) {
+    if (fs.existsSync(logPath)) {
+      const text = fs.readFileSync(logPath, 'utf8');
       console.error('--- Host logs (last 4000 chars) ---');
-      console.error(logs.join('').slice(-4000));
-    } else {
-      console.error('--- Host produced no stdout/stderr output ---');
+      console.error(text.slice(-4000) || '(empty)');
     }
+    try {
+      console.error('--- Host processes ---', execFileSync('/usr/bin/pgrep', ['-fl', 'KelpieEmbeddingHost'], { encoding: 'utf8' }));
+    } catch {}
     process.exitCode = 1;
   } finally {
     fixture.server.close();
-    if (child && child.exitCode === null && child.signalCode === null) {
-      child.kill('SIGTERM');
+    const pid = hostPid ?? findHostPid();
+    if (pid) {
+      try { process.kill(pid, 'SIGTERM'); } catch {}
       await sleep(1000);
-      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+      try { process.kill(pid, 'SIGKILL'); } catch {}
     }
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
