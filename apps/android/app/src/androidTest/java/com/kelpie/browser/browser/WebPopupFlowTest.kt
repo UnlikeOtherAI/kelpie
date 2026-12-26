@@ -326,13 +326,22 @@ class WebPopupFlowTest {
         if (ui.onAllNodesWithText("Get Started").fetchSemanticsNodes().isNotEmpty()) {
             ui.onNodeWithText("Get Started").performClick()
         }
-        val existing = ui.runOnIdle { ui.activity.window.decorView.browserView() }
+        val existing =
+            ui.runOnIdle {
+                val decor = ui.activity.window.decorView
+                decor.browserView()
+            }
         if (existing != null) return existing
         // Main's lazy Start Page keeps the initial tab without a WebView until first navigation.
         ui.onNode(hasSetTextAction()).performClick()
         ui.onNode(hasSetTextAction()).performTextInput("about:blank")
         ui.onNode(hasSetTextAction()).performImeAction()
-        ui.waitUntil(5000) { ui.runOnIdle { ui.activity.window.decorView.browserView() != null } }
+        ui.waitUntil(5000) {
+            ui.runOnIdle {
+                val decor = ui.activity.window.decorView
+                decor.browserView() != null
+            }
+        }
         return shownBrowserView()
     }
 
