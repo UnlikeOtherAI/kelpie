@@ -339,7 +339,7 @@ internal class WebPopupPresenter(
         val store = handlerContext.tabStore
         val tabLeased = store?.memoryManager?.hasActiveAgentLease(tab) == true
         val openerTab = store?.findControllableTabByWebView(opener) ?: openerTabId?.let { store?.findControllableTab(it) }
-        val openerLeased = openerTab != null && store.memoryManager.hasActiveAgentLease(openerTab)
+        val openerLeased = openerTab != null && store?.memoryManager?.hasActiveAgentLease(openerTab) == true
         return shouldQueueDialogForAgent(
             tabHasAgentLease = tabLeased,
             openerHasAgentLease = openerLeased,
