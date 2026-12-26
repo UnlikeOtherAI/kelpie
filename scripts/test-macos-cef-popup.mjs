@@ -145,13 +145,17 @@ async function mcpCall(port, method, params = {}, tabId = undefined) {
 
 function findHostPid(port) {
   try {
-    const out = execFileSync('/bin/ps', ['-ax', '-o', 'pid=,command='], { encoding: 'utf8' });
+    const out = execFileSync('/bin/ps', ['-axww', '-o', 'pid=,command='], { encoding: 'utf8' });
     const needle = port ? `--control-port ${port}` : path.basename(tempDir);
     for (const line of out.split('\n')) {
       if (!line.includes('KelpieEmbeddingHost') || !line.includes(needle)) continue;
       const pid = Number(line.trim().split(/\s+/)[0]);
       if (Number.isInteger(pid) && pid > 0) return pid;
     }
+  } catch {}
+  try {
+    const m = fs.existsSync(logPath) && fs.readFileSync(logPath, 'utf8').match(/KelpieEmbeddingHost\[(\d+):/);
+    if (m) return Number(m[1]);
   } catch {}
   return null;
 }
