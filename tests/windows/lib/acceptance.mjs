@@ -391,6 +391,7 @@ async function runMcp(readiness, fixtureUrl) {
     "kelpie_click", "kelpie_fill", "kelpie_type", "kelpie_select_option", "kelpie_check", "kelpie_uncheck", "kelpie_press_key", "kelpie_scroll", "kelpie_wait_for_element",
     "kelpie_screenshot", "kelpie_get_dialog", "kelpie_handle_dialog",
     "kelpie_get_tabs", "kelpie_new_tab", "kelpie_switch_tab", "kelpie_close_tab",
+    "kelpie_get_compatibility_mode", "kelpie_set_compatibility_mode", "kelpie_refresh_compatibility_mode",
     "kelpie_get_cookies", "kelpie_set_cookie", "kelpie_get_storage", "kelpie_set_storage",
     "kelpie_get_console_messages", "kelpie_get_network_log",
     "kelpie_bookmarks_add", "kelpie_bookmarks_list", "kelpie_history_list",
@@ -399,12 +400,15 @@ async function runMcp(readiness, fixtureUrl) {
     assertion(names.includes(name), `required MCP extension ${name} was not discoverable`);
   }
 
-  const navigate = await mcpRequest(readiness, { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "kelpie_extension", arguments: { name: "kelpie_navigate", arguments: { url: fixtureUrl } } } }, protocolVersion);
+  const tabId = activeTab(await control(readiness, "get-tabs", {})).id;
+  const mode = await control(readiness, "get-compatibility-mode", { tabId });
+  assert.equal(mode.enabled, false, "compatibility mode must start disabled on an ordinary tab");
+  const navigate = await mcpRequest(readiness, { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "kelpie_extension", arguments: { name: "kelpie_navigate", arguments: { tabId, url: fixtureUrl } } } }, protocolVersion);
   assert.equal(navigate.status, 200, `MCP navigation failed: ${navigate.text}`);
   assert.notEqual(navigate.json?.result?.isError, true, "MCP navigation tool must be callable");
   assert.equal(JSON.parse(navigate.json?.result?.content?.find(item => item.type === "text")?.text ?? "{}").value.success, true,
     "MCP navigation tool must return a success payload");
-  const screenshot = await mcpRequest(readiness, { jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "kelpie_extension", arguments: { name: "kelpie_screenshot", arguments: { format: "png" } } } }, protocolVersion);
+  const screenshot = await mcpRequest(readiness, { jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "kelpie_extension", arguments: { name: "kelpie_screenshot", arguments: { tabId, format: "png" } } } }, protocolVersion);
   assert.equal(screenshot.status, 200, `MCP screenshot failed: ${screenshot.text}`);
   assert.notEqual(screenshot.json?.result?.isError, true, `MCP screenshot tool must be callable: ${screenshot.text.slice(0, 500)}`);
   decodePng(Buffer.from(imageFrom(screenshot.json?.result), "base64"));

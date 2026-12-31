@@ -37,7 +37,7 @@ server are usable. Its version-1 JSON shape is:
   "deviceId": "stable device id",
   "port": 8420,
   "token": "per-launch bearer capability",
-  "controlMode": "loopback",
+  "controlMode": "computer",
   "mcp": { "http": true, "stdio": false, "endpoint": "/mcp" }
 }
 ```
