@@ -10,6 +10,10 @@ import { startBrowser, stopBrowser, waitForReadiness } from "../windows/lib/proc
 
 const binary = process.env.KELPIE_LINUX_BINARY;
 const chromium = process.env.KELPIE_COMPATIBILITY_BROWSER;
+const requestedHints = [
+  "sec-ch-ua-full-version-list", "sec-ch-ua-arch", "sec-ch-ua-platform-version",
+  "sec-ch-ua-bitness", "sec-ch-ua-model", "sec-ch-ua-wow64", "sec-ch-ua-full-version", "sec-ch-ua-form-factors",
+];
 
 // Restrict the default HTTP handler to this test's child processes. Never
 // change a developer's browser preferences or use their signed-in profile.
@@ -23,7 +27,7 @@ async function isolatedBrowser(root) {
     "[Desktop Entry]", "Type=Application", "Name=Compatibility test",
     "MimeType=x-scheme-handler/http;",
     // Keep headless Chrome alive through the second navigation for Accept-CH.
-    'Exec="' + resolve(chromium) + '" --headless --disable-background-networking --no-first-run --virtual-time-budget=1500 --dump-dom %u',
+    'Exec="' + resolve(chromium) + '" --headless --accept-lang=fr-CA,fr --disable-background-networking --no-first-run --virtual-time-budget=1500 --dump-dom %u',
     "",
   ].join("\n"));
   const env = { XDG_DATA_HOME: root, XDG_CONFIG_HOME: root, XDG_CACHE_HOME: root };
@@ -61,7 +65,7 @@ test("system browser capture, tab-scoped CEF traffic, MCP refresh and restore", 
     received.set(request.url, request.headers);
     response.writeHead(200, {
       "content-type": "text/html", "cache-control": "no-store",
-      "accept-ch": "Sec-CH-UA-Full-Version-List, Sec-CH-UA-Arch, Sec-CH-UA-Platform-Version",
+      "accept-ch": requestedHints.join(", "),
     });
     response.end("<!doctype html><title>Kelpie compatibility test</title>");
   });
@@ -81,6 +85,9 @@ test("system browser capture, tab-scoped CEF traffic, MCP refresh and restore", 
     const extension = (name, args) => tool("kelpie_extension", { name: "kelpie_" + name, arguments: args });
     const status = tabId => extension("get_compatibility_mode", { tabId });
     const set = (tabId, enabled) => extension("set_compatibility_mode", { tabId, enabled });
+    const pageLanguage = async tabId => resultValue(await control(ready, "evaluate", {
+      tabId, expression: "navigator.language",
+    }));
     const visit = async (tabId, path, expected) => {
       await control(ready, "navigate", { tabId, url: origin + path });
       const headers = received.get(path);
@@ -95,6 +102,8 @@ test("system browser capture, tab-scoped CEF traffic, MCP refresh and restore", 
     const ordinary = await active();
     const target = (await control(ready, "new-tab", { url: "about:blank" })).tabId;
     assert.equal((await status(target)).enabled, false);
+    const normal = await visit(ordinary, "/before", baseline);
+    const normalLanguage = await pageLanguage(ordinary);
     const captured = await set(target, true);
     assert.equal(captured.cached, false);
     assert.equal(captured.enabled, true);
@@ -112,9 +121,19 @@ test("system browser capture, tab-scoped CEF traffic, MCP refresh and restore", 
     const second = await visit(target, "/hints", identity["user-agent"]);
     for (const key of ["sec-ch-ua-full-version-list", "sec-ch-ua-arch", "sec-ch-ua-platform-version"]) {
       assert.ok(identity[key], "Missing negotiated browser hint " + key);
-      assert.equal(second[key], identity[key], key);
     }
-    await visit(ordinary, "/ordinary", baseline);
+    // Some Chrome versions omit deprecated or platform-specific hints.
+    const offered = requestedHints.filter(key => Object.hasOwn(identity, key));
+    for (const key of offered) assert.equal(second[key], identity[key], key);
+    assert.ok(identity["accept-language"], "Test browser did not supply a language");
+    const language = identity["accept-language"].split(/[,;]/)[0];
+    assert.equal(language, "fr-CA");
+    assert.equal(second["accept-language"].split(/[,;]/)[0], language);
+    assert.equal(await pageLanguage(target), language);
+    console.log("Matched three initial and", offered.length, "negotiated UA hints plus primary language");
+    const unchanged = await visit(ordinary, "/ordinary", baseline);
+    assert.equal(unchanged["accept-language"], normal["accept-language"]);
+    assert.equal(await pageLanguage(ordinary), normalLanguage);
     const cached = await set(ordinary, true);
     assert.equal(cached.cached, true);
     assert.deepEqual(cached.profile, captured.profile);
@@ -126,7 +145,9 @@ test("system browser capture, tab-scoped CEF traffic, MCP refresh and restore", 
     assert.equal(next.tabId, undefined);
     assert.deepEqual((await status(target)).profile, refreshed.profile);
     assert.equal((await set(target, false)).enabled, false);
-    await visit(target, "/restored", baseline);
+    const restored = await visit(target, "/restored", baseline);
+    assert.equal(restored["accept-language"], normal["accept-language"]);
+    assert.equal(await pageLanguage(target), normalLanguage);
     assert.deepEqual((await set(target, true)).profile, next.profile);
     assert.equal(await active(), ordinary);
   } catch (error) {

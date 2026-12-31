@@ -23,6 +23,23 @@ favorites, and active-only animated page colors.
 
 Use the CLI alias lifecycle separately to verify its local stdio bridge.
 
+## Compatibility mode
+
+Give the test a standalone Chrome Headless Shell that supports `--accept-lang`.
+It registers that executable as the HTTP handler in temporary XDG directories
+for the test process and its children. Your desktop browser preference stays
+unchanged. The test starts a loopback site and checks the user agent, language
+and negotiated client hints on the wire. It also checks the page's JavaScript
+values, isolation between tabs, MCP refresh, cache reuse and restoration.
+
+```sh
+KELPIE_LINUX_BINARY=/absolute/path/kelpie-linux \
+KELPIE_COMPATIBILITY_BROWSER=/absolute/path/chrome-headless-shell \
+  xvfb-run -a node --test tests/packaging/linux-compatibility.test.mjs
+```
+
+## Session recovery
+
 Run `node tests/linux/session-restore-failure.mjs /absolute/path/kelpie-linux`
 in the same desktop environment to verify failed isolated-store restoration.
 It injects a file at a profile-directory path in its own temporary profiles,
