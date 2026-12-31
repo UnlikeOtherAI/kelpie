@@ -23,6 +23,8 @@ final class CEFRenderer: RendererEngine {
     static var liveRendererCount = 0
 
     var bridge: CEFBridge?
+    weak var compatibility: TabCompatibility?
+    var restoringCompatibility = false
     let containerView: CEFHostView
     var pendingURL: URL?
     var isActive = false
@@ -126,7 +128,7 @@ final class CEFRenderer: RendererEngine {
         prepareAttachedSurface()
     }
 
-    private func prepareAttachedSurface() {
+    func prepareAttachedSurface() {
         guard Self.cefInitialized, !isRetired, containerView.window != nil, !containerView.bounds.isEmpty else { return }
         var createdBridge = false
         if bridge == nil {
@@ -144,10 +146,11 @@ final class CEFRenderer: RendererEngine {
             Self.liveRendererCount += 1
             Self.scheduleMessagePumpWork(delayMs: 0)
             bridge.setHidden(viewHidden && !isBackgroundAgentActive)
+            restoreCompatibility(on: bridge)
             if !viewHidden { scheduleSurfaceRefresh() }
         }
         syncSurfaceGeometry(force: createdBridge)
-        guard pendingURL != nil, hasSharedCookies(), let url = pendingURL else { return }
+        guard !restoringCompatibility, pendingURL != nil, hasSharedCookies(), let url = pendingURL else { return }
         pendingURL = nil
         if let bridge {
             documentLoading = true

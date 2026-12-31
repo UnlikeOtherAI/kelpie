@@ -89,6 +89,7 @@ class BrowserTab private constructor(
     var isStartPage: Boolean by mutableStateOf(isStartPage)
     var currentUrl: String by mutableStateOf(initialUrl)
     internal val diagnostics = BrowserDiagnostics()
+    internal val compatibility = TabCompatibility()
 
     var documentVersion: String = UUID.randomUUID().toString()
     var remoteNavigationLease: com.kelpie.browser.connect.ConnectNavigationLease? = null
@@ -105,6 +106,7 @@ class BrowserTab private constructor(
         liveWebView?.let { return it }
         val factory = requireNotNull(webViewFactory) { "BrowserTab has neither a live WebView nor a factory" }
         val created = factory(this)
+        compatibility.restore(created.settings)
         liveWebView = created
         val state = savedState
         val url = pendingRestoreUrl

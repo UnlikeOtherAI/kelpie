@@ -27,6 +27,7 @@ struct TabSpec {
 @MainActor
 final class Tab: ObservableObject, Identifiable {
     let id = UUID()
+    let compatibility = TabCompatibility()
     /// Lazily realized WebKit renderer. Nil for Chromium tabs, unvisited Start
     /// Page tabs, dormant restored tabs, and hibernated background tabs.
     private(set) var webkitRenderer: WKWebViewRenderer?
@@ -39,6 +40,7 @@ final class Tab: ObservableObject, Identifiable {
     var renderer: WKWebViewRenderer {
         if let existing = webkitRenderer { return existing }
         let created = WKWebViewRenderer(dataStore: webkitDataStore)
+        compatibility.restore(on: created.webView)
         created.downloadTabId = id.uuidString
         created.partition = partition
         webkitRenderer = created
@@ -153,6 +155,7 @@ final class Tab: ObservableObject, Identifiable {
         current.onClose = nil
         current.invalidate()
         let replacement = WKWebViewRenderer(dataStore: dataStore)
+        compatibility.restore(on: replacement.webView)
         replacement.downloadTabId = id.uuidString
         replacement.partition = partition
         replacement.onOpenWindow = oldOpenWindow

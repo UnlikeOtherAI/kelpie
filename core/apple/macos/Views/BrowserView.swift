@@ -236,7 +236,7 @@ struct BrowserView: View {
             .frame(width: 0, height: 0)
         )
         .sheet(isPresented: $showSettings) {
-            SettingsView(serverState: serverState, rendererState: rendererState, onNavigate: navigate)
+            SettingsView(serverState: serverState, rendererState: rendererState, tabStore: tabStore, onNavigate: navigate)
         }
         .onChange(of: isChromeCollapsed) { _, collapsed in chromeAppearance.setCollapsed(collapsed) }
         .pairingDialog(coordinator: serverState.pairingCoordinator)

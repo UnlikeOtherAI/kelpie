@@ -1,5 +1,22 @@
 #import "CEFBridge_Internal.h"
 
+@implementation CEFBridge (Compatibility)
+
+- (void)applyCompatibility:(NSDictionary<NSString *, id> *)params
+                completion:(void (^)(BOOL success))completion {
+    cef_browser_host_t *host = CEFBridgeCopyBrowserHost([self activeBrowser]);
+    if (host == nullptr) {
+        completion(NO);
+        return;
+    }
+    CEFBridgeSendDevToolsCommand(host, @"Emulation.setUserAgentOverride", params, ^(BOOL success, NSDictionary *) {
+        host->base.release(&host->base);
+        completion(success);
+    });
+}
+
+@end
+
 // Retain native CDP work until its result or confirmed browser close. The isolated world is created in the
 // live main frame on every operation, so navigation cannot reuse a stale context.
 @implementation CEFBridge (BrowserControl)

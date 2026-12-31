@@ -49,6 +49,7 @@ class DesktopEngine::Impl : public std::enable_shared_from_this<DesktopEngine::I
     std::string document_version=NextDocumentVersion();
     CefRefPtr<CefBrowser> browser;
     CefRefPtr<DesktopDevToolsSession> devtools;
+    std::shared_ptr<const nlohmann::json> compatibility;
     struct Inspector {
       bool active = false;
       bool capturing = false;

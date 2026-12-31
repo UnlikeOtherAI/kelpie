@@ -45,6 +45,7 @@ fun SettingsScreen(
     onDone: () -> Unit,
     onNavigate: (String) -> Unit = {},
     onShowPairedClients: () -> Unit = {},
+    tabSettings: @Composable () -> Unit = {},
 ) {
     val context = LocalContext.current
     var enable3DInspector by remember { mutableStateOf(FeatureFlags.is3DInspectorEnabled(context)) }
@@ -80,6 +81,7 @@ fun SettingsScreen(
 
             SheetSectionTitle("Browser identity")
             BrowserUserAgentSettings()
+            tabSettings()
 
             SheetSectionTitle("Device")
             SheetInfoRow("Name", deviceInfo.name)

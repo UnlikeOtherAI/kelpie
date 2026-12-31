@@ -177,6 +177,7 @@ class DesktopEngine final : public DesktopBrowserControl {
                                       std::shared_ptr<TabChatSession>* session, Timeout timeout);
 
   BrowserControlResult GetTabs(std::vector<TabSnapshot>* tabs, Timeout timeout) override;
+  BrowserControlResult SetCompatibility(TabLease lease, std::shared_ptr<const Json> capture, Timeout timeout) override;
   BrowserControlResult GetSessionState(SessionState* state, Timeout timeout);
   BrowserControlResult GetNavigationState(TabLease lease, NavigationState* state, Timeout timeout) override;
   BrowserControlResult ResolveTab(const std::optional<std::string>& tab_id,

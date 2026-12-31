@@ -50,6 +50,13 @@ class MockControl final : public kelpie::DesktopBrowserControl {
     return tab;
   }();
   bool include_popup = false;
+  kelpie::BrowserControlResult SetCompatibility(kelpie::TabLease lease,
+                                                std::shared_ptr<const Json> capture, Timeout) override {
+    auto& tab = lease.id == second.id ? second : first;
+    if (tab.generation != lease.generation) return kelpie::BrowserControlResult::Failure("TAB_STALE", "changed");
+    tab.compatibility = std::move(capture);
+    return kelpie::BrowserControlResult::Success(tab);
+  }
   std::string popup_screenshot_base64;
   const kelpie::TabSnapshot& TabFor(const std::string& id) const {
     if (id == "popup-1") return popup;
@@ -149,7 +156,43 @@ class MockControl final : public kelpie::DesktopBrowserControl {
 };
 }  // namespace
 
+static void TestCompatibility() {
+  MockControl control;
+  kelpie::DesktopHandlerRuntime runtime;
+  runtime.browser_control = &control;
+  int captures = 0;
+  bool replace = false;
+  runtime.capture_compatibility = [&](bool refresh) {
+    if (replace) ++control.second.generation;
+    if (refresh || !captures) ++captures;
+    return nlohmann::json{{"success", true}, {"cached", !refresh}, {"profile", {{"capturedAt", captures}}},
+                          {"overrides", {{"userAgent", "Example"}, {"acceptLanguage", "en"}}}};
+  };
+  kelpie::DesktopRouter router;
+  kelpie::BrowserManagementHandler handler(runtime);
+  handler.Register(router);
+  const auto status = [&](const char* id) { return router.Dispatch("get-compatibility-mode", {{"tabId", id}}).body; };
+  assert(!status("first").at("enabled") && captures == 0);
+  assert(router.Dispatch("set-compatibility-mode", {{"enabled", true}}).status_code == 400);
+  assert(router.Dispatch("refresh-compatibility-mode", {{"tabId", ""}}).body["error"]["code"] == "INVALID_PARAMS");
+  assert(router.Dispatch("set-compatibility-mode", {{"tabId", "first"}, {"enabled", "no"}}).status_code == 400);
+  assert(captures == 0);
+  auto enabled = router.Dispatch("set-compatibility-mode", {{"tabId", "second"}, {"enabled", true}});
+  assert(enabled.body.at("applied").size() == 2 && status("second").at("enabled"));
+  assert(!status("first").at("enabled") && control.first.active && !control.second.active);
+  assert(router.Dispatch("refresh-compatibility-mode", nlohmann::json::object()).body["profile"]["capturedAt"] == 2);
+  assert(status("second")["profile"]["capturedAt"] == 1);
+  assert(router.Dispatch("refresh-compatibility-mode", {{"tabId", "second"}}).body["enabled"]);
+  assert(status("second")["profile"]["capturedAt"] == 3);
+  assert(!router.Dispatch("set-compatibility-mode", {{"tabId", "second"}, {"enabled", false}}).body.at("enabled"));
+  assert(!status("second").contains("profile") && captures == 3);
+  replace = true;
+  assert(router.Dispatch("refresh-compatibility-mode", {{"tabId", "second"}}).body["error"]["code"] == "TAB_STALE");
+  assert(!control.first.compatibility && !control.second.compatibility);
+}
+
 int main() {
+  TestCompatibility();
   kelpie::CefRenderer renderer; kelpie::HandlerContext context(&renderer); kelpie::BookmarkStore bookmarks; kelpie::HistoryStore history; kelpie::ConsoleStore console; kelpie::NetworkTrafficStore network; StubDeviceInfoProvider device_info; MockControl control;
   int width=1280,height=720;
   kelpie::DesktopHandlerRuntime runtime; runtime.handler_context=&context; runtime.browser_control=&control; runtime.bookmark_store=&bookmarks; runtime.history_store=&history; runtime.console_store=&console; runtime.network_store=&network; runtime.device_info_provider=&device_info;

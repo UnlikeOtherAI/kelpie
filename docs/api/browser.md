@@ -284,6 +284,15 @@ Response (proceed):
 
 Both macOS engines support listing, opening, selecting, and closing tabs, and WebKit and Chromium tabs can coexist in the same window. Each tab owns its engine (`webkit` or `chromium`), reported as `engine` in `get-tabs` and `new-tab` responses on macOS. Pass `engine: "chromium"` (or `"webkit"`) to `new-tab` or `tabs.new` to launch a tab on that engine without changing the user's active tab. Both WebKit and Chromium tabs on macOS support storage partitions (`partition` and `persistent`). Direct control opens tabs in the background without stealing focus. Pass the returned `tabId` to page commands. Use `switch-tab` only when the person asks to see the tab. If a screenshot needs a visible renderer, use a page snapshot for background work.
 
+### Compatibility mode
+
+Use [tab compatibility mode](compatibility.md) to test the same URL with the
+default browser's identity in one tab and Kelpie's identity in another.
+`setCompatibilityMode` and `getCompatibilityMode` require a tab ID.
+`refreshCompatibilityMode` opens the system browser to capture a fresh profile.
+Pass a tab ID to apply it immediately to that tab. Omit the ID to update only
+the saved profile. Navigate or reload to send the new user agent.
+
 ### Per-window tab routing (macOS)
 
 macOS supports multiple browser windows that share one HTTP server. Each

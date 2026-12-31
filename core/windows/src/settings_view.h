@@ -2,6 +2,7 @@
 
 #include <string>
 #include <functional>
+#include <optional>
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -22,6 +23,9 @@ struct SettingsValues {
   // default and this is the opt-in for Nessie-style separate identities.
   bool isolate_new_tabs = false;
   std::string user_agent_override;
+  // These fields are scoped to the tab that opened Settings, never persisted.
+  std::optional<bool> compatibility;
+  bool refresh_identity = false;
 };
 
 class SettingsView {

@@ -45,12 +45,14 @@ class LinuxApp {
   PeerApprovalQueue& ComputerApprovals();
   bool FinishShutdown();
   std::vector<TabSnapshot> Tabs() const;
+  bool ChangeCompatibility(const TabLease& tab, bool enabled, bool refresh);
   DesktopEngine::Inspector3DState Active3DInspector() const;
   void Toggle3DInspector();
   void NewTab(bool isolated, std::string url = {}, std::function<void()> on_open = {});
   bool IsolateNewTabs() const;
   void SetIsolateNewTabs(bool enabled);
   std::string UserAgentOverride() const;
+  static bool OpenSystemBrowser(const std::string& url);
   bool SaveUserAgentOverride(const std::string& value);
   void ActivateTab(const std::string& id);
   void CloseTab(const std::string& id);

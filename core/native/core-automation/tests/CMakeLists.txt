@@ -9,3 +9,7 @@ add_automation_test(test_response_helpers test_response_helpers.cpp)
 add_automation_test(test_handler_context test_handler_context.cpp)
 
 add_automation_test(test_browser_user_agent test_browser_user_agent.cpp)
+find_package(Threads REQUIRED)
+add_automation_test(test_browser_compatibility test_browser_compatibility.cpp)
+target_link_libraries(test_browser_compatibility PRIVATE Threads::Threads)
+set_tests_properties(test_browser_compatibility PROPERTIES TIMEOUT 20)

@@ -102,6 +102,7 @@ final class Router: @unchecked Sendable {
         _ handler: RouteHandler, method: String, body: [String: Any]
     ) async -> [String: Any] {
         guard browserReferenceOwner == nil,
+              method != "refresh-compatibility-mode" || body["tabId"] != nil,
               let context = handlerContext, context.remoteDocumentGuard == nil,
               context.tabStore != nil || body["tabId"] != nil,
               !["new-tab", "switch-tab", "close-tab", "delete-partition"].contains(method) else {

@@ -7,15 +7,16 @@
 #include <shlwapi.h>
 
 namespace kelpie::windows {
-namespace {
-bool OpenAccountBrowser(const std::string& url) {
+bool WindowsApp::OpenSystemBrowser(const std::string& url) {
   wchar_t executable[32768]{}; DWORD length=32768;
   const auto wide=utf::Utf8ToWideDisplay(url);
-  if (FAILED(AssocQueryStringW(static_cast<ASSOCF>(0x1000),ASSOCSTR_EXECUTABLE,L"https",nullptr,executable,&length))) return false;
+  const auto scheme = url.starts_with("http://") ? L"http" : L"https";
+  if (FAILED(AssocQueryStringW(static_cast<ASSOCF>(0x1000),ASSOCSTR_EXECUTABLE,scheme,nullptr,executable,&length))) return false;
   wchar_t self[32768]{}; GetModuleFileNameW(nullptr,self,32768);
   if (_wcsicmp(executable,self)==0 || _wcsicmp(PathFindFileNameW(executable),L"kelpie.exe")==0) return false;
   return reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr,L"open",wide.c_str(),nullptr,nullptr,SW_SHOWNORMAL))>32;
 }
+namespace {
 std::wstring MenuLabel(const std::string& text) {
   std::wstring result;
   for (auto c:utf::Utf8ToWideDisplay(text)) { result+=c; if (c==L'&') result+=c; }
@@ -30,7 +31,7 @@ void WindowsApp::OnAccountRequested() {
       const auto window=[this](const std::string& login) {
         return OpenAccountLoginWindow(login,[this] { if(connection_)connection_->SignOut();if (account_) account_->SignOut(); });
       };
-      return account::OpenLoginSurface(url,/*app_window_allowed=*/true,window,OpenAccountBrowser)!=account::LoginSurface::kNone;
+      return account::OpenLoginSurface(url,/*app_window_allowed=*/true,window,OpenSystemBrowser)!=account::LoginSurface::kNone;
     })) MessageBeep(MB_OK);
     return;
   }

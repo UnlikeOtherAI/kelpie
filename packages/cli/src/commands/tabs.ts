@@ -1,4 +1,4 @@
-import type { Command } from "commander";
+import { Argument, type Command } from "commander";
 import { deviceCommand } from "./helpers.js";
 import {
   partitionFlagError,
@@ -8,6 +8,22 @@ import {
 } from "./partition-options.js";
 
 export function registerTabs(program: Command): void {
+  const compatibility = program.command("compatibility").description("Test a tab with the default browser's identity");
+  compatibility.command("status <id>")
+    .description("Show captured and applied identity fields for a tab")
+    .action(async (tabId: string) => { await deviceCommand(program, "getCompatibilityMode", { tabId }); });
+  compatibility.command("set <id>")
+    .addArgument(new Argument("<mode>").choices(["on", "off"]))
+    .description("Use or restore the tab's browser identity. First use opens the system browser")
+    .action(async (tabId: string, mode: string) => {
+      await deviceCommand(program, "setCompatibilityMode", { tabId, enabled: mode === "on" });
+    });
+  compatibility.command("refresh [id]")
+    .description("Recapture the system browser identity and optionally apply it to one tab")
+    .action(async (tabId?: string) => {
+      await deviceCommand(program, "refreshCompatibilityMode", tabId ? { tabId } : {});
+    });
+
   program
     .command("tabs")
     .description("List all open tabs")

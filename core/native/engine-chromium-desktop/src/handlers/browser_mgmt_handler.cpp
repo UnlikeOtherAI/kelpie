@@ -1,6 +1,19 @@
 #include "browser_mgmt_handler.h"
 
 namespace kelpie {
+namespace {
+using Json = nlohmann::json;
+
+Json CompatibilityStatus(const std::string& id, const std::shared_ptr<const Json>& capture) {
+  Json fields = Json::array();
+  if (capture) {
+    for (const auto& field : capture->at("overrides").items()) fields.push_back(field.key());
+  }
+  auto result = SuccessResponse({{"tabId", id}, {"enabled", capture != nullptr}, {"applied", fields}});
+  if (capture) result["profile"] = capture->at("profile");
+  return result;
+}
+}  // namespace
 
 BrowserManagementHandler::BrowserManagementHandler(DesktopHandlerRuntime runtime) : runtime_(std::move(runtime)) {}
 
@@ -9,6 +22,49 @@ void BrowserManagementHandler::Register(DesktopRouter& router) const {
   router.Register("new-tab", [this](const nlohmann::json& params) { return NewTab(params); });
   router.Register("switch-tab", [this](const nlohmann::json& params) { return SwitchTab(params); });
   router.Register("close-tab", [this](const nlohmann::json& params) { return CloseTab(params); });
+  if (runtime_.capture_compatibility) {
+    for (const auto* method : {"get-compatibility-mode", "set-compatibility-mode", "refresh-compatibility-mode"}) {
+      router.Register(method, [this, method](const Json& params) { return Compatibility(params, method); });
+    }
+  }
+}
+
+Json BrowserManagementHandler::Compatibility(const Json& params, std::string_view method) const {
+  const bool refresh = method == "refresh-compatibility-mode";
+  const bool status = method == "get-compatibility-mode";
+  const auto id = OptionalTabId(params);
+  if (!id && (!refresh || params.contains("generation"))) return InvalidParams("tabId is required");
+  if (!refresh && !status && (!params.contains("enabled") || !params.at("enabled").is_boolean())) {
+    return InvalidParams("enabled must be a boolean");
+  }
+  std::unique_lock<std::mutex> guard(changing_compatibility_, std::defer_lock);
+  if (!status && !guard.try_lock()) return ErrorResponse("BUSY", "A compatibility change is in progress");
+
+  auto& control = RequireBrowserControl(runtime_);
+  const auto timeout = ControlTimeout(params);
+  TabLease lease;
+  if (id) {
+    const auto target = ResolveTabForRequest(control, params, &lease, timeout);
+    if (!target.ok) return ControlError(target);
+    if (!target.tab) return ErrorResponse("TAB_NOT_FOUND", "Missing compatibility tab");
+    if (status) return CompatibilityStatus(*id, target.tab->compatibility);
+    if (!refresh && !params.at("enabled").get<bool>() && !target.tab->compatibility) {
+      return CompatibilityStatus(*id, nullptr);
+    }
+  }
+
+  std::shared_ptr<const Json> capture;
+  if (refresh || params.at("enabled").get<bool>()) {
+    auto result = runtime_.capture_compatibility(refresh);
+    if (!result.value("success", false)) return result;
+    if (!id) return SuccessResponse({{"profile", result.at("profile")}, {"cached", false}});
+    capture = std::make_shared<const Json>(std::move(result));
+  }
+  const auto changed = control.SetCompatibility(lease, capture, timeout);
+  if (!changed.ok) return ControlError(changed);
+  auto response = CompatibilityStatus(*id, capture);
+  if (capture) response["cached"] = capture->at("cached");
+  return response;
 }
 
 nlohmann::json BrowserManagementHandler::GetTabs(const nlohmann::json& params) const {

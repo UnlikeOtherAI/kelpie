@@ -385,6 +385,7 @@ final class TabStore: ObservableObject {
             return chromium
         }
         let chromium = CEFRenderer(tabID: tab.id, partition: tab.partition)
+        chromium.compatibility = tab.compatibility
         tab.chromiumRenderer = chromium
         if tab !== activeTab, let host = chromiumHostContainer() {
             chromium.attachInBackground(to: host)

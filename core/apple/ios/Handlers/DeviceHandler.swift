@@ -336,6 +336,7 @@ private let iosCapabilityMethods = [
     "click", "tap", "fill", "type", "select-option", "check", "uncheck", "swipe", "coordinate-diagnostics",
     "scroll", "scroll2", "scroll-to-top", "scroll-to-bottom", "scroll-to-y",
     "get-viewport", "get-device-info", "get-viewport-presets", "get-capabilities", "report-issue",
+    "get-compatibility-mode", "set-compatibility-mode", "refresh-compatibility-mode",
     "wait-for-element", "wait-for-navigation",
     "find-element", "find-button", "find-link", "find-input",
     "evaluate", "toast", "get-console-messages", "get-js-errors", "get-network-log",

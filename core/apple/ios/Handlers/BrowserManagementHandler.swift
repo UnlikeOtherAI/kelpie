@@ -9,6 +9,7 @@ struct BrowserManagementHandler {
     func register(on router: Router) {
         // Cookies
         MobileCookieHandler(context: context).register(on: router)
+        CompatibilityHandler(context: context).register(on: router)
 
         // Storage
         router.register("get-storage") { body in await getStorage(body) }

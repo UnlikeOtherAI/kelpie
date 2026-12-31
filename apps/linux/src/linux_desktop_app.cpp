@@ -4,6 +4,7 @@
 #include "headless_shell.h"
 #include "kelpie/response_helpers.h"
 #include "kelpie/browser_user_agent.h"
+#include "kelpie/browser_compatibility.h"
 #include "kelpie/desktop_mcp_server.h"
 #include "kelpie/screenshot_fit.h"
 #include "kelpie/account_login_window.h"
@@ -78,6 +79,9 @@ bool LinuxApp::AttachBrowserHost(std::uintptr_t,int width,int height) {
   runtime.bookmark_action=[this](const std::string& action,const json& params) { return impl_->account.BookmarkAction(action,params); };
   runtime.bookmarks_supplier=[this] { return impl_->account.Bookmarks(); };
   runtime.cookie_sync_status=[this] { return impl_->CookieSyncStatus(); };
+  runtime.capture_compatibility = [root = std::filesystem::path(impl_->config.profile_dir)](bool refresh) {
+    return CaptureCompatibility(root / "compatibility.json", refresh, OpenSystemBrowser);
+  };
   runtime.site_previews_path=std::filesystem::path(impl_->config.profile_dir)/"site-previews";
   runtime.tap_calibration_path=std::filesystem::path(impl_->config.profile_dir)/"tap-calibration.json";
   runtime.request_shutdown=[this] { RequestShutdown(); return BrowserControlResult::Success(); };

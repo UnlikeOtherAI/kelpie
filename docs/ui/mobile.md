@@ -61,6 +61,12 @@ Settings.
 
 Slides in from the right edge when the settings icon is tapped. Covers approximately 80% of the screen width on phones, 40% on tablets.
 
+Under **This tab**, turn on [compatibility mode](../api/compatibility.md) to
+use the default browser's user agent. On first use, a local page opens in that
+browser. Return to Kelpie and reload or navigate. **Refresh browser identity**
+repeats the capture for this tab. Turn the switch off to restore its original
+user agent. Other tabs retain their own settings.
+
 ### Layout
 
 ```

@@ -4,6 +4,7 @@
 
 #include "cef_pump_schedule.h"
 #include "kelpie/desktop_http_server.h"
+#include "kelpie/browser_compatibility.h"
 #include "kelpie/desktop_mcp_server.h"
 #include "kelpie/screenshot_fit.h"
 #include "windows_utf.h"
@@ -159,6 +160,9 @@ bool WindowsApp::InitializeDesktopRuntime() {
   runtime.bookmark_action = [this](const std::string& action, const json& params) { return account_->BookmarkAction(action, params); };
   runtime.bookmarks_supplier = [this] { return account_->Bookmarks(); };
   runtime.cookie_sync_status = [this] { return CookieSyncStatus(); };
+  runtime.capture_compatibility = [root = config_.profile_dir](bool refresh) {
+    return CaptureCompatibility(root / "compatibility.json", refresh, OpenSystemBrowser);
+  };
   runtime.site_previews_path = config_.profile_dir / "site-previews";
   runtime.start_stdio_mcp = config_.mcp_stdio;
   runtime.bind_host = "::";

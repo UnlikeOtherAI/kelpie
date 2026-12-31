@@ -623,6 +623,17 @@ service stops only the server instance owned by the departing Activity, so other
 configuration changes cannot leak an old listener or stop the replacement server.
 
 
+### Compatibility mode
+
+In Settings on iOS, Android, macOS, Windows and Linux, enable **Compatibility
+mode** to test a tab with your default browser’s user agent. First use opens
+a local confirmation page in that browser. Kelpie saves the browser identity
+for reuse in this profile. Other tabs and the global user agent stay unchanged.
+Reload the tab or navigate to send the new identity. After a browser update,
+use Settings or `kelpie_refresh_compatibility_mode` to capture it again. The
+[compatibility mode guide](api/compatibility.md) lists the fields each engine
+can apply and explains how to refresh just the saved copy or one tab.
+
 ## Iframes
 
 List all iframes on the page with their URLs, names, positions, and cross-origin status. Switch context into an iframe to interact with its content, then switch back to the main frame.

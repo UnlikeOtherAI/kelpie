@@ -1,5 +1,8 @@
 add_library(kelpie_core_automation STATIC
   src/automation_c_api.cpp
+  src/browser_compatibility.cpp
+  src/compatibility_overrides.cpp
+  src/compatibility_probe.cpp
   src/handler_context.cpp
   src/response_helpers.cpp
 )
@@ -14,6 +17,10 @@ target_link_libraries(kelpie_core_automation
     kelpie_core_protocol
     nlohmann_json::nlohmann_json
 )
+
+if(WIN32)
+  target_link_libraries(kelpie_core_automation PRIVATE ws2_32)
+endif()
 
 if(BUILD_TESTING)
   add_subdirectory(tests)

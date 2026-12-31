@@ -62,6 +62,7 @@ struct DesktopHandlerRuntime {
   std::function<nlohmann::json(const std::string&, const nlohmann::json&)> bookmark_action;
   // DesktopCookieSync::Status when the shell runs cookie sync; thread-safe.
   JsonSupplier cookie_sync_status;
+  std::function<json(bool refresh)> capture_compatibility;
   Platform platform = Platform::kLinux;
   std::string engine_name = "chromium";
 };

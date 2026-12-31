@@ -12,6 +12,36 @@ namespace kelpie {
 
 using namespace engine_control;
 
+BrowserControlResult DesktopEngine::SetCompatibility(TabLease lease, std::shared_ptr<const Json> capture,
+                                                      Timeout timeout) {
+  const auto impl = impl_;
+  const auto start = std::chrono::steady_clock::now();
+  const auto ready = impl->EnsureTabMaterialized(lease, false, timeout);
+  if (!ready.ok) return ready;
+  auto pending = std::make_shared<PendingDevTools>();
+  const auto started = impl->RunOnUi([impl, lease, capture, pending] {
+    auto* tab = impl->FindTab(lease);
+    if (!tab || !tab->browser || !tab->devtools) {
+      return BrowserControlResult::Failure("TAB_NOT_FOUND", "The compatibility tab closed or changed");
+    }
+    impl->MarkAgentActivity(*tab);
+    pending->session = tab->devtools;
+    const Json params = capture ? capture->at("overrides") : Json{{"userAgent", ""}, {"acceptLanguage", ""}};
+    // Update status on the renderer reply, even if the HTTP caller has timed out.
+    std::weak_ptr<Impl> owner(impl);
+    pending->operation = pending->session->Begin(
+        tab->browser, "Emulation.setUserAgentOverride", params, true,
+        [owner, lease, capture](const DesktopDevToolsSession::Result& result) {
+          auto engine = owner.lock();
+          if (!result.ok || !engine || !CefCurrentlyOn(TID_UI)) return;
+          if (auto* target = engine->FindTab(lease)) target->compatibility = capture;
+        });
+    return BrowserControlResult::Success(impl->Snapshot(*tab));
+  }, RemainingTimeout(start, timeout));
+  if (!started.ok) return started;
+  return DevToolsResult(pending->session->Wait(pending->operation, RemainingTimeout(start, timeout)));
+}
+
 BrowserControlResult DesktopEngine::GetChatSession(std::optional<TabLease> lease,
     std::shared_ptr<TabChatSession>* session, Timeout timeout) {
   if (!session) return BrowserControlResult::Failure("INTERNAL", "session is required");

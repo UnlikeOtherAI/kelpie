@@ -7,6 +7,7 @@ import WebKit
 @MainActor
 final class BrowserTab: ObservableObject, Identifiable {
     let id = UUID()
+    let compatibility = TabCompatibility()
     let websiteDataStore: WKWebsiteDataStore
     let partition: String?
     let name: String?
@@ -144,6 +145,7 @@ final class BrowserTab: ObservableObject, Identifiable {
             fatalError("BrowserTab has neither a live WKWebView nor a factory")
         }
         let wv = factory()
+        compatibility.restore(on: wv)
         liveWebView = wv
         setupObservations(on: wv)
 

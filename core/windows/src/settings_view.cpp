@@ -25,12 +25,14 @@ constexpr int kHintId = 3261;
 constexpr int kSectionId = 3262;
 constexpr int kUserAgentSelectId = 3270;
 constexpr int kCustomUserAgentId = 3271;
+constexpr int kCompatibilityId = 3272;
+constexpr int kRefreshIdentityId = 3273;
 
 constexpr DWORD kStyle = WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN;
 constexpr DWORD kExStyle = WS_EX_DLGMODALFRAME | WS_EX_CONTROLPARENT;
-constexpr SIZE kClientDip{520, 500};
+constexpr SIZE kClientDip{520, 556};
 constexpr int kFooterDip = 64;
-constexpr std::size_t kControlCount = 19;
+constexpr std::size_t kControlCount = 23;
 // Height of the custom user agent row, from the field's top to the hint's top.
 constexpr LONG kCustomUserAgentRowDip = 35;
 // The start page EDIT sits inside this painted, rounded field.
@@ -82,18 +84,22 @@ std::array<Control, kControlCount> Controls(const SettingsValues& values, const 
        {168, 100, -24, 126}},
       {kHintId, L"STATIC", L"Each new tab gets its own cookies and storage, so sign-ins do not carry over.",
        SS_LEFT, {200, 128, -24, 164}},
-      {kLabelId, L"STATIC", L"User agent", SS_LEFT | SS_CENTERIMAGE, {24, 198, 160, 224}},
-      {kUserAgentSelectId, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP, {183, 198, -24, 328}},
-      {kCustomUserAgentId, L"EDIT", L"", ES_AUTOHSCROLL | WS_TABSTOP | WS_BORDER, {183, 233, -24, 259}},
+      {kLabelId, L"STATIC", L"This tab", SS_LEFT | SS_CENTERIMAGE, {24, 192, 160, 218}},
+      {kCompatibilityId, L"BUTTON", L"Compatibility mode", BS_AUTOCHECKBOX | WS_TABSTOP, {168, 192, 344, 218}},
+      {kRefreshIdentityId, L"BUTTON", L"Refresh on save", BS_AUTOCHECKBOX | WS_TABSTOP, {348, 192, -24, 218}},
+      {kHintId, L"STATIC", L"First use and refresh open your default browser.", SS_LEFT, {200, 220, -24, 252}},
+      {kLabelId, L"STATIC", L"User agent", SS_LEFT | SS_CENTERIMAGE, {24, 254, 160, 280}},
+      {kUserAgentSelectId, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP, {183, 254, -24, 384}},
+      {kCustomUserAgentId, L"EDIT", L"", ES_AUTOHSCROLL | WS_TABSTOP | WS_BORDER, {183, 289, -24, 315}},
       {kHintId, L"STATIC", L"Applies to this browser profile after restarting Kelpie.", SS_LEFT,
-       {183, 268, -24, 302}},
-      {kSectionId, L"STATIC", L"Launch options", SS_LEFT, {24, 304, -24, 326}},
-      {kLabelId, L"STATIC", L"Control port", SS_LEFT, {24, 336, 172, 358}},
-      {IDC_SETTINGS_PORT, L"EDIT", port.c_str(), kReadOnly, {183, 336, -24, 358}},
-      {kLabelId, L"STATIC", L"Profile folder", SS_LEFT, {24, 364, 172, 386}},
-      {IDC_SETTINGS_PROFILE, L"EDIT", values.profile_dir.c_str(), kReadOnly, {183, 364, -24, 386}},
+       {183, 324, -24, 358}},
+      {kSectionId, L"STATIC", L"Launch options", SS_LEFT, {24, 360, -24, 382}},
+      {kLabelId, L"STATIC", L"Control port", SS_LEFT, {24, 392, 172, 414}},
+      {IDC_SETTINGS_PORT, L"EDIT", port.c_str(), kReadOnly, {183, 392, -24, 414}},
+      {kLabelId, L"STATIC", L"Profile folder", SS_LEFT, {24, 420, 172, 442}},
+      {IDC_SETTINGS_PROFILE, L"EDIT", values.profile_dir.c_str(), kReadOnly, {183, 420, -24, 442}},
       {kHintId, L"STATIC", L"Set when Kelpie starts, with --port and --profile-dir.", SS_LEFT,
-       {183, 392, -24, 412}},
+       {183, 448, -24, 468}},
       {kTrustedComputersId, L"BUTTON", L"Trusted computers", BS_OWNERDRAW | WS_TABSTOP, {140, -48, 280, -16}},
       {kLocalAiId, L"BUTTON", L"Local AI…", BS_OWNERDRAW | WS_TABSTOP, {24, -48, 132, -16}},
       {IDCANCEL, L"BUTTON", L"Cancel", BS_OWNERDRAW | WS_TABSTOP, {-232, -48, -128, -16}},
@@ -278,6 +284,10 @@ void Finish(HWND dialog, SettingsDialogState* state, bool accept) {
     state->values.startup_url = WindowText(GetDlgItem(dialog, IDC_SETTINGS_STARTUP_URL));
     state->values.isolate_new_tabs =
         SendMessageW(GetDlgItem(dialog, IDC_SETTINGS_ISOLATE_TABS), BM_GETCHECK, 0, 0) == BST_CHECKED;
+    if (state->values.compatibility.has_value()) {
+      state->values.compatibility = IsDlgButtonChecked(dialog, kCompatibilityId) == BST_CHECKED;
+      state->values.refresh_identity = IsDlgButtonChecked(dialog, kRefreshIdentityId) == BST_CHECKED;
+    }
     state->output_ref = state->values;
     state->accepted = true;
   }
@@ -311,6 +321,10 @@ LRESULT CALLBACK SettingsProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpa
       }
       SendMessageW(GetDlgItem(hwnd, IDC_SETTINGS_ISOLATE_TABS), BM_SETCHECK,
                    state->values.isolate_new_tabs ? BST_CHECKED : BST_UNCHECKED, 0);
+      const bool enabled = state->values.compatibility.value_or(false);
+      CheckDlgButton(hwnd, kCompatibilityId, enabled ? BST_CHECKED : BST_UNCHECKED);
+      EnableWindow(GetDlgItem(hwnd, kCompatibilityId), state->values.compatibility.has_value());
+      EnableWindow(GetDlgItem(hwnd, kRefreshIdentityId), enabled);
       const auto choice = UserAgentChoice(state->values.user_agent_override);
       for (const auto label : kUserAgentChoices) {
         const auto text = utf::Utf8ToWideDisplay(label);
@@ -354,13 +368,21 @@ LRESULT CALLBACK SettingsProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpa
       return TRUE;
     case WM_NOTIFY: {
       auto* notice = reinterpret_cast<NMHDR*>(lparam);
-      if (notice != nullptr && notice->idFrom == IDC_SETTINGS_ISOLATE_TABS && notice->code == NM_CUSTOMDRAW) {
+      if (notice != nullptr && notice->code == NM_CUSTOMDRAW && IsWindowEnabled(notice->hwndFrom) &&
+          (notice->idFrom == IDC_SETTINGS_ISOLATE_TABS || notice->idFrom == kCompatibilityId ||
+           notice->idFrom == kRefreshIdentityId)) {
         return DrawCheckbox(hwnd, reinterpret_cast<NMCUSTOMDRAW*>(lparam));
       }
       break;
     }
     case WM_COMMAND:
       switch (LOWORD(wparam)) {
+        case kCompatibilityId: {
+          const bool enabled = IsDlgButtonChecked(hwnd, kCompatibilityId) == BST_CHECKED;
+          if (!enabled) CheckDlgButton(hwnd, kRefreshIdentityId, BST_UNCHECKED);
+          EnableWindow(GetDlgItem(hwnd, kRefreshIdentityId), enabled);
+          return 0;
+        }
         case kTrustedComputersId:
           ShowTrustedComputers(hwnd);
           return 0;

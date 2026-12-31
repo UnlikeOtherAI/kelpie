@@ -19,6 +19,9 @@
 
 ## macOS Shell Notes
 
+- In Settings, **This tab** controls [compatibility mode](../api/compatibility.md).
+  When it is on, **Refresh browser identity** captures the current default
+  browser again. The profile-wide user agent choice stays separate.
 - The macOS app uses a fixed minimum browser shell and a separate centered viewport model.
 - The macOS shell can grow larger than the minimum size, but viewport changes never shrink the native window below that minimum.
 - Device presets simulate phone, tablet, and laptop viewports inside the shell instead of resizing the native window, and oversized viewports scroll instead of scaling down.
@@ -97,10 +100,12 @@ The Downloads control appears in the toolbar when a transfer starts. Select a co
 - Settings (the gear control), Local AI, Trusted computers, Bookmarks, History
   and Network open centred over the browser window, on its monitor and at its
   DPI, and are kept inside that monitor's work area. Settings has a white body
-  with Browsing (start page, isolation), the user agent choice and read-only
+  with Browsing (start page, isolation), compatibility mode for the current
+  tab, the profile-wide user agent choice and read-only
   launch options (control port, profile folder), and a footer with Local AI,
   Trusted computers, Cancel and Save. The custom user agent field appears only
-  while Custom is chosen.
+  while Custom is chosen. Check **Refresh on save** with compatibility mode
+  enabled to open the default browser again when you click **Save**.
 - A start page reads Start Page on its tab and in the window title, and its
   address field shows the prompt, not `kelpie://start`.
 - Bookmarks, History and Network are resizable windows with a minimum size.
@@ -150,8 +155,10 @@ Ctrl+T/W/Tab/Shift+Tab and Ctrl+Shift+N. New tabs focus the address field. Right
 options. When the strip fills, the list button shows tab titles and isolation
 status. Reload switches to Stop during a load. The whole button stays clickable as the icon changes. Ctrl+D saves the page.
 
-Settings includes Home, Isolate every new tab, user agent, trusted computers
-and [Local AI](../api/local-gguf.md#linux-chromium). Ctrl+H opens History
+Settings includes Home, Isolate every new tab, user agent, trusted computers,
+[Local AI](../api/local-gguf.md#linux-chromium) and [compatibility mode](../api/compatibility.md)
+for the current tab. When enabled, **Refresh browser identity** opens the
+default browser again. Ctrl+H opens History
 and Ctrl+Shift+O opens Bookmarks. Both use GTK search fields. Network Inspector
 shows a live table with a resizable, selectable detail pane and a Clear button.
 

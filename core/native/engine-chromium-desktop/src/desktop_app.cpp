@@ -1,6 +1,7 @@
 #include "kelpie/desktop_app.h"
 
 #include <chrono>
+#include <future>
 #include <memory>
 #include <thread>
 
@@ -126,6 +127,11 @@ class DesktopApp::Impl {
   DesktopHttpServer http_server;
   DesktopMcpServer mcp_server;
   McpRegistry mcp_registry;
+  std::future<void> compatibility;
+
+  bool ChangingCompatibility() const {
+    return compatibility.valid() && compatibility.wait_for(std::chrono::seconds(0)) != std::future_status::ready;
+  }
 
   std::unique_ptr<HandlerContext> handler_context;
 
@@ -159,6 +165,7 @@ class DesktopApp::Impl {
     runtime.bookmark_store = &bookmark_store;
     runtime.bookmark_action = config.bookmark_action;
     runtime.cookie_sync_status = config.cookie_sync_status;
+    runtime.capture_compatibility = config.capture_compatibility;
     runtime.history_store = &history_store;
     runtime.console_store = &console_store;
     runtime.network_store = &network_store;
@@ -417,7 +424,25 @@ void DesktopApp::BeginShutdown() {
 
 bool DesktopApp::IsShutdownReady() const {
   return !impl_->running ||
-         (impl_->http_server.IsDrained() && impl_->start_page.IsStopped());
+         (impl_->http_server.IsDrained() && impl_->start_page.IsStopped() && !impl_->ChangingCompatibility());
+}
+
+bool DesktopApp::ChangeCompatibility(const TabLease& tab, bool enabled, bool refresh) {
+  if (!impl_->running || impl_->ChangingCompatibility()) return false;
+  nlohmann::json params = {{"tabId", tab.id}, {"generation", tab.generation}};
+  if (!refresh) params["enabled"] = enabled;
+  impl_->compatibility = std::async(std::launch::async, [this, params, refresh] {
+    const auto method = refresh ? "refresh-compatibility-mode" : "set-compatibility-mode";
+    const auto result = impl_->router.Dispatch(method, params).body;
+    if (!impl_->config.show_native_toast) return;
+    if (!result.value("success", false)) {
+      impl_->config.show_native_toast(result.at("error").at("message").get<std::string>());
+    } else {
+      impl_->config.show_native_toast(result.value("enabled", false)
+          ? "Compatibility mode on. Reload this tab to test it." : "Compatibility mode off. Reload to use the original identity.");
+    }
+  });
+  return true;
 }
 
 bool DesktopApp::Stop() {

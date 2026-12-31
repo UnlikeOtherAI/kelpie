@@ -35,6 +35,10 @@ const MAX_TIMER_MS = 2_147_483_647;
 
 function defaultRequestTimeout(method: string, body?: Record<string, unknown>): number {
   const endpoint = toKebabCase(method);
+  // Allow the OS to open the browser, the 12-second local handshake to
+  // finish, and the tab's renderer to acknowledge the override.
+  if (endpoint === "refresh-compatibility-mode" ||
+      (endpoint === "set-compatibility-mode" && body?.enabled === true)) return 25_000;
   if (
     endpoint !== "navigate" &&
     endpoint !== "wait-for-element" &&
