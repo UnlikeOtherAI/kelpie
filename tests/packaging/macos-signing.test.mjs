@@ -1,10 +1,19 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
 import { signingArguments, signingPlan, validateBluetoothUsage, validateSigner } from '../../scripts/sign-macos-app.mjs';
 
 const identity = 'Developer ID Application: UnlikeOtherAI s.r.o. (23B7GTLBN7)';
 const app = resolve('artifacts/Kelpie.app');
+
+test('Xcode reseals both modified Chromium bundles even with the local signing identity', () => {
+  const project = readFileSync(new URL('../../apps/macos/Project.swift', import.meta.url), 'utf8');
+  const chromium = project.slice(project.indexOf('let embedCEFFramework'), project.indexOf('let embedGeckoHelper'));
+  assert.equal(chromium.match(/codesign --force --sign/g)?.length, 2);
+  assert.doesNotMatch(chromium, /EXPANDED_CODE_SIGN_IDENTITY\}" != "-"/);
+  assert.ok(chromium.indexOf('install_name_tool -change') < chromium.lastIndexOf('codesign --force'));
+});
 
 test('rejects ad-hoc, development and mismatched identities before signing', () => {
   assert.doesNotThrow(() => validateSigner(identity, '23B7GTLBN7'));
