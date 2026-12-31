@@ -46,7 +46,7 @@ The token must remain only in a file ACLed to the current Windows user and
 administrators. Do not pass it in command output, CI logs, mDNS, or issue text.
 The runner prints only the device ID and bound port.
 
-The acceptance covers bearer/Origin/Host/body validation, tabs and background
+The acceptance covers loopback trust, Origin, Host and body validation, tabs and background
 targeting, native trusted input, navigation, dialogs, cookies and storage,
 console/network inspection, bookmarks/history, PNG decoding, direct stateless
 MCP, a real `@nessie/mcp-client` flow, profile locking, occupied ports, and

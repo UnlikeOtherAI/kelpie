@@ -68,54 +68,44 @@ async function runSecurity(readiness) {
   const health = await rawRequest({ port: readiness.port, path: "/health", method: "GET" });
   assert.equal(health.status, 200, "health must remain public on loopback");
 
-  const discovery = await rawRequest({
+  const localPost = (path, headers = {}) => rawRequest({
     port: readiness.port,
-    path: "/v1/get-device-info",
-    headers: { "content-type": "application/json" },
+    path,
+    headers: { "content-type": "application/json", ...headers },
     body: "{}",
   });
+  const discovery = await localPost("/v1/get-device-info");
   assert.equal(discovery.status, 200, "device discovery must remain public on loopback");
   assert.equal(discovery.json?.success, true, "public device discovery must return a valid response");
-
-  const denied = await rawRequest({
-    port: readiness.port,
-    path: "/v1/get-tabs",
-    headers: { "content-type": "application/json" },
-    body: "{}",
-  });
-  assertion(denied.status === 401 || denied.status === 403, "missing bearer token must be rejected");
+  assert.equal(discovery.json.localhostTrusted, true);
+  assert.equal(discovery.json.requiresPairing, false);
+  // The socket peer grants local access. Remote bearer rejection is covered in test_peer_trust.
+  const local = await localPost("/v1/get-tabs");
+  assert.equal(local.status, 200);
+  assert.equal(local.json?.success, true);
 
   for (const [name, headers] of Object.entries({
-    "wrong bearer": { authorization: "Bearer wrong", "content-type": "application/json" },
-    "browser origin": { authorization: `Bearer ${readiness.token}`, origin: "http://fixture.invalid", "content-type": "application/json" },
-    "forged host": { authorization: `Bearer ${readiness.token}`, host: "fixture.invalid", "content-type": "application/json" },
+    "cross-site request": { "sec-fetch-site": "cross-site" },
+    "browser origin": { authorization: `Bearer ${readiness.token}`, origin: "http://fixture.invalid" },
+    "forged host": { authorization: `Bearer ${readiness.token}`, host: "fixture.invalid" },
   })) {
-    const response = await rawRequest({ port: readiness.port, path: "/v1/get-tabs", headers, body: "{}" });
-    assertion(response.status >= 400, `${name} must be rejected`);
+    const response = await localPost("/v1/get-tabs", headers);
+    assert.equal(response.status, 403, `${name} must be rejected`);
   }
 
-  const malformed = await rawRequest({
+  const navigate = body => rawRequest({
     port: readiness.port,
     path: "/v1/navigate",
     headers: { authorization: `Bearer ${readiness.token}`, "content-type": "application/json" },
-    body: "{",
+    body,
   });
+  const malformed = await navigate("{");
   assertion(malformed.status >= 400, "malformed JSON must be rejected");
 
-  const oversized = await rawRequest({
-    port: readiness.port,
-    path: "/v1/navigate",
-    headers: { authorization: `Bearer ${readiness.token}`, "content-type": "application/json" },
-    body: JSON.stringify({ url: "x".repeat(1_100_000) }),
-  });
+  const oversized = await navigate(JSON.stringify({ url: "x".repeat(1_100_000) }));
   assertion(oversized.status >= 400, "oversized request must be rejected");
 
-  const wrongType = await rawRequest({
-    port: readiness.port,
-    path: "/v1/navigate",
-    headers: { authorization: `Bearer ${readiness.token}`, "content-type": "application/json" },
-    body: JSON.stringify({ url: 42 }),
-  });
+  const wrongType = await navigate(JSON.stringify({ url: 42 }));
   assertion(wrongType.status >= 400, "wrong argument types must be rejected");
 }
 

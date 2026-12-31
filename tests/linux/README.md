@@ -6,6 +6,14 @@ Run on a Linux desktop with a built CEF app:
 GDK_BACKEND=x11 DISPLAY=:2 node tests/linux/run-release-acceptance.mjs /absolute/path/kelpie-linux
 ```
 
+On a build worker without a desktop session, give GTK and Chromium a session
+bus as well as a virtual display. With Xvfb alone, the first page can time out
+before the fixture receives its first request.
+
+```sh
+dbus-run-session -- xvfb-run -a node tests/linux/run-release-acceptance.mjs /absolute/path/kelpie-linux
+```
+
 The harness owns a temporary profile, checks restrictive permissions and profile
 locking, exercises shared Windows/Linux HTTP and direct MCP acceptance, then
 checks persistent/transient tab restoration and graceful readiness cleanup.
