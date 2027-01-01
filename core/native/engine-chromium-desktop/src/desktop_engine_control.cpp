@@ -64,6 +64,7 @@ TabSnapshot DesktopEngine::Impl::Snapshot(const Tab& tab) const {
                        // Shared, not copied: see the field comment on TabSnapshot.
                        tab.favicon_png_base64};
   snapshot.name = tab.name;
+  snapshot.compatibility = tab.compatibility;
   snapshot.document_version = tab.document_version;
   snapshot.load_progress = tab.load_progress;
   snapshot.partition = tab.partition;

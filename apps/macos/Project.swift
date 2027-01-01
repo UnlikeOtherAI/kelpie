@@ -29,8 +29,9 @@ let embedCEFFramework = TargetScript.post(
     ln -sf "Versions/Current/Chromium Embedded Framework" "$CEF_DST/Chromium Embedded Framework"
     ln -sf Versions/Current/Resources "$CEF_DST/Resources"
     # Reconstructing the versioned framework changes its resource layout. Seal
-    # that final bundle before Xcode signs the containing app.
-    if [ "${CODE_SIGNING_ALLOWED}" != "NO" ] && [ -n "${EXPANDED_CODE_SIGN_IDENTITY}" ] && [ "${EXPANDED_CODE_SIGN_IDENTITY}" != "-" ]; then
+    # that final bundle before Xcode signs the containing app. The local
+    # development identity (-) also needs a valid resource seal.
+    if [ "${CODE_SIGNING_ALLOWED}" != "NO" ] && [ -n "${EXPANDED_CODE_SIGN_IDENTITY}" ]; then
       codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY}" "$CEF_DST"
     fi
     """,
@@ -68,7 +69,8 @@ let embedKelpieHelper = TargetScript.post(
         "@executable_path/../../../Chromium Embedded Framework.framework/Chromium Embedded Framework" \\
         "$exe_path"
 
-      if [ "${CODE_SIGNING_ALLOWED}" != "NO" ] && [ -n "${EXPANDED_CODE_SIGN_IDENTITY}" ] && [ "${EXPANDED_CODE_SIGN_IDENTITY}" != "-" ]; then
+      # install_name_tool invalidates even the linker's local signature.
+      if [ "${CODE_SIGNING_ALLOWED}" != "NO" ] && [ -n "${EXPANDED_CODE_SIGN_IDENTITY}" ]; then
         codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY}" --entitlements "${PROJECT_DIR}/../../core/apple/Helpers/KelpieHelper.entitlements" "$app_dir"
       fi
     }

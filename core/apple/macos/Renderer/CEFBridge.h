@@ -145,6 +145,11 @@ typedef void (^CEFBridgeMicrophoneHandler)(
 
 @end
 
+@interface CEFBridge (Compatibility)
+- (void)applyCompatibility:(NSDictionary<NSString *, id> *)params
+                completion:(void (^)(BOOL success))completion;
+@end
+
 @interface CEFBridge (Navigation)
 /// HTTP status code of the most recently completed main-frame document load.
 - (NSInteger)mainFrameHTTPStatusCode;

@@ -213,6 +213,7 @@ struct BrowserView: View {
         .sheet(isPresented: $showSettings) {
             SettingsView(
                 serverState: serverState,
+                tabStore: tabStore,
                 onShowWelcome: presentWelcomeFromHelp,
                 onNavigate: { url in
                     navigate(url)

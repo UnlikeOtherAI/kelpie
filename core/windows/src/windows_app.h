@@ -138,6 +138,7 @@ class WindowsApp final : public ShellDelegate, public BrowserStateObserver {
   void TickCookieSync();
   void StopCookieSync();
   nlohmann::json CookieSyncStatus() const;
+  static bool OpenSystemBrowser(const std::string& url);
 
   HINSTANCE instance_;
   AppConfig config_;

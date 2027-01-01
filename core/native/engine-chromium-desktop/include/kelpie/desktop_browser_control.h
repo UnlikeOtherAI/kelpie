@@ -80,6 +80,8 @@ struct TabSnapshot {
   double load_progress = 0;
   bool is_popup = false;
   std::optional<std::string> opener_tab_id;
+  // Immutable snapshot of the per-tab override, never part of session restore.
+  std::shared_ptr<const nlohmann::json> compatibility;
 };
 
 // Everything `new-tab` can ask for. `persistent` only means anything with a
@@ -168,6 +170,9 @@ class DesktopBrowserControl {
   virtual ~DesktopBrowserControl() = default;
 
   virtual BrowserControlResult GetTabs(std::vector<TabSnapshot>* tabs, Timeout timeout) = 0;
+  virtual BrowserControlResult SetCompatibility(TabLease, std::shared_ptr<const Json>, Timeout) {
+    return BrowserControlResult::Failure("PLATFORM_NOT_SUPPORTED", "Browser compatibility is unavailable");
+  }
   virtual BrowserControlResult GetNavigationState(TabLease,
                                                   BrowserNavigationState*,
                                                   Timeout) {

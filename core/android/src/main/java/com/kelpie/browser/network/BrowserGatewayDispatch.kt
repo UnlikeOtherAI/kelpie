@@ -17,6 +17,7 @@ class BrowserGatewayDispatch<T : Any>(
             return errorResponse("TAB_CHANGED", "The pinned tab changed")
         }
         if (method in setOf("get-tabs", "switch-tab", "close-tab", "new-tab", "delete-partition")) return operation(null)
+        if (method == "refresh-compatibility-mode" && requested == null) return operation(null)
         val id = requested ?: pinned ?: active()
         val view = renderer(id)
         if (view == null && (requested != null || pinned != null)) return errorResponse("TAB_NOT_FOUND", "Unknown target tab")

@@ -55,7 +55,10 @@ Pkey FromData(const Bytes& public_key, const Bytes* scalar, int selection) {
 Bytes EncodedPublicKey(EVP_PKEY* key) {
   Bytes out(kPublicKeyBytes);
   std::size_t written = 0;
-  if (EVP_PKEY_get_octet_string_param(key, OSSL_PKEY_PARAM_PUB_KEY, out.data(), out.size(), &written) != 1 ||
+  // Ubuntu 22.04's OpenSSL 3.0.2 returns a compressed point for "pub".
+  // Request the wire encoding so all peers receive the same 65-byte form.
+  if (EVP_PKEY_get_octet_string_param(key, OSSL_PKEY_PARAM_ENCODED_PUBLIC_KEY,
+                                     out.data(), out.size(), &written) != 1 ||
       written != kPublicKeyBytes || out[0] != 0x04) {
     throw std::runtime_error("P-256 public key export failed");
   }

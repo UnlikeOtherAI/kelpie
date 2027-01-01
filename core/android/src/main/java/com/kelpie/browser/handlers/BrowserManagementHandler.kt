@@ -23,6 +23,7 @@ class BrowserManagementHandler(
     fun register(router: Router) {
         // Cookies (CookieManager, so HttpOnly/Secure cookies are visible) and cookie sync status
         cookieHandlers.register(router)
+        CompatibilityHandler(ctx).register(router)
         // Storage
         router.register("get-storage") { getStorage(it) }
         router.register("set-storage") { setStorage(it) }

@@ -665,6 +665,9 @@ kelpie certificate cancel --device "My Mac" --tab-id tab-1
 
 ## Tab Commands
 
+Use [`kelpie compatibility`](api/compatibility.md) to test the default browser identity on one tab. `kelpie compatibility set <id> on` opens the system browser on first use. Navigate or reload to test, then run `kelpie compatibility set <id> off` to restore the normal identity.
+Run `kelpie compatibility status <id>` to inspect the applied fields. `kelpie compatibility refresh [id]` recaptures the saved profile and applies it only if you supply a tab ID.
+
 ### `kelpie tabs`
 List all open tabs.
 

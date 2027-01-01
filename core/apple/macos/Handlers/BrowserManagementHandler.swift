@@ -20,6 +20,8 @@ struct BrowserManagementHandler {
             }
         }
 
+        CompatibilityHandler(context: context).register(on: router)
+
         // Cookies
         router.register("get-cookies") { body in await getCookies(body) }
         router.register("set-cookie") { body in await setCookie(body) }

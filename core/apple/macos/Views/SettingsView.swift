@@ -5,6 +5,7 @@ import AppKit
 struct SettingsView: View {
     @ObservedObject var serverState: ServerState
     @ObservedObject var rendererState: RendererState
+    @ObservedObject var tabStore: TabStore
     var onNavigate: ((String) -> Void)?
     @ObservedObject private var aiState = AIState.shared
     @Environment(\.dismiss) private var dismiss
@@ -22,6 +23,10 @@ struct SettingsView: View {
             Form {
                 Section("Nessie") { ConnectControls() }
                 UserAgentSettingsSection()
+                if let tab = tabStore.activeTab {
+                    CompatibilitySettings(router: serverState.router, tabId: tab.id.uuidString, mode: tab.compatibility)
+                        .id(tab.id)
+                }
                 Section("Device") {
                     row("Name", serverState.deviceInfo.name)
                     row("Model", serverState.deviceInfo.model)

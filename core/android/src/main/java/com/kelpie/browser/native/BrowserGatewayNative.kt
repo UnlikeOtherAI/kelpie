@@ -30,6 +30,12 @@ object BrowserGatewayNative : BrowserGatewayAbi {
 
     external fun extensions(): String
 
+    external fun captureCompatibility(
+        cachePath: String,
+        refresh: Boolean,
+        launcher: java.util.function.Predicate<String>,
+    ): String?
+
     external fun selectorSnapshotExpression(options: String): String
 }
 

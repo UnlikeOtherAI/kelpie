@@ -24,6 +24,7 @@ int main() {
   assert(queue.Authorize("127.0.0.1", "") == "localhost");
   assert(queue.Authorize("::1", "") == "localhost");
   assert(!queue.Authorize("192.0.2.1", ""));
+  assert(!queue.Authorize("192.0.2.1", "wrong"));
   assert(queue.Start("192.0.2.1", {{"clientId", "old-cli"}}).status == 400);
   auto initial = queue.Start("192.0.2.1", computer.Body());
   auto id = initial.body["requestId"].get<std::string>();

@@ -140,6 +140,9 @@ BrowserControlResult UnsupportedControl() {
 }  // namespace
 
 BrowserControlResult DesktopEngine::GetTabs(std::vector<TabSnapshot>*, Timeout) { return UnsupportedControl(); }
+BrowserControlResult DesktopEngine::SetCompatibility(TabLease, std::shared_ptr<const Json>, Timeout) {
+  return UnsupportedControl();
+}
 
 BrowserControlResult DesktopEngine::GetNavigationState(TabLease, NavigationState*, Timeout) {
   return UnsupportedControl();

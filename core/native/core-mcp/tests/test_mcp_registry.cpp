@@ -47,7 +47,7 @@ void TestRegistryFiltering() {
   const auto macos_tools = registry.tools_for_platform(kelpie::Platform::kMacos);
   const auto windows_tools = registry.tools_for_platform(kelpie::Platform::kWindows);
   const auto linux_tools = registry.tools_for_platform(kelpie::Platform::kLinux);
-  assert(linux_tools.size() == 120);
+  assert(linux_tools.size() == 123);
   assert(ContainsTool(linux_tools, "kelpie_get_links"));
   for (const auto& tool : windows_tools) assert(ContainsTool(linux_tools, tool.name));
   const auto webkit_tools = registry.tools_for_engine("webkit");
@@ -56,13 +56,23 @@ void TestRegistryFiltering() {
   // Exact counts: a tool that quietly appears on or disappears from a platform
   // is the regression this guards, and `<= all_tools.size()` cannot see it.
   // Update these deliberately when the catalogue changes.
-  assert(all_tools.size() == 131);
-  assert(ios_tools.size() == 126);
-  assert(android_tools.size() == 126);
-  assert(macos_tools.size() == 125);
-  assert(windows_tools.size() == 119);
-  assert(webkit_tools.size() == 131);
-  assert(chromium_tools.size() == 129);
+  assert(all_tools.size() == 134);
+  assert(ios_tools.size() == 129);
+  assert(android_tools.size() == 129);
+  assert(macos_tools.size() == 128);
+  assert(windows_tools.size() == 122);
+  assert(webkit_tools.size() == 134);
+  assert(chromium_tools.size() == 132);
+
+  for (const auto* name : {"kelpie_get_compatibility_mode", "kelpie_set_compatibility_mode",
+                           "kelpie_refresh_compatibility_mode"}) {
+    for (const auto* tools : {&ios_tools, &android_tools, &macos_tools, &windows_tools, &linux_tools}) {
+      assert(ContainsTool(*tools, name));
+    }
+  }
+  assert(!kelpie::NativeExtensionMutates("get-compatibility-mode"));
+  assert(kelpie::NativeExtensionMutates("set-compatibility-mode"));
+  assert(kelpie::NativeExtensionMutates("refresh-compatibility-mode"));
 
   // TLS certificate warning inspection and handling exist on every platform.
   for (const auto* name : {"kelpie_get_certificate_warning", "kelpie_handle_certificate_warning"}) {

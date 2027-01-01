@@ -34,6 +34,7 @@ add_library(kelpie_jni SHARED
   local_inference_jni.cpp
   connect_jni.cpp
   browser_gateway_jni.cpp
+  compatibility_jni.cpp
   peer_trust_jni.cpp
   cookie_sync_jni.cpp
 )
@@ -43,6 +44,7 @@ target_link_libraries(kelpie_jni
     kelpie_core_state
     kelpie_core_connect
     kelpie_core_protocol
+    kelpie_core_automation
     kelpie_core_ai
     kelpie_core_mcp
     kelpie_core_sync

@@ -202,16 +202,19 @@ void TestBrowseCacheResolveAndExpiry() {
 }
 
 void TestSerialQueue() {
-  SyncSerialQueue queue;
   std::vector<int> order;
   std::mutex mutex;
-  auto push = [&](int value) {
-    return [&, value] {
+  SyncSerialQueue queue;
+  auto push = [&](int value, Clock::time_point due = Clock::time_point::min()) {
+    return [&, value, due] {
+      assert(Clock::now() >= due);
       std::lock_guard<std::mutex> lock(mutex);
       order.push_back(value);
     };
   };
-  queue.PostAt(Clock::now() + std::chrono::milliseconds(60), push(3));
+  // A busy worker can take longer than a short timer to reach the first
+  // Flush(). Check that it skips future work independently of that timer.
+  queue.PostAt(Clock::now() + std::chrono::hours(1), push(4));
   queue.Post(push(1));
   queue.Post(push(2));
   queue.Flush();
@@ -219,7 +222,9 @@ void TestSerialQueue() {
     std::lock_guard<std::mutex> lock(mutex);
     assert((order == std::vector<int>{1, 2}));
   }
-  std::this_thread::sleep_for(std::chrono::milliseconds(120));
+  const auto due = Clock::now() + std::chrono::milliseconds(60);
+  queue.PostAt(due, push(3, due));
+  std::this_thread::sleep_until(due);
   queue.Flush();
   std::lock_guard<std::mutex> lock(mutex);
   assert((order == std::vector<int>{1, 2, 3}));

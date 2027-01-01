@@ -1,6 +1,7 @@
 #pragma once
 
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <string>
 
@@ -59,6 +60,7 @@ class DesktopApp {
     // get-cookie-sync-status: the shell's DesktopCookieSync::Status. Without
     // it the method reports {supported:false, reason:"unavailable"}.
     std::function<nlohmann::json()> cookie_sync_status;
+    std::function<nlohmann::json(bool refresh)> capture_compatibility;
     // Directory for the start page's site screenshots and favicons, normally
     // inside the profile. Empty keeps them in memory for this session only.
     std::filesystem::path site_previews_path;
@@ -81,6 +83,9 @@ class DesktopApp {
   bool IsShutdownReady() const;
   bool Stop();
   void Tick();
+  // Native settings use the same lease and command path as HTTP. The caller
+  // keeps pumping CEF until IsShutdownReady, including while the browser opens.
+  bool ChangeCompatibility(const TabLease& tab, bool enabled, bool refresh);
 
   bool is_running() const;
   const std::string& last_error() const;
@@ -101,4 +106,3 @@ class DesktopApp {
 };
 
 }  // namespace kelpie
-#include <functional>

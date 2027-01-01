@@ -3,6 +3,7 @@ import SwiftUI
 /// Settings panel showing connection info and server status.
 struct SettingsView: View {
     @ObservedObject var serverState: ServerState
+    @ObservedObject var tabStore: TabStore
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @AppStorage("debugOverlay", store: KelpieStorage.defaults) private var debugOverlay = false
@@ -21,6 +22,10 @@ struct SettingsView: View {
             List {
                 Section("Nessie") { ConnectControls() }
                 UserAgentSettingsSection()
+                if let tab = tabStore.activeBrowserTab {
+                    CompatibilitySettings(router: serverState.router, tabId: tab.id.uuidString, mode: tab.compatibility)
+                        .id(tab.id)
+                }
                 Section("Device") {
                     row("Name", serverState.deviceInfo.name)
                     row("Model", serverState.deviceInfo.model)

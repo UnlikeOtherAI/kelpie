@@ -88,6 +88,11 @@ internal fun BrowserPanels(
         KelpieSheet(onDismiss = { panels.settings = false }, fullHeight = true) {
             SettingsScreen(
                 deviceInfo = deviceInfo,
+                tabSettings = {
+                    val tab = tabs.firstOrNull { it.id == activeTabId }
+                    val gateway = tabStore.handlerContext.browserGateway
+                    if (tab != null && gateway != null) CompatibilitySettings(tab, gateway)
+                },
                 isServerRunning = status.isServerRunning,
                 isMDNSAdvertising = status.isMDNSAdvertising,
                 onShowWelcome = {

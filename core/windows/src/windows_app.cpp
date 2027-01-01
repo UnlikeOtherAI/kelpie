@@ -29,13 +29,14 @@ namespace {
 
 constexpr UINT_PTR kCloseRetryTimerId = 0x4B51;
 
-std::optional<TabLease> ActiveLease(DesktopApp* app) {
+std::optional<TabLease> ActiveLease(DesktopApp* app, std::optional<bool>* compatibility = nullptr) {
   if (app == nullptr) return std::nullopt;
   std::vector<TabSnapshot> tabs;
   if (!app->engine().GetTabs(&tabs, std::chrono::seconds(2)).ok) return std::nullopt;
   for (const auto& tab : tabs) {
-    if (tab.is_popup) continue;
-    if (tab.active) return TabLease{tab.id, tab.generation};
+    if (tab.is_popup || !tab.active) continue;
+    if (compatibility) *compatibility = tab.compatibility != nullptr;
+    return TabLease{tab.id, tab.generation};
   }
   return std::nullopt;
 }
@@ -215,10 +216,16 @@ void WindowsApp::OnToggle3DInspectorRequested() {
 }
 
 void WindowsApp::OnOpenSettingsRequested() {
-  SettingsValues updated = CurrentSettings();
-  if (settings_view_->ShowModal(instance_, shell_->hwnd(), CurrentSettings(), updated,
+  SettingsValues initial = CurrentSettings();
+  const auto lease = ActiveLease(desktop_app_.get(), &initial.compatibility);
+  auto updated = initial;
+  if (settings_view_->ShowModal(instance_, shell_->hwnd(), initial, updated,
       [this](HWND owner) { if (inference_ && desktop_app_) ShowInferenceSettings(instance_, owner, *inference_, desktop_app_->engine()); })) {
     ApplySettings(updated);
+    if (lease && (initial.compatibility != updated.compatibility || updated.refresh_identity) &&
+        !desktop_app_->ChangeCompatibility(*lease, updated.compatibility.value(), updated.refresh_identity)) {
+      shell_->ShowToast(L"Wait for the current browser identity capture to finish.");
+    }
   }
 }
 

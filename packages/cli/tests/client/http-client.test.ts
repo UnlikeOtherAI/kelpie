@@ -92,6 +92,17 @@ describe("HTTP client", () => {
     });
   });
 
+  it.each([
+    ["setCompatibilityMode", { tabId: "id", enabled: true }, 25_000],
+    ["refresh-compatibility-mode", {}, 25_000],
+    ["setCompatibilityMode", { tabId: "id", enabled: false }, 10_000],
+    ["getCompatibilityMode", { tabId: "id" }, 10_000],
+  ] as const)("allows time to launch the system browser only when needed for %s", async (method, body, timeout) => {
+    globalThis.fetch = vi.fn(async () => { throw new DOMException("Aborted", "AbortError"); });
+    const result = await sendCommand(device, method, body);
+    expect(result.data).toMatchObject({ error: { message: expect.stringContaining(`after ${timeout}ms`) } });
+  });
+
   it("converts camelCase to kebab-case", async () => {
     let capturedUrl = "";
     globalThis.fetch = vi.fn(async (url: string | URL | Request) => {

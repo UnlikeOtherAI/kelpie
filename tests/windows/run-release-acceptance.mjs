@@ -112,7 +112,7 @@ function assertReadiness(readiness) {
   assert.equal(typeof readiness.launchId, "string", "readiness must have a launchId");
   assert.equal(typeof readiness.deviceId, "string", "readiness must have a deviceId");
   assert.equal(Number.isInteger(readiness.port), true, "readiness must report the actual bound port");
-  assert.equal(readiness.controlMode, "loopback", "Windows control mode must be loopback");
+  assert.equal(readiness.controlMode, "computer", "Windows must advertise computer approval");
   assert.equal(readiness.mcp?.http, true, "readiness must advertise HTTP MCP");
   assert.equal(readiness.mcp?.endpoint, "/mcp", "readiness must advertise /mcp");
   assert.equal(typeof readiness.token, "string", "readiness must contain a bearer capability");

@@ -17,9 +17,10 @@ std::optional<TabLease> Active(LinuxApp& app) {
   for(const auto& tab:app.Tabs()) if(tab.active) return TabLease{tab.id,tab.generation};
   return std::nullopt;
 }
-bool OpenExternal(const std::string& url) {
+}
+bool LinuxApp::OpenSystemBrowser(const std::string& url) {
 #if KELPIE_LINUX_HAS_GTK
-  auto* handler=g_app_info_get_default_for_uri_scheme("https");
+  auto* handler=g_app_info_get_default_for_uri_scheme(url.starts_with("http://") ? "http" : "https");
   if (!handler) return false;
   const char* id=g_app_info_get_id(handler);
   const char* executable=g_app_info_get_executable(handler);
@@ -35,12 +36,14 @@ bool OpenExternal(const std::string& url) {
   return false;
 #endif
 }
-}
 std::vector<TabSnapshot> LinuxApp::Tabs() const {
   std::vector<TabSnapshot> tabs;
   if(impl_->started) impl_->desktop.engine().GetTabs(&tabs,std::chrono::milliseconds(50));
   std::erase_if(tabs, [](const TabSnapshot& tab) { return tab.is_popup; });
   return tabs;
+}
+bool LinuxApp::ChangeCompatibility(const TabLease& tab, bool enabled, bool refresh) {
+  return impl_->started && impl_->desktop.ChangeCompatibility(tab, enabled, refresh);
 }
 void LinuxApp::NewTab(bool isolated, std::string url, std::function<void()> on_open) {
   if (impl_->connection) impl_->connection->UserTabChanged();
@@ -130,7 +133,7 @@ void LinuxApp::AccountSignIn() {
     const auto window=[this](const std::string& login) {
       return OpenAccountLoginWindow(login,[this] { AccountSignOut(); });
     };
-    return account::OpenLoginSurface(url,!impl_->config.headless,window,OpenExternal)!=account::LoginSurface::kNone;
+    return account::OpenLoginSurface(url,!impl_->config.headless,window,OpenSystemBrowser)!=account::LoginSurface::kNone;
   })) ShowToast("Please wait for the current account request.");
 }
 void LinuxApp::AccountSignOut() { if(impl_->connection)impl_->connection->SignOut(); impl_->account.SignOut(); }

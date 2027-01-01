@@ -13,6 +13,41 @@ namespace kelpie::linuxapp {
 #if KELPIE_LINUX_HAS_GTK && KELPIE_LINUX_HAS_CEF
 namespace {
 
+void AddCompatibilitySettings(GtkWidget* content, LinuxApp& app) {
+  for (const auto& tab : app.Tabs()) {
+    if (!tab.active) continue;
+    auto* row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    const bool enabled = tab.compatibility != nullptr;
+    struct Action {
+      LinuxApp& app;
+      TabLease lease;
+      bool enable;
+      bool refresh;
+    };
+    const auto add = [&](const char* label, bool refresh) {
+      auto* button = gtk_button_new_with_label(label);
+      auto* action = new Action{app, {tab.id, tab.generation}, refresh || !enabled, refresh};
+      g_signal_connect_data(button, "clicked", G_CALLBACK(+[](GtkButton* sender, gpointer raw) {
+        const auto& change = *static_cast<Action*>(raw);
+        if (change.app.ChangeCompatibility(change.lease, change.enable, change.refresh)) {
+          gtk_widget_hide(gtk_widget_get_toplevel(GTK_WIDGET(sender)));
+        } else {
+          gtk_button_set_label(sender, "Capture in progress. Try again shortly.");
+        }
+      }), action, +[](gpointer raw, GClosure*) { delete static_cast<Action*>(raw); }, GConnectFlags(0));
+      gtk_box_pack_start(GTK_BOX(row), button, FALSE, FALSE, 0);
+    };
+    add(enabled ? "Disable compatibility mode for this tab" : "Enable compatibility mode for this tab", false);
+    if (enabled) add("Refresh browser identity", true);
+    auto* hint = gtk_label_new("First use and refresh open your default browser. Reload the tab to test the change.");
+    gtk_label_set_xalign(GTK_LABEL(hint), 0);
+    gtk_label_set_line_wrap(GTK_LABEL(hint), TRUE);
+    gtk_box_pack_start(GTK_BOX(content), row, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(content), hint, FALSE, FALSE, 0);
+    return;
+  }
+}
+
 void AddUserAgentSettings(GtkWidget* content, LinuxApp& app) {
   const auto saved = app.UserAgentOverride();
   const auto choice = UserAgentChoice(saved);
@@ -154,6 +189,7 @@ void SettingsView::Refresh() {
   }),&app_);
   gtk_box_pack_start(GTK_BOX(content_),isolation,FALSE,FALSE,0);
 #if KELPIE_LINUX_HAS_CEF
+  AddCompatibilitySettings(content_, app_);
   AddUserAgentSettings(content_, app_);
   auto* ai = gtk_button_new_with_label("Local AI…");
   gtk_widget_set_halign(ai, GTK_ALIGN_START);

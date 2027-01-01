@@ -27,6 +27,7 @@ int main() {
       "get-network-log", "clear-network-log", "clear-console", "get-accessibility-tree",
       "get-visible-elements", "get-page-text", "get-form-state", "get-dialog", "handle-dialog",
       "get-certificate-warning", "handle-certificate-warning",
+      "get-compatibility-mode", "set-compatibility-mode", "refresh-compatibility-mode",
       "get-tabs", "new-tab", "switch-tab", "close-tab", "get-cookies", "set-cookie",
       "delete-cookies", "clear-cookies", "set-cookies", "copy-cookies", "get-cookie-sync-status",
       "get-storage", "set-storage", "clear-storage",

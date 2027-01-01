@@ -257,6 +257,9 @@ BrowserControlResult DesktopEngine::Impl::EnsureTabMaterialized(TabLease lease, 
 }
 
 bool DesktopEngine::Impl::CanDiscardTab(const Tab& tab) const {
+  // Recreating a CEF browser would load its initial URL before the per-target
+  // DevTools override is installed. Keep that session until the mode is off.
+  if (tab.compatibility) return false;
   if (!tab.browser || tab.closing || tab.discarding || tab.is_popup || IsTabActive(tab)) return false;
   if (HasActiveAgentLease(tab, std::chrono::steady_clock::now())) return false;
   if (tab.loading || tab.media_access_active || tab.inspector.active || tab.certificate_warning.has_value()) {
